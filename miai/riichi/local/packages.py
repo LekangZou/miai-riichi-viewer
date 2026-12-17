@@ -32,7 +32,7 @@ from miai.server.revision import ROOT
 from riichi_runtime.native_files import MIKIRI
 
 
-def settings(data: Path, version: str) -> dict:
+def settings(data: Path, model_dir: Path, version: str) -> dict:
     with (ROOT / 'miai/deploy.toml').open('rb') as stream:
         source = tomllib.load(stream)['riichi']
     # No host paths, broker credentials, remote accounts, relay or Turnstile.
@@ -43,8 +43,9 @@ def settings(data: Path, version: str) -> dict:
     library = data / 'library'
     logs = data / 'logs'
     return dict({key: source[key] for key in shared},
-                mikiri_library = MIKIRI, mikiri_models = models, mikiri_bots = bots, bot_version = version, checkpoint = data / 'models',
-                database = library / 'riichi.sqlite', review_dir = library / 'reviews',
+                mikiri_library = MIKIRI, mikiri_models = models, mikiri_bots = bots, bot_version = version, checkpoint = model_dir,
+                comparisons = data / 'comparisons.json', database = library / 'riichi.sqlite',
+                review_dir = library / 'reviews',
                 table_dir = library / 'tables', game_log_dir = library / 'games', seat_dir = library / 'seats',
                 faults_dir = logs / 'faults', requests_dir = logs / 'requests')
 
@@ -59,15 +60,14 @@ def verify(config: dict, expected: dict[str, str]) -> None:
     packages(config)
 
 
-def installed(data: Path) -> dict:
-    root = data / 'models'
-    config = settings(data, (root / 'release.txt').read_text(encoding = 'utf-8'))
+def installed(data: Path, root: Path) -> dict:
+    config = settings(data, root, (root / 'release.txt').read_text(encoding = 'utf-8'))
     verify(config, json.loads((root / 'sha256.json').read_text()))
     return config
 
 
 def install(data: Path, source: Path, expected: dict[str, str], version: str) -> None:
-    config = settings(data, version)
+    config = settings(data, data / 'models', version)
     table_bots(config)  # Use the same bot identity contract as the viewer before publishing the set.
     data.mkdir(parents = True, exist_ok = True)
     with TemporaryDirectory(dir = data) as staging:

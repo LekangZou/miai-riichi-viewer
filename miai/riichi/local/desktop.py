@@ -94,9 +94,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description = __doc__)
     parser.add_argument('--data', type = Path, required = True)
     parser.add_argument('--port', type = int, required = True)
+    parser.add_argument('--models', type = Path, required = True)
     args = parser.parse_args()
     owner = parent_pipes()
-    with open_viewer(args.data) as game:
+    with open_viewer(args.data, args.models) as game:
         desktop_server(game, owner, args.port).run()
 
 

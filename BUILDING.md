@@ -42,6 +42,10 @@ npm start -- --python="$(command -v python)" --data="$DATA" --port=8030
 
 For later starts repeat only the last command with the same data directory and port.
 
+## Portable builds
+
+The same Electron entry point starts both builds. In a portable build, place the installed `models/` directory under `resources/app/` next to `miai/`, and the Python environment under `resources/python/`. Keep the generated frontend in `miai/riichi/frontend/dist/`. The app reads the bundled models directly. Game records, settings and logs stay in the user data directory across upgrades. No source patch is needed.
+
 ## Source layout
 
 - `riichi_runtime/` contains the game, rule tables and memory-backed seats. See `riichi_runtime/mahjax/NOTICE` and the accompanying license and source manifest.

@@ -31,6 +31,7 @@ assert sys.argv[1:4] == ['-m', 'miai.riichi.local.desktop', '--data']
 data = Path(sys.argv[4])
 assert sys.argv[5] == '--port'
 port = int(sys.argv[6])
+assert sys.argv[7:] == ['--models', str(data / 'models')]
 
 
 @asynccontextmanager
