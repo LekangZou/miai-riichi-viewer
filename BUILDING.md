@@ -8,7 +8,7 @@ Use Python 3.12, Node.js 22, CMake 3.16 or later, a C++17 compiler and Xvfb.
 Start in the Viewer repository. CMake expects the Mikiri source in a sibling directory named `mikiri`.
 
 ```sh
-git clone https://github.com/nanomena/mikiri.git ../mikiri
+git clone --branch v2612 https://github.com/nanomena/mikiri.git ../mikiri
 ```
 
 Run the following commands from the Viewer directory.
