@@ -48,3 +48,5 @@ For later starts repeat only the last command with the same data directory and p
 - `miai/riichi/local/` owns the desktop process and the local HTTP server.
 - `miai/riichi/frontend/` and `miai/ui/` contain the page and its shared components. Font and tile attributions accompany those files.
 - `runtime.lock` and `viewer.revision` identify the source snapshots. Each is the first 40 hexadecimal digits of a SHA-256 digest of file paths and contents.
+
+The shared page routes live in `miai/riichi/frontend/src/ViewerApp.tsx`. Hosts supply their own entry pages. The room, analysis and recorded game endpoints are installed from `room_routes.py`, `analysis_routes.py` and `review_logs.py`. A host supplies its link reader when installing analysis routes.

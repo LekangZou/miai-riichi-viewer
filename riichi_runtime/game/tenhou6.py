@@ -23,6 +23,7 @@ supplies that ordering only; stated scores, results and physical play stay recor
 from __future__ import annotations
 
 from collections import Counter, deque
+from collections.abc import Iterator
 import copy
 from dataclasses import dataclass
 import re
@@ -740,19 +741,47 @@ class _HandWriter:
         elif kind == "hora" and "ura_markers" in event and event["ura_markers"]:
             self.uras = [_code(name) for name in event["ura_markers"]]
 
-    def entry(self, result: list) -> list:
-        """The hand's 17 fields, ending with ``result`` (in the events' seats)."""
+    def seated_result(self, result: list) -> list:
+        """Rotate a live table settlement into log seats."""
 
         if result[0] == WIN:
             body = []
             for deltas, (winner, source, pao, *texts) in zip(result[1::2], result[2::2]):
                 body += [self.ledger(deltas), [self.seat(winner), self.seat(source), self.seat(pao), *texts]]
-            result = [WIN, *body]
-        elif len(result) > 1:
-            result = [result[0], self.ledger(result[1])]
+            return [WIN, *body]
+        if len(result) > 1:
+            return [result[0], self.ledger(result[1])]
+        return result
+
+    def entry(self, result: list) -> list:
+        """The hand's 17 fields, ending with the result in log seats."""
         seats = [field for seat in self.rules.seats for field in (self.dealt[seat], self.takes[seat], self.moves[seat])]
         seats.extend([] for _ in range(3 * (SLOTS - self.rules.players)))
         return [*self.head, self.uras, *seats, result]
+
+
+def _written_hands(events: list[dict], first: int, rules: TableRules) -> Iterator[_HandWriter]:
+    writer = None
+    for event in events[1:-1]:
+        if event["type"] == "start_kyoku":
+            writer = _HandWriter(event, first, rules)
+        elif event["type"] == "end_kyoku":
+            yield writer
+            writer = None
+        else:
+            writer.write(event)
+
+
+def recorded_tenhou6_log(events: list[dict], *, results: list[list]) -> dict:
+    """Reassemble a recorded game in its original log seats with its stated results.
+
+    The reader can recover the play without fully interpreting the settlement.
+    Even a hand with no stated result has its own slot in ``results``.
+    """
+    start = events[0]
+    rules = TABLES[start["num_players"]]
+    log = [hand.entry(result) for hand, result in zip(_written_hands(events, 0, rules), results, strict = True)]
+    return dict(name = list(start["names"]) + [""] * (SLOTS - rules.players), rule = start["rule"], log = log)
 
 
 def tenhou6_log(events: list[dict], *, names: list[str], east: bool) -> dict:
@@ -780,15 +809,8 @@ def tenhou6_log(events: list[dict], *, names: list[str], east: bool) -> dict:
     first = (starts[0]["oya"] - (starts[0]["kyoku"] - 1)) % rules.players
     if len(results) != len(starts):
         raise ValueError(f"{len(starts)} hands start, {len(results)} end.")
-    log, writer = [], None
-    for event in events[1:-1]:
-        if event["type"] == "start_kyoku":
-            writer = _HandWriter(event, first, rules)
-        elif event["type"] == "end_kyoku":
-            log.append(writer.entry(results[len(log)]))
-            writer = None
-        else:
-            writer.write(event)
+    log = [hand.entry(hand.seated_result(result))
+           for hand, result in zip(_written_hands(events, first, rules), results, strict = True)]
     labels = [str(names[(first + seat) % rules.players]) for seat in rules.seats]
     return dict(name = labels + [""] * (SLOTS - rules.players), rule = rules.record_rule(east = east), log = log)
 

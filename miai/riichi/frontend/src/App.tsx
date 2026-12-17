@@ -14,58 +14,6 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
-import { lazyComponent, navigate, Router, useDocumentTitle, useStrings, type RouteTable } from '@miai/ui';
-import Branch from './pages/Branch';
-import type { BranchKind } from './pages/Branch';
-import type { Belief } from './review/review';
-import Home from './pages/Home';
-import LiveRoom from './pages/LiveRoom';
-import Room from './pages/Room';
-import { TileShelf } from './board/Tile';
-import { strings } from './i18n';
-import { desktop } from './desktop';
-import { Viewer } from './Viewer';
+import { createViewerApp } from './ViewerApp';
 
-// The editor, a room of its own.
-const Editor = lazyComponent(() => import('./pages/Editor'));
-// The desktop app's settings, a page only its windows have.
-const Settings = lazyComponent(() => import('./pages/Settings'));
-// The desktop app's game library, also only in its windows.
-const Library = lazyComponent(() => import('./pages/Library'));
-
-const ROUTES: RouteTable = {
-  routes: [
-    { pattern: '/e', path: /^\/e\/?$/, lazy: true, page: () => <Editor navigate={navigate} /> },
-    ...(desktop ? [
-      { pattern: '/settings', path: /^\/settings\/?$/, lazy: true, page: () => <Settings navigate={navigate} /> },
-      { pattern: '/library', path: /^\/library\/?$/, lazy: true, page: () => <Library navigate={navigate} /> },
-    ] : []),
-    // A room per review: a simulation's opens fresh, not on the review it came from.
-    { pattern: '/r/:review', path: /^\/r\/([0-9a-f]{20})\/?$/, lazy: false, page: ([id]) => <Room key={id} id={id} navigate={navigate} /> },
-    // A review's frame played on, at its own address from the first moment: `at` of the game's events have happened,
-    // and the draws after it follow the belief named last.
-    {
-      pattern: '/r/:review/:kind/:at/:belief',
-      path: /^\/r\/([0-9a-f]{20})\/(simulate|take-over)\/(\d+)\/(recorded-draws|recorded-wall)\/?$/,
-      lazy: false,
-      page: ([review, kind, at, belief], path) => (
-        <Branch key={path} review={review} kind={kind as BranchKind} at={Number(at)} belief={belief as Belief} navigate={navigate} />
-      ),
-    },
-    // A table per code, as a room per review.
-    {
-      pattern: '/p/:code',
-      path: /^\/p\/([A-Z0-9]{6})\/?$/,
-      lazy: false,
-      page: ([code]) => <LiveRoom key={code} code={code} navigate={navigate} />,
-    },
-    { pattern: '/play', path: /^\/play\/?$/, lazy: false, page: () => <Home navigate={navigate} tab="play" /> },
-  ],
-  fallback: () => <Home navigate={navigate} tab="review" />,
-};
-
-export default function App(): JSX.Element {
-  useDocumentTitle(useStrings(strings).documentTitle);
-  const page = <><Router table={ROUTES} /><TileShelf /></>;
-  return desktop ? <Viewer>{page}</Viewer> : page;
-}
+export default createViewerApp([]);

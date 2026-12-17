@@ -23,7 +23,7 @@ import asyncio
 from dataclasses import asdict, dataclass
 import json
 import time
-from typing import Callable
+from typing import Awaitable, Callable
 import urllib.parse
 
 from fastapi import FastAPI, Request, Response
@@ -37,7 +37,7 @@ from miai.riichi.game_logs import GameLogs, round_links
 from miai.server.broker.commands import Commands, Receipt
 from miai.riichi.limits import Allowances, Service
 from miai.riichi.review_requests import LogOrigins, RequestAdmission, TENHOU, game_id, link_in, refused, review_id, simulation_id
-from miai.riichi.wire import (BranchRequest, CheckedEdit, EditCheck, EditRequest, LinkRequest, ReadLink, ReviewProgress,
+from miai.riichi.wire import (BranchRequest, CheckedEdit, EditCheck, EditRequest, HumanCheck, LinkRequest, ReadLink, ReviewProgress,
                               ReviewRequest, ReviewStatus)
 from miai.riichi.tenhou import parse_link
 from miai.requests.record import read_zone
@@ -151,7 +151,31 @@ async def submit_edit_review(body: EditRequest, request: Request, model_for: Ana
         raise PlayerError("review_queue_full", f"{error.limit} editor analyses are waiting.") from None
 
 
-def install_analysis(app: FastAPI) -> None:
+def fetch_message(request: Request, source: str, link: dict) -> tuple[Message, dict]:
+    state = request.app.state.gateway
+    asked = LogsFetch(source = source, link = link)
+    request.state.broker_input = asked.model_dump()
+    noted = state.request_facts(request)
+    message = Message("fetch:" + noted["request_id"], noted["request_id"], state.clock(), Kind.FETCH,
+                      asked, schemas = state.client.schemas)
+    noted.setdefault("refs", {}).update(site = source, job = message.message_id)
+    return message, noted
+
+
+async def read_tenhou(request: Request, text: str) -> Response:
+    state = request.app.state.gateway
+    message, _ = fetch_message(request, TENHOU, asdict(parse_link(text)))
+    return await state.commands.accept(state.client, FETCH, message)
+
+
+def install_capabilities(page: PageRouter, features: HumanCheck) -> None:
+    @page.get("/api/human-check")
+    async def human_check() -> HumanCheck:
+        """Tell the page which services it can use before it sends requests."""
+        return features
+
+
+def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaitable[Response]]) -> None:
     @app.exception_handler(BrokerUnavailable)
     async def unavailable(request: Request, error: BrokerUnavailable):
         return service_unavailable_response("Analysis is unavailable. Try again.")
@@ -232,15 +256,7 @@ def install_analysis(app: FastAPI) -> None:
         await access.checked(request.headers.get("x-human-check"), request)
         text = link_in(body.link)
         try:
-            link = parse_link(text)
-            source = TENHOU
-            asked = LogsFetch(source = source, link = asdict(link))
-            request.state.broker_input = asked.model_dump()
-            noted = state.request_facts(request)
-            message = Message("fetch:" + noted["request_id"], noted["request_id"], state.clock(), Kind.FETCH,
-                              asked, schemas = state.client.schemas)
-            noted.setdefault("refs", {}).update(site = source, job = message.message_id)
-            return await state.commands.accept(state.client, FETCH, message)
+            return await read_link(request, text)
         except PlayerError as error:
             site = urllib.parse.urlsplit(text).hostname or "no site"
             counters.refused[(error.code, site)] += 1
