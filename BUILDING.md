@@ -46,6 +46,27 @@ For later starts repeat only the last command with the same data directory and p
 
 The same Electron entry point starts both builds. In a portable build, place the installed `models/` directory under `resources/app/` next to `miai/`, and the Python environment under `resources/python/`. Keep the generated frontend in `miai/riichi/frontend/dist/`. The app reads the bundled models directly. Game records, settings and logs stay in the user data directory across upgrades. No source patch is needed.
 
+## Publishing desktop updates
+
+The Windows and Linux builds update the application and its three bundled models together. Settings checks the signed `updates.json` asset of the [latest stable GitHub release](https://github.com/nanomena/miai-riichi-viewer/releases/latest). After confirmation the app downloads the archive for that exact tag and platform. It verifies the size and SHA-256 before unpacking. A finished download installs when the last window closes and the local server exits. Automatic checks and downloads on launch are opt-in.
+
+Keep the application in its own writable directory. The old program remains in a sibling `.miai-*` directory after the swap. If needed, close the app and restore the previous program from that directory. User data stays separate.
+
+For a release, set the packaged `package.json` version to the tag, for example `0.91.build261217`. Copy `scripts/updates.pem` to `resources/updates.pem` in both builds. For Windows also build the installer helper into the Windows resources directory.
+
+```sh
+x86_64-w64-mingw32-gcc -std=c11 -Os -Wall -Wextra -Werror -municode -static -s \
+  -Wl,--no-insert-timestamp miai/riichi/local/update_windows.c -o "$RESOURCES/miai-update.exe"
+```
+
+Both archives contain a single top-level `Miai Riichi Viewer` directory. Name the files `Miai-Riichi-Viewer-$TAG-win-x64.zip` and `Miai-Riichi-Viewer-$TAG-linux-x64.tar.gz`. Sign the final bytes with the Ed25519 key corresponding to the bundled public key. Keep the private key outside the build and source directories.
+
+```sh
+node scripts/sign_updates.mjs "$TAG" "$RELEASE_DIR" < "$SIGNING_KEY"
+```
+
+Upload both archives and `updates.json` together before making the release Latest. Check the packaged Settings page on both platforms. Test a current install and an older build through download, exit, and reopening. Source builds have no automatic update channel.
+
 ## Source layout
 
 - `riichi_runtime/` contains the game, rule tables and memory-backed seats. See `riichi_runtime/mahjax/NOTICE` and the accompanying license and source manifest.
