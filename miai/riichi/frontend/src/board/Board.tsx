@@ -215,14 +215,15 @@ export function Board(props: BoardProps): JSX.Element {
   const seats = seatsOf(st.players);
   const windAt = (s: number) => windOf(s, st.oya, st.players);
   const relOf = (s: number) => tablePlace(st, s, viewer);
+  // Replace the full score when it changes. Translators can wrap the sign or digits in their own elements.
   const score = (n: number) => (
-    <span className="sc">{n < 0 ? '−' : ''}{Math.floor(Math.abs(n) / 100)}<small>00</small></span>
+    <span key={`score-${n}`} className="sc">{n < 0 ? '−' : ''}{Math.floor(Math.abs(n) / 100)}<small>00</small></span>
   );
   // Over the centre box each other seat shows its gap to the viewer's points instead, as at the table.
   const [gaps, setGaps] = React.useState(false);
   const gap = (n: number) => (n === 0
-    ? <span className="sc gap">±0</span>
-    : <span className={`sc gap ${n > 0 ? 'pos' : 'neg'}`}>{n > 0 ? '+' : '−'}{Math.floor(Math.abs(n) / 100)}<small>00</small></span>);
+    ? <span key="gap-0" className="sc gap">±0</span>
+    : <span key={`gap-${n}`} className={`sc gap ${n > 0 ? 'pos' : 'neg'}`}>{n > 0 ? '+' : '−'}{Math.floor(Math.abs(n) / 100)}<small>00</small></span>);
 
   // Miai's read of the decision on this step: discards on the hand's tiles, everything else in the call block.
   const live = props.live;
