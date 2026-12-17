@@ -176,14 +176,13 @@ export function serveSettings(data, models, python, program) {
 
   const updateKey = join(process.resourcesPath, 'updates.pem');
   const target = process.platform + '-' + process.arch;
-  const base = new URL('https://download.miai.moe/riichi/');
   const failure = join(data, 'update-failed.txt');
   const updates = createUpdates({
     preference: join(data, 'auto-update.json'), write: writeSettings, failure,
     feed: app.isPackaged && existsSync(updateKey) ? signedFeed({
-      base, target, publicKey: readFileSync(updateKey), version: app.getVersion(), data,
+      target, publicKey: readFileSync(updateKey), version: app.getVersion(),
     }) : null,
-    stage: stageRelease({ program, data, python, executable: process.execPath, failure }, new URL(target + '/', base)),
+    stage: stageRelease({ program, python, executable: process.execPath, failure }),
     notify(state) {
       for (const win of BrowserWindow.getAllWindows()) {
         if (!win.webContents.isDestroyed()) win.webContents.send('updates:changed', state);

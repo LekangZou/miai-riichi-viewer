@@ -20,10 +20,9 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { copyFile, mkdtemp, readFile, rename, rm, stat } from 'node:fs/promises';
-import { basename, dirname, join, relative, resolve } from 'node:path';
-import { checkout } from './viewer.mjs';
-import { downloadFiles } from './updates.mjs';
+import { copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { dirname, join, relative, resolve } from 'node:path';
+import { downloadArchive } from './updates.mjs';
 
 const run = promisify(execFile);
 
@@ -83,43 +82,15 @@ async function unpack(paths, work, archive, version, signal) {
   return next;
 }
 
-export function stageRelease(paths, root) {
+export function stageRelease(paths) {
   return async (offer, signal, progress) => {
-    const app = offer.kind === 'app';
-    const live = app ? paths.program : join(paths.data, 'models');
-    const work = await mkdtemp(join(dirname(live), '.miai-'));
-    const previous = join(work, 'previous');
+    const work = await mkdtemp(join(dirname(paths.program), '.miai-'));
     try {
-      const files = app ? [join(work, 'application')] : offer.files.map(file => {
-        if (basename(file.name) !== file.name) throw Error('Invalid model filename');
-        return join(work, file.name);
-      });
-      await downloadFiles(root, offer, files, signal, progress);
-      let next;
-      if (app) {
-        next = await unpack(paths, work, files[0], offer.version, signal);
-      } else {
-        // The same installer as a first install checks encodings, player
-        // counts and both hashes before publishing the pair.
-        await run(paths.python, ['-m', 'miai.riichi.local.packages', '--data', work, '--source', work, '--version', offer.version,
-          '--sha256-3p', offer.files[0].sha256, '--sha256-4p', offer.files[1].sha256],
-        { cwd: checkout, windowsHide: true, signal });
-        next = join(work, 'models');
-        for (const file of files) await rm(file);
-      }
+      const archive = join(work, 'application');
+      await downloadArchive(offer, archive, signal, progress);
+      const next = await unpack(paths, work, archive, offer.version, signal);
       signal.throwIfAborted();
-      return {
-        async install() {
-          if (app) return replaceProgram(paths, next, previous);
-          await rename(live, previous);
-          try {
-            await rename(next, live);
-          } catch (error) {
-            await rename(previous, live);
-            throw error;
-          }
-        },
-      };
+      return { install: () => replaceProgram(paths, next, join(work, 'previous')) };
     } catch (error) {
       await rm(work, { force: true, recursive: true });
       throw error;

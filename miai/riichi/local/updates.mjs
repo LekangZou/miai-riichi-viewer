@@ -18,8 +18,6 @@
 // confirm the offered item, never supply a download address or a local path.
 import { createHash, verify } from 'node:crypto';
 import { createWriteStream, existsSync, readFileSync, unlinkSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 
 export function buildNumber(version) {
@@ -34,58 +32,57 @@ function newer(candidate, installed) {
   return (result.find(difference => difference !== 0) ?? 0) > 0;
 }
 
+const releases = 'https://github.com/nanomena/miai-riichi-viewer/releases';
+
+export function archiveName(version, target) {
+  buildNumber(version);
+  const suffix = { 'win32-x64': 'win-x64.zip', 'linux-x64': 'linux-x64.tar.gz' }[target];
+  if (!suffix) throw Error('No desktop release for ' + target);
+  return 'Miai-Riichi-Viewer-' + version + '-' + suffix;
+}
+
 async function get(url, signal) {
-  const response = await fetch(url, { signal, redirect: 'error', credentials: 'omit' });
+  // GitHub redirects release assets to short-lived download URLs.
+  const response = await fetch(url, { signal, redirect: 'follow', credentials: 'omit', cache: 'no-store' });
   if (!response.ok) throw Error('Update request failed (' + response.status + ')');
   return response;
 }
 
-export function signedFeed({ base, target, publicKey, version, data }) {
-  const root = new URL(target + '/', base);
+export function signedFeed({ target, publicKey, version }) {
   return async signal => {
-    const { payload, signature } = await (await get(new URL('latest.json', root), signal)).json();
+    const response = await get(releases + '/latest/download/updates.json', signal);
+    const { payload, signature } = await response.json();
     if (!verify(null, Buffer.from(payload), publicKey, Buffer.from(signature, 'base64'))) {
       throw Error('Invalid update signature');
     }
     const release = JSON.parse(payload);
-    if (release.target !== target) throw Error('Update for a different platform');
-    if (newer(release.app.version, version)) {
-      return { kind: 'app', version: release.app.version, files: [release.app.archive] };
+    const archive = release.archives[target];
+    if (!archive || !/^[a-f0-9]{64}$/.test(archive.sha256) ||
+        !Number.isSafeInteger(archive.bytes) || archive.bytes <= 0) {
+      throw Error('Invalid update for ' + target);
     }
-    // A model pair is published for exactly one application build. Old feeds
-    // cannot send a newer installation back to a previous application.
-    if (release.app.version !== version || release.models === null) return null;
-    const installed = JSON.parse(await readFile(join(data, 'models', 'sha256.json'), 'utf8'));
-    const { version: name, pair } = release.models;
-    const current = await readFile(join(data, 'models', 'release.txt'), 'utf8');
-    if (name < current) return null;
-    if (pair[3].sha256 === installed[3] && pair[4].sha256 === installed[4]) return null;
-    return { kind: 'models', version: name, files: [pair[3], pair[4]] };
+    if (!newer(release.version, version)) return null;
+    // Pin the asset to the signed tag even if Latest changes before the click.
+    const name = archiveName(release.version, target);
+    const url = releases + '/download/' + release.version + '/' + name;
+    return { kind: 'app', version: release.version, archive, url };
   };
 }
 
-export async function downloadFiles(root, offer, paths, signal, progress) {
-  const size = offer.files.reduce((sum, file) => sum + file.bytes, 0);
-  let bytes = 0;
-  for (const [index, file] of offer.files.entries()) {
-    if (!/^[a-f0-9]{64}$/.test(file.sha256) || !Number.isSafeInteger(file.bytes) || file.bytes <= 0) {
-      throw Error('Invalid update file');
+export async function downloadArchive({ url, archive }, path, signal, progress) {
+  const response = await get(url, signal);
+  const hash = createHash('sha256');
+  let received = 0;
+  await pipeline(response.body, async function* (source) {
+    for await (const chunk of source) {
+      received += chunk.length;
+      if (received > archive.bytes) throw Error('Update exceeds signed size');
+      hash.update(chunk);
+      progress(Math.floor(100 * received / archive.bytes));
+      yield chunk;
     }
-    const response = await get(new URL(file.sha256, root), signal);
-    const hash = createHash('sha256');
-    let received = 0;
-    await pipeline(response.body, async function* (source) {
-      for await (const chunk of source) {
-        received += chunk.length;
-        if (received > file.bytes) throw Error('Unexpected update size');
-        hash.update(chunk);
-        bytes += chunk.length;
-        progress(Math.floor(100 * bytes / size));
-        yield chunk;
-      }
-    }, createWriteStream(paths[index], { flags: 'wx' }), { signal });
-    if (received !== file.bytes || hash.digest('hex') !== file.sha256) throw Error('Update content mismatch');
-  }
+  }, createWriteStream(path, { flags: 'wx' }), { signal });
+  if (received !== archive.bytes || hash.digest('hex') !== archive.sha256) throw Error('Update content mismatch');
 }
 
 /** One owner for all windows. Only an opted-in launch schedules an automatic check. */
