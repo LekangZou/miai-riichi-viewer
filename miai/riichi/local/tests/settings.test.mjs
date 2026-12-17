@@ -80,9 +80,10 @@ test('the settings bridge gives the page settings, saved games and each part\'s 
     assert.notEqual(saved.comparisonRevision, empty.comparisonRevision);
     assert.equal(saved.comparisonRevision, createHash('sha256').update(readFileSync(join(data, 'comparisons.json'))).digest('hex'));
     assert.deepEqual([empty.usage.models, empty.usage.library, empty.usage.logs], [0, 0, 0]);
-    mkdirSync(join(data, 'models'));
-    writeFileSync(join(data, 'models', 'sha256.json'), '{"4": "00"}');
-    writeFileSync(join(data, 'models', 'four'), Buffer.alloc(1000));
+    const models = join(data, 'bundle', 'models');
+    mkdirSync(models, { recursive: true });
+    writeFileSync(join(models, 'sha256.json'), '{"4": "00"}');
+    writeFileSync(join(models, 'four'), Buffer.alloc(1000));
     mkdirSync(join(data, 'library', 'reviews'), { recursive: true });
     writeFileSync(join(data, 'library', 'reviews', 'one'), Buffer.alloc(300));
     mkdirSync(join(data, 'logs', 'faults'), { recursive: true });

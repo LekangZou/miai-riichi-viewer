@@ -29,7 +29,7 @@ const fixture = fileURLToPath(new URL('./viewer_fixture.py', import.meta.url));
 function start(t, port) {
   const data = mkdtempSync(join(tmpdir(), 'viewer test '));
   t.after(() => rmSync(data, { recursive: true }));
-  const server = startViewer(fixture, data, String(port));
+  const server = startViewer(fixture, data, join(data, 'models'), String(port));
   return { ...server, recorded: step => existsSync(join(data, step)) };
 }
 

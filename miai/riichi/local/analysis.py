@@ -45,7 +45,7 @@ from miai.riichi.local.policy import review_policy
 from miai.riichi.messages import REVIEW_MODES, BotMode, EditReview, ReviewRun
 from miai.riichi.modes import BOT_IDS, bot_for
 from miai.riichi.review_requests import recorded_fields, refused, review_id
-from miai.riichi.server.app import check_table_capacity, submit_table
+from miai.riichi.server.room_routes import check_table_capacity, submit_table
 from miai.riichi.table_commands import TableGateway
 from miai.riichi.wire import EditRequest, OpenedTable, ReviewProgress, ReviewRequest, TableRequest
 from miai.riichi.worker.prepare_handlers import PrepareHandlers

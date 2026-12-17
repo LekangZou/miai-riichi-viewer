@@ -31,7 +31,8 @@ export function runtimePaths(platform, resources, appData) {
   const mac = platform === 'darwin';
   return {
     python: join(resources, platform === 'win32' ? 'python/python.exe' : 'python/bin/python3'),
-    data: join(appData, 'Miai'),
+    data: join(appData, 'Miai Riichi Preview', 'Miai'),
+    models: join(resources, 'app', 'models'),
     program: resolve(resources, mac ? '../..' : '..'),
   };
 }

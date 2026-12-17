@@ -65,7 +65,7 @@ def app_for_test(game: GameServer):
 def test_offline_model_set_is_installed_atomically_and_checked_on_reopen(tmp_path, monkeypatch):
     source, data = tmp_path / 'source', tmp_path / 'data'
     source.mkdir()
-    config = packages.settings(data, '2612')
+    config = packages.settings(data, data / 'models', '2612')
     assert config['mikiri_bots']['4']['H'] == '4H'
     assert set(config['mikiri_models']) == {'3', '4', '4H'}
     digests = {}
@@ -80,7 +80,12 @@ def test_offline_model_set_is_installed_atomically_and_checked_on_reopen(tmp_pat
     assert not config['checkpoint'].exists() and not inspected
     packages.install(data, source, digests, '2612b')
     expected = json.loads((config['checkpoint'] / 'sha256.json').read_text())
-    assert packages.installed(data)['bot_version'] == '2612b'
+    profile = tmp_path / 'profile'
+    opened = packages.installed(profile, data / 'models')
+    assert opened['bot_version'] == '2612b'
+    assert opened['database'] == profile / 'library' / 'riichi.sqlite'
+    assert opened['comparisons'] == profile / 'comparisons.json'
+    assert opened['checkpoint'] == data / 'models'
     assert inspected == [config["mikiri_models"]] * 2
     (config['checkpoint'] / config['mikiri_models']['3']).write_bytes(b'corrupt')
     with pytest.raises(ValueError, match = 'Wrong digest'):
@@ -177,7 +182,7 @@ def viewer_server(tmp_path, monkeypatch):
     @contextmanager
     def opened():
         sender = LocalSender(random_bytes = lambda size: next(sequence).to_bytes(size, 'big'))
-        with viewer.application(packages.settings(tmp_path, '2612'), sender, frontend) as server:
+        with viewer.application(packages.settings(tmp_path, tmp_path / 'models', '2612'), sender, frontend) as server:
             assert len(owners) == 1
             yield server, sender
             assert not server.app.state.reviews.publisher.readers

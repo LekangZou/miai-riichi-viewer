@@ -21,8 +21,8 @@ import { fileURLToPath } from 'node:url';
 
 export const checkout = fileURLToPath(new URL('../../../', import.meta.url));
 
-export function startViewer(python, data, port) {
-  const child = spawn(python, ['-m', 'miai.riichi.local.desktop', '--data', data, '--port', port], {
+export function startViewer(python, data, models, port) {
+  const child = spawn(python, ['-m', 'miai.riichi.local.desktop', '--data', data, '--port', port, '--models', models], {
     cwd: checkout, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'],
     env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
   });

@@ -30,12 +30,13 @@ const paths = runtimePaths(process.platform, process.resourcesPath,
   process.platform === 'win32' ? process.env.LOCALAPPDATA : app.getPath('appData'));
 const python = app.isPackaged ? paths.python : app.commandLine.getSwitchValue('python');
 const directory = app.isPackaged ? paths.data : app.commandLine.getSwitchValue('data');
-const port = app.isPackaged ? '17843' : app.commandLine.getSwitchValue('port');
+const port = app.isPackaged ? '17867' : app.commandLine.getSwitchValue('port');
 if (!python || !directory || !port) {
   console.error('Usage: electron miai/riichi/local/main.mjs --python=PATH --data=DIR --port=PORT');
   app.exit(1);
 }
 const data = resolve(directory);
+const models = app.isPackaged ? paths.models : resolve(data, 'models');
 const profile = resolve(data, 'profile');
 mkdirSync(profile, { recursive: true });
 app.setPath('userData', profile);
@@ -54,8 +55,8 @@ async function launch() {
   Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([
     { role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' },
   ]) : null);
-  const updates = serveSettings(data, python, paths.program);
-  const server = startViewer(resolve(python), data, port);
+  const updates = serveSettings(data, models, python, paths.program);
+  const server = startViewer(resolve(python), data, models, port);
   let quitting = false;
   function quit() {
     if (quitting) return;

@@ -38,9 +38,6 @@ export function viewerPreferences() {
   };
 }
 
-/** The data root's parts the page shows, by the names main.mjs and packages.py give them. */
-const PARTS = { models: 'models', library: 'library', profile: 'profile', logs: 'logs' };
-
 /** Bytes under `path` but outside `skip`, symbolic links counted as themselves. A part the app has not made yet holds
  *  nothing. */
 async function sizeOf(path, skip) {
@@ -81,13 +78,14 @@ function writeSettings(target, value) {
   return raw;
 }
 
-async function readSettings(data, cache) {
+async function readSettings(data, models, cache) {
   // The session's HTTP cache lives in its storage directory, inside profile/: shown on its own line, not in the profile's.
   const http = join(cache.storagePath, 'Cache');
   // A busy directory or cache only affects its own size, never the catalog or version.
-  const parts = [...Object.keys(PARTS), 'cache'];
+  const paths = { models, library: join(data, 'library'), profile: join(data, 'profile'), logs: join(data, 'logs') };
+  const parts = [...Object.keys(paths), 'cache'];
   const sizes = await Promise.allSettled([
-    ...Object.values(PARTS).map(part => sizeOf(join(data, part), http)), cache.getCacheSize(),
+    ...Object.values(paths).map(path => sizeOf(path, http)), cache.getCacheSize(),
   ]);
   const usage = Object.fromEntries(sizes.map((result, index) => {
     const part = parts[index];
@@ -99,7 +97,7 @@ async function readSettings(data, cache) {
 }
 
 /** Answers the settings page for the data root `data`. */
-export function serveSettings(data, python, program) {
+export function serveSettings(data, models, python, program) {
   // The renderer selects only files already published by GameLogs, never a path.
   const games = join(data, 'library', 'games');
   const files = new Map();
@@ -163,7 +161,7 @@ export function serveSettings(data, python, program) {
   const cache = session.defaultSession;
   ipcMain.handle('settings:tenhou-sounds', (_, source) => tenhouSounds(source));
   ipcMain.handle('settings:models', () => readModels(data));
-  ipcMain.handle('settings:read', () => readSettings(data, cache));
+  ipcMain.handle('settings:read', () => readSettings(data, models, cache));
   ipcMain.handle('settings:save-comparisons', (_, players, items) => {
     const { comparisons } = readModels(data);
     comparisons[players] = items.map(({ label, roles, slot: source, mode }) =>

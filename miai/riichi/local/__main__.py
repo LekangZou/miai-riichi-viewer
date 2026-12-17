@@ -206,7 +206,7 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
 
         admission = MiaiSeats(capacity = seat_model.admission.internal_capacity, reserve = 0, bots = 0,
                               dispatches = LocalDispatches(), occupancy = partial(occupancy, storage))
-        engines = Engines(config['checkpoint'].parent / 'comparisons.json', Bindings(jobs.database), Connections(), sender.request_id)
+        engines = Engines(config['comparisons'], Bindings(jobs.database), Connections(), sender.request_id)
 
         engines.sync_catalog(analysis.library)
 
@@ -245,11 +245,11 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
 
 
 @contextmanager
-def open_viewer(data: Path) -> Iterator[GameServer]:
+def open_viewer(data: Path, models: Path) -> Iterator[GameServer]:
     """Both local launchers hold the same model, storage and request writer lifetime."""
     with (data / 'viewer.lock').open('ab') as lock:
         lock_descriptor(lock.fileno(), wait = False)
-        config = installed(data.resolve())
+        config = installed(data.resolve(), models.resolve())
         with application(config, LocalSender(), ROOT / 'miai/riichi/frontend/dist') as server:
             yield server
 
@@ -259,7 +259,7 @@ def main() -> None:
     parser.add_argument('--data', type = Path, required = True)
     parser.add_argument('--port', type = int, required = True)
     args = parser.parse_args()
-    with open_viewer(args.data) as server:
+    with open_viewer(args.data, args.data / 'models') as server:
         serve(server, host = '127.0.0.1', port = args.port, log_level = 'info', uds = None)
 
 
