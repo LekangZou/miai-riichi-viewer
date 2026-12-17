@@ -1,0 +1,546 @@
+/*
+ * SPDX-License-Identifier: CPAL-1.0
+ *
+ * The contents of this file are subject to the Common Public Attribution License Version
+ * 1.0 (the “License”); you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+ * License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+ * been added to cover use of software over a computer network and provide for limited
+ * attribution for the Original Developer. In addition, Exhibit A has been modified to be
+ * consistent with Exhibit B.
+ * Software distributed under the License is distributed on an “AS IS” basis, WITHOUT
+ * WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+ * language governing rights and limitations under the License.
+ * The Original Code is Miai Riichi Viewer.
+ * The Initial Developer of the Original Code is nanomena.
+ * All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
+ * Reserved.
+ */
+/* ============== Miai design tokens ==============
+ *
+ * Single source of truth for the visual language shared by every Miai
+ * game app (bridge, doudizhu, ...). Apps import this file FIRST, then
+ * @miai/ui/chrome.css, then their own
+ * styles.css with game-specific tokens and rules.
+ */
+
+/* Display and heading face — Golos Text. Self-hosted variable woff2 (weights 400–900, latin
+   subset) so we carry no third-party CDN dependency. SIL Open Font
+   License — see fonts/OFL.txt. */
+@font-face {
+  font-family: 'Golos Text';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('./fonts/golos-text-latin.woff2') format('woff2');
+}
+
+/* Body face for Latin — the Latin of Noto Sans CJK (from the pinned
+   @fontsource-variable/noto-sans-sc, weights 100–900), the same design as
+   the Chinese and Japanese beside it, self-hosted so every OS draws the
+   same letters on the same line box. Its line box is the CJK faces'
+   (cjk-*.css): 1.01 + 0.32 em, its middle on the ideographs' middle. Noto draws a few symbols a full em wide,
+   as for CJK text (· ± × ÷ § ¶ ‘ ’ “ ” • … ‰ ― and the arrows); they are
+   left out of its ranges, so Golos Text draws them. SIL Open Font License
+   — see fonts/noto-LICENSE.txt. */
+@font-face {
+  font-family: 'Miai Latin';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  ascent-override: 101%;
+  descent-override: 32%;
+  line-gap-override: 0%;
+  src: url('./fonts/noto-sans-latin.woff2') format('woff2');
+  unicode-range: U+0000-00A6, U+00A8-00B0, U+00B2-00B5, U+00B8-00D6, U+00D8-00F6, U+00F8-00FF, U+0131, U+0152-0153,
+    U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-2014, U+2016-2017, U+201A-201B, U+201E-2021,
+    U+2023-2025, U+2027-202F, U+2031-206F, U+20AC, U+2122, U+2212, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Miai Latin';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  ascent-override: 101%;
+  descent-override: 32%;
+  line-gap-override: 0%;
+  src: url('./fonts/noto-sans-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF,
+    U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Card-suit pips (♠♥♦♣) and the joker star, self-hosted so every OS draws the
+   IDENTICAL glyph instead of substituting its own symbol font or a colour-emoji
+   heart/diamond — the reason cards used to look different per OS. The pips are
+   the DejaVu Sans suit glyphs at native scale (a free, embeddable face —
+   fonts/dejavu-LICENSE.txt), so they render at the exact same height as the
+   DejaVu Sans rank digits below; the joker is our own 5-point star at PUA
+   U+E000, drawn to that same height, so no OS ever swaps a symbol in for it.
+   `unicode-range` scopes this face to only those five codepoints, so it can sit
+   at the front of the body/display stacks below without affecting a single
+   character of normal text. Regenerate with fonts/build-pips.py. */
+@font-face {
+  font-family: 'Miai Pips';
+  font-style: normal;
+  font-weight: 400 900;
+  font-display: swap;
+  src: url('./fonts/miai-pips.woff2') format('woff2');
+  unicode-range: U+2660, U+2663, U+2665-2666, U+E000;
+}
+
+/* Card-rank face — DejaVu Sans Bold, self-hosted and subset to just digits +
+   A–Z (the only characters a rank label needs). Same family as the pips above,
+   so ranks and suits are the same face at the same size — a clean sans
+   playing-card look, identical on every OS. Free/embeddable — see
+   fonts/dejavu-LICENSE.txt. Referenced via --font-card, kept apart from Golos
+   (the branded title face). */
+@font-face {
+  font-family: 'DejaVu Sans';
+  font-style: normal;
+  /* One Bold master, declared across 700–900 so heavier rank contexts (the
+     doudizhu counter is 800) use it directly instead of faux-bolding it. */
+  font-weight: 700 900;
+  font-display: swap;
+  src: url('./fonts/dejavu-sans-rank.woff2') format('woff2');
+  unicode-range: U+0030-0039, U+0041-005A;
+}
+
+:root {
+  /* ============== Colours ==============
+     Every colour the games draw, and the only place in the apps a colour
+     value is written. Each colour is named for the role it plays, never for
+     its hue, so the night colours can give every role its own value under
+     the same name. A few roles share a colour; they name the one they share
+     (`--text-inverse: var(--bg-panel)`), and only the owner holds a value.
+
+     Solid colours only, with the translucent ones grouped at the end: the
+     shadows (0.10, 0.18), the glows (0.36), and two kinds of overlay, a
+     content overlay that covers what is under it (0.90) and a background
+     wash that tints it (0.24). A tint is its own solid colour, written as
+     the colour it shows on white. New colours come here first.
+
+     Warm but pulled back from Claude's tan saturation. The page is a
+     barely-warm grey-cream (hue 38°, ~18% sat). The table is a richer warm
+     wood-cream (35°, ~40% sat) so the centre of the canvas reads as a real
+     card table rather than "another panel"; borrowed from lichess's
+     default-brown board, where light squares are #f0d9b5. */
+
+  /* Surfaces and lines. */
+  --bg-panel: #ffffff;
+  --bg-page: hsl(38, 18%, 91%);
+  --bg-table: hsl(35, 40%, 88%);
+  --border: hsl(38, 16%, 84%);
+  --border-cell: hsl(38, 14%, 78%);
+  --border-strong: hsl(38, 12%, 68%);
+
+  /* Text. The quiet labels (table heads, field labels, small notes) read at
+     4.5:1 too, so they are the secondary text; size and case set them apart. */
+  --text: hsl(35, 20%, 14%);
+  --text-secondary: hsl(35, 12%, 36%);
+  --text-inverse: var(--bg-panel);
+  /* Words on the photo lightbox's backdrop, which is dark in both themes. */
+  --backdrop-ink: var(--text-inverse);
+  --link: hsl(209, 79%, 44%);
+
+  /* Cards: the face, the back on the table, and the inks. A wildcard (Guan
+     Dan's level heart) is the orange card games use for a wild, clearly
+     apart from the red suits. */
+  --card-face: #faf6ec;
+  --card-back: hsl(28, 30%, 42%);
+  --card-back-edge: hsl(28, 38%, 22%);
+  --suit-red: var(--bad);
+  --suit-black: var(--text);
+  --suit-wild: hsl(26, 90%, 42%);
+  /* What is printed on paper: a card's or a tile's face (a dimmed one for a
+     card that cannot be played — opaque, matching --card-paper at
+     --opacity-dim over --bg-table so overlapped cards never bleed through —
+     a grey one for a tile discarded straight from the draw, a tinted one for
+     a selected card), its inks, and the fill drawn over a tile. */
+  --card-paper: var(--bg-panel);
+  --card-paper-dim: #f5efe7;
+  --card-paper-grey: var(--border);
+  --card-ink: var(--text);
+  --card-red: var(--bad);
+  --card-fill: var(--live-fill);
+  --card-live: var(--live-bg);
+  /* Not a colour: how a tile's glyph picture, drawn in fixed inks for a
+     light face, is shown on the face. By day as it is; at night, on a dark
+     face, with its lightness turned over and its hue kept. */
+  --tile-glyph-filter: none;
+
+  /* Two-colour highlight system, as the game pages use it:
+       LIVE = still to come: the active seat-letter, the slot the next card
+         lands in, a suggested call, a pending event, the current level,
+         phase pills, a connection that is up.
+       DONE = what was carried out: the card just played, the winner of a
+         trick, the latest play in the centre.
+     `-bg` is the tint behind a highlighted thing, `-fill` the stronger tint
+     of a fill (Miai's odds), `-glow` the translucent glow around one, `-wash` the tint drawn on the
+     table's wood. Riichi's dealer wind is the done colour. */
+  --live: hsl(73, 70%, 36%);
+  --live-bg: rgb(236, 245, 201);        /* hsl(73, 75%, 48%) at 24% on white */
+  --live-fill: rgb(221, 238, 161);      /* the same at 42% */
+  --done: hsl(228, 65%, 32%);
+  --done-bg: rgb(216, 220, 239);        /* hsl(228, 65%, 40%) at 18% on white */
+  --dealer: var(--done);
+  /* A review waiting for its turn: its bar runs down in the chart blue, then the review's own fills in live (owner,
+     2026-12-11). */
+  --wait: var(--series-1);
+
+  /* Buttons only, never state: Play, Create room, Next hand. An ink blue,
+     close to grey, that sits with the warm greys and the wood instead of
+     shouting over them; white on it reads at 10:1. Apart from live and done
+     so chrome never competes with on-table highlights. */
+  --button: hsl(220, 30%, 28%);
+  --button-hover: hsl(220, 30%, 21%);
+  --button-bg: rgb(230, 232, 236);      /* --button at 12% on white */
+  --button-half: rgb(146, 155, 171);    /* --button at half strength on white, mixed in oklab */
+
+  /* Outcomes. */
+  --good: #3f6f23;
+  --good-fill: rgb(174, 195, 163);
+  --warn: hsl(39, 87%, 45%);
+  --bad: hsl(0, 65%, 42%);
+  --bad-bg: rgb(250, 235, 235);         /* hsl(0, 60%, 50%) at 10% on white */
+  --bad-fill: rgb(234, 169, 169);
+
+  /* The turned-up corner that switches day and night: the back of this page
+     on the flap, the other theme's page under it. */
+  --corner-flap: var(--border);
+  --corner-flap-fold: var(--border-cell);
+  --corner-under: #17100a;
+
+  /* The translucent ones. */
+  --shadow-soft: hsla(35, 15%, 8%, 0.10);
+  --shadow-strong: hsla(35, 15%, 8%, 0.18);
+  /* The shade along the fold of the turned-up corner, on the page under the flap. */
+  --shadow-under: hsla(35, 15%, 8%, 0.10);
+  --live-glow: hsla(73, 75%, 48%, 0.36);
+  --done-glow: hsla(228, 65%, 40%, 0.36);
+  /* Content overlays, covering what is under them: the frosted layer over
+     the table (hand-end frames, scoreboards, popouts) and the dark one under
+     a photo. */
+  --overlay: hsla(0, 0%, 100%, 0.90);
+  --backdrop: hsla(35, 18%, 6%, 0.90);
+  /* Background washes, tinting what is under them: an empty card slot on the
+     wood, a hovered chart column, an alarm on the stream console. */
+  --live-wash: hsla(73, 75%, 48%, 0.24);
+  --hover-wash: hsla(38, 30%, 80%, 0.24);
+  --bad-wash: hsla(0, 60%, 75%, 0.24);
+
+  /* A chart's series: the chart blue and its half, then eight of the colours above. A chart of n kinds takes the first n in this
+     order (two kinds: the chart blue and the light grey; three: live too) and stacks them in the order of SERIES_STACK
+     (src/series.ts): the chart blue, its half, button, button's half, live, good's fill, card back, strong border,
+     dark grey, light grey, so a bar reads as one sweep with the grey on top. Neighbours in that order stay apart for
+     colour-blind readers; two light ones picked freely do not, so a chart never orders them itself. On one page the
+     light grey stands for one thing only (scripts, where the page counts them). Bad is not a series. */
+  --series-1: hsl(228, 55%, 45%);       /* the chart blue */
+  --series-2: var(--border);
+  --series-3: var(--live);
+  --series-4: rgb(146, 166, 220);       /* --series-1 at half strength on white, mixed in oklab */
+  --series-5: var(--good-fill);
+  --series-6: var(--card-back);
+  --series-7: var(--button);
+  --series-8: var(--border-strong);
+  --series-9: var(--button-half);
+  --series-10: var(--text-secondary);
+
+  /* What stands off the surface under it. By day the light is overhead and it
+     casts a shadow below itself, each by its own drop (--shadow-fall 1). At
+     night it casts none: its edge has a halo of the text's colour all round
+     it, on the same alphas and blurs, dropped nowhere (--shadow-fall 0). A
+     page's own shadow multiplies its drop by --shadow-fall as well. */
+  --shadow-fall: 1;
+  --shadow-card: 0 calc(var(--shadow-fall) * 1px) 3px var(--shadow-soft);
+  --shadow-panel: 0 calc(var(--shadow-fall) * 1px) 4px var(--shadow-soft);
+  --shadow-lift: 0 calc(var(--shadow-fall) * 4px) 10px var(--shadow-strong);
+
+  /* Body/UI family. Identical to the system sans stack apps used before,
+     but with 'Miai Pips' prepended so any card-suit or crown codepoint in
+     ordinary text (bid pads, tooltips, contract labels, markdown) renders
+     from our own glyphs. unicode-range keeps it inert for all other text. */
+  /* CJK faces, after every Latin face so Latin text keeps its own. Golos and
+     the system Latin stacks have no CJK glyphs, so Chinese and Japanese text
+     falls through to these. One face for every language: Noto Sans CJK
+     ('Miai CJK SC/TC/JP', cjk-*.css, built by fonts/build-cjk.py), one
+     design drawn in each region's glyph forms, where the system faces were
+     three different designs (on Windows Microsoft YaHei, JhengHei and Yu
+     Gothic, each with its own weights and size). LanguageProvider loads the
+     page language's file; until it arrives, or for a character it lacks,
+     the system faces after it draw, on the same line box. The default suits
+     Simplified Chinese (player names on an English page); <html lang>, which
+     LanguageProvider sets, picks the regional set below. */
+  --font-cjk: 'Miai CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC';
+
+  /* Latin in Miai Latin, its full-width symbols in Golos Text; the system
+     faces stay behind them only for what neither draws. */
+  --font-body: 'Miai Pips', 'Miai Latin', 'Golos Text', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    Roboto, 'Helvetica Neue', Arial, var(--font-cjk), sans-serif;
+  /* Heading/display family. Golos Text (a clean modern grotesque) for
+     titles and headings, falling back to the system sans stack — NOT a
+     serif fallback, since the whole point is a sans display face. 'Miai
+     Pips' leads so any stray suit/crown glyph in a heading stays ours.
+     Every heading rule points here so the face can be swapped in one place. */
+  --font-display: 'Miai Pips', 'Golos Text', -apple-system, BlinkMacSystemFont,
+    'Segoe UI', Roboto, var(--font-cjk), sans-serif;
+  /* Card face. Suit pips + joker star from 'Miai Pips'; ranks (A/K/Q/J/T and
+     digits) from DejaVu Sans — the same face as the pips, so rank, suit and
+     joker are one clean sans at one size, identical on every OS. Kept apart
+     from --font-display so the branded Golos title face and the card ranks can
+     move independently. */
+  --font-card: 'Miai Pips', 'DejaVu Sans', -apple-system, BlinkMacSystemFont,
+    'Segoe UI', Roboto, 'Helvetica Neue', Arial, var(--font-cjk), sans-serif;
+  /* Code and pasted logs. */
+  --font-mono: ui-monospace, 'Cascadia Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  /* ============== Type roles ==============
+     Every piece of text is one of these roles, the same kind of thing in
+     the same type on every page of every game. A rule names one role by
+     its size and its weight together, never a number:
+       title         the page's title, in Golos Text
+       heading       a section's heading, in Golos Text
+       body          text, inputs, tabs and choice buttons
+       strong        the buttons that act (primary, secondary) and links
+                     that stand alone: weight marks only what does something
+                     when clicked; a choice shows its state in the selected
+                     blue, a label by size, case and the secondary ink
+       small         hints, notes, errors, the footer
+       small-strong  a name or the current choice inside small text
+       label         a field's label, a table's axis ticks, a switch's
+                     name: the smallest size, as written in every language
+       tag           a seat's wind or letter beside its name: the name's
+                     size, bold, in the secondary ink, as the table draws
+                     it, the same in every language
+       figure        the number a dashboard panel exists to show
+     Outside the tables every page sets them the same way: the page title
+     is title; a section's heading is heading, on a rule; a panel's or a
+     sub-section's title is small-strong; reading text (changelog, guides,
+     the site) is body, a title inside it strong; data, notes and hints in panels and tables are
+     small, and so are a table's heads, in the secondary ink: a head is
+     never smaller than the text under it; a field's label, an axis tick
+     and a switch's name are label; a figure a panel exists
+     to show is figure. Pages outside the tables use no other size.
+     Text steps by 2 px (small and label 12, body 14 on the pages; in the
+     game tables' canvas, sized in its own px and scaled to the
+     window, label 11, small 13, body 15), so two sizes never sit a pixel
+     apart.
+     Golos Text stays at 500 so no heading outweighs its page's title;
+     hierarchy comes from size, not weight. The family is the rule's own
+     (--font-*); line height is not part of a role. */
+  --type-title-size: 28px;
+  --type-title-weight: 500;
+  --type-heading-size: 22px;
+  --type-heading-weight: 500;
+  --type-body-size: 14px;
+  --type-body-weight: 400;
+  --type-strong-size: 14px;
+  --type-strong-weight: 600;
+  --type-small-size: 12px;
+  --type-small-weight: 400;
+  --type-small-strong-size: 12px;
+  --type-small-strong-weight: 600;
+  --type-label-size: 12px;
+  --type-label-weight: 400;
+  --type-tag-size: 14px;
+  --type-tag-weight: 700;
+  --type-figure-size: 24px;
+  --type-figure-weight: 600;
+
+  /* The sizes and weights these tokens and the glyphs below use, and the
+     line widths, come from fixed sets, kept by
+     miai/tests/test_design_tokens.py:
+       font sizes   11, 12, 13, 14, 15, 16, 22, 28, 36 px, plus 24 px for card
+                    ranks and 52 px for the riichi call over a river;
+       font weights 400, 500 (Golos Text), 600, 700;
+       line widths  1 px for every border and rule, 2 px for emphasis
+                    (focus, selection, the card just played);
+       opacity      0, 1 or --opacity-dim, the one step for what is
+                    disabled or set back (a control that cannot be used, a
+                    tile out of play, figures being refreshed). A
+                    translucent colour is one of the palette's. */
+  --opacity-dim: 0.45;
+
+  /* Card grid cell. Cards are 72×96 px everywhere (= 2 cells wide ×
+     3 cells tall); fanned hands advance by 1 cell so adjacent cards
+     overlap by 1 cell and every corner index stays visible. */
+  --card-cell-w: 36px;
+  --card-cell-h: 32px;
+
+  /* ============== Pages ==============
+     Every page outside a game table is one of three kinds, and the kind
+     fixes its width (chrome.css draws the shells):
+       form   a game's home, joining a room, an error           540 px
+       read   changelog, guides, /vs, the personal site         720 px
+       wide   /stats, /debug and the Kiai reports: a 1280 px    1320 px
+              column, the room canvas's own width
+     The widths include the page's side padding. The game tables themselves
+     fit a 1280×720 canvas to the window. In taller-than-wide windows, Riichi reviews, branches and
+     the editor scale a 656px canvas to window width. Reviews and branches fill the window down to
+     their content minimum; the editor takes its content height. Taller content scrolls vertically.
+     Every page has the same edges and the same head: a nav row (the way
+     back, or the site's nav) whose line is kept even when empty, then the
+     title in the title role, so every title stands 64 px from the top, where
+     the game homes have always had it. Text runs the full width of its
+     column: no line-length cap. */
+  --page-form: 540px;
+  --page-read: 720px;
+  --page-wide: 1320px;
+  --page-pad-x: 20px;
+  --page-pad-top: 40px;
+  --page-pad-bottom: 80px;
+  --page-nav-height: 16px;
+  --page-nav-gap: 8px;
+
+  /* Glyphs that are drawn, not read: a playing card's corner index (rank
+     and suit, in --font-card) and the lightbox's close and arrow keys. */
+  --card-rank-size: 24px;
+  --card-rank-weight: 700;
+  /* A seat's letter in its 22 px circle, beside its name. */
+  --glyph-seat-badge-size: 11px;
+  --glyph-seat-badge-weight: 700;
+  /* A rank in a card counter's cell, in the card face (--font-card). */
+  --glyph-counter-rank-size: 15px;
+  --glyph-counter-rank-weight: 700;
+  /* A call shown on the table where a seat played (Pass, a play's name). */
+  --glyph-table-call-size: 24px;
+  --glyph-table-call-weight: 700;
+  /* A word called on the riichi table (Riichi, Ron, Tsumo, Pon...), over the river of the seat that called. */
+  --glyph-callout-size: 52px;
+  --glyph-callout-weight: 600;
+  /* A riichi score's trailing hundreds (250 00): smaller and quiet beside the thousands. */
+  --glyph-score-hundreds-size: 11px;
+  --glyph-score-hundreds-weight: 600;
+  /* A bridge call on its tile in the auction and the query's suggestions (1NT, 4♠). */
+  --glyph-bid-tile-size: 22px;
+  --glyph-bid-tile-weight: 700;
+  /* The mark in a bridge table's empty trick or auction slot. */
+  --glyph-slot-mark-size: 36px;
+  --glyph-slot-mark-weight: 700;
+  /* The figure a table's panel exists to show: a hand's points, a review's rates. */
+  --glyph-figure-size: 28px;
+  --glyph-figure-weight: 700;
+  --glyph-close: 32px;
+  --glyph-arrow: 46px;
+  --glyph-arrow-narrow: 34px;
+}
+
+/* The game tables keep their own scale (body 15, small 13, label 11), in canvas pixels, scaled together to the window. A page's sizes are the screen's own px. */
+.canvas, .debug-canvas {
+  --type-body-size: 15px;
+  --type-strong-size: 15px;
+  --type-small-size: 13px;
+  --type-small-strong-size: 13px;
+  --type-label-size: 11px;
+  --type-tag-size: 15px;
+  /* Text that names no role inherits a size, not a token: start it again at the canvas's body. */
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+}
+
+/* ============== Night ==============
+   The game sites open in day colours; the corner in the bottom-right of each
+   home turns them to night (src/theme.ts), which sets data-theme="night" on
+   <html> before the first paint. The site reads the same cookie and sets it
+   from the sun and moon on its footer. Night gives every colour above that holds a value
+   a second value under the same role name, on the same alphas; a role that
+   names another by day may name another at night.
+
+   Night is the same card table with the room lights off and the lamp on.
+   Every colour keeps its day hue, so a role reads the same in both themes;
+   only lightness and chroma are set again, for the dark (values in OKLCH):
+     - What is nearer is lighter: the page 0.18, panels and overlays 0.235,
+       their lines above them, all in a walnut brown (hue 63) at low chroma.
+       The lines stand off the panel by the day's steps (OKLab distance
+       from the panel 0.117 to --border, 0.163 to --border-cell), so a face
+       a line colour fills, a tile discarded straight from the draw, stands
+       as far from a panel-coloured one as by day.
+       Text is off-white (0.92, never pure white on near-black), the quiet
+       text 0.74.
+     - What stands off a surface has no shadow in the dark, where one cannot
+       be seen: its edge has a halo of the text's colour, even all round it
+       (--shadow-fall 0), so what is lifted is lit, as what is nearer is
+       lighter. The corner's flap still shades the day page under it.
+     - The table is the lamp-lit wood, a step above the page. Cards and
+       tiles take the panels' colours, as they name them by day: a face is a
+       panel, its inks the text and the bad red, a set of black tiles; a card
+       that cannot be played fades toward the table (--card-paper at
+       --opacity-dim on --bg-table), the same step as disabled buttons and
+       dimmed riichi tiles. Riichi's glyph pictures turn
+       their lightness over and keep their hue (--tile-glyph-filter). The
+       backs stay wood. A frame on a card reads as it does on a panel.
+     - Live, done, good, warn, bad, the buttons and the links sit at middle
+       to light lightness with their chroma held back; live is a moss olive
+       (0.72), not a lit lime, so the dark room has no neon accent. Text on a button or a
+       live fill is the room's dark.
+   Every text pair passes WCAG AA (body text 4.5:1) at night. A colour added
+   above needs its night value here too (test_design_tokens.py). */
+:root[data-theme="night"] {
+  color-scheme: dark;
+
+  --bg-page: #17100a;
+  --bg-panel: #241d16;
+  --bg-table: #332214;
+  --border: #413a35;
+  --border-cell: #4d4640;
+  --border-strong: #645c55;
+
+  --text: #ebe3dd;
+  --text-secondary: #b3a99f;
+  --text-inverse: var(--bg-page);
+  --backdrop-ink: var(--text);
+  --link: #75c8fc;
+
+  --card-face: #382e26;
+  --card-back: #705034;
+  --card-back-edge: #3e2815;
+  --suit-wild: #f38c48;
+  --card-paper-dim: #2c2015;
+  --tile-glyph-filter: invert(1) hue-rotate(180deg);
+
+  --live: #99b05f;
+  --live-bg: #2f331e;
+  --live-fill: #3c4421;
+  --done: #6f8bed;
+  --done-bg: #2a2e47;
+
+  --button: #98abd2;
+  --button-hover: #8698be;
+  --button-bg: #282b31;
+  --button-half: #4c5666;
+
+  --good: #4a9a5e;
+  --good-fill: #2f5136;
+  --warn: #eca842;
+  --bad: #ea6b62;
+  --bad-bg: #3f2223;
+  --bad-fill: #6c3436;
+
+  --corner-under: hsl(38, 18%, 91%);
+
+  --shadow-soft: rgba(235, 227, 221, 0.10);
+  --shadow-strong: rgba(235, 227, 221, 0.18);
+  --shadow-under: rgba(0, 0, 0, 0.10);
+  --shadow-fall: 0;
+  --live-glow: rgba(153, 176, 95, 0.36);
+  --done-glow: rgba(111, 139, 237, 0.36);
+  --overlay: rgba(36, 29, 22, 0.90);
+  /* The site's photo lightbox: dark by day already, so the same at night. */
+  --backdrop: hsla(35, 18%, 6%, 0.90);
+  --live-wash: rgba(153, 176, 95, 0.24);
+  --hover-wash: rgba(100, 92, 85, 0.24);
+  --bad-wash: rgba(234, 107, 98, 0.24);
+
+  --series-1: #5379df;
+  --series-4: #435382;
+}
+
+/* Regional CJK faces per page language (see --font-cjk). The stacks above are
+   computed on :root, which is the <html> element carrying `lang`. */
+:root:lang(zh-Hant) {
+  --font-cjk: 'Miai CJK TC', 'PingFang TC', 'Microsoft JhengHei', 'Noto Sans CJK TC',
+    'Noto Sans TC', 'Source Han Sans TC';
+}
+:root:lang(ja) {
+  --font-cjk: 'Miai CJK JP', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI',
+    'Yu Gothic', Meiryo, 'Noto Sans CJK JP', 'Noto Sans JP', 'Source Han Sans JP';
+}

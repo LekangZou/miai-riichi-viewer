@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: CPAL-1.0
+//
+// The contents of this file are subject to the Common Public Attribution License Version
+// 1.0 (the “License”); you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+// License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+// been added to cover use of software over a computer network and provide for limited
+// attribution for the Original Developer. In addition, Exhibit A has been modified to be
+// consistent with Exhibit B.
+// Software distributed under the License is distributed on an “AS IS” basis, WITHOUT
+// WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+// language governing rights and limitations under the License.
+// The Original Code is Miai Riichi Viewer.
+// The Initial Developer of the Original Code is nanomena.
+// All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
+// Reserved.
+/** The server's review (format 4) and the requests around it. */
+
+import type { Players } from '../board/rules.js';
+import type { RiichiStrings } from '../i18n/index.js';
+import { stepInSearch } from './place.js';
+
+import type { BranchRequest, HumanCheck, Review, ReviewDecision, ReviewMode, ReviewOption } from '../generated/contract.js';
+
+/* What crosses the wire is the server's declaration (miai/riichi/wire.py), read through the generated contract:
+ * - MjaiEvent: one MJAI event; every hand face up in a review, other seats' tiles `?` at a live table. Tile names
+ *   1m..9m, 1p.., 1s.., E S W N P F C, 5mr 5pr 5sr. A win's `tehai` is the winner's concealed tiles without the winning
+ *   tile; `tehai_seat` the observer of a timed private hand fact, whatever the event's actor.
+ * - ReviewDecision: `at` the index of the event it follows; `played` the played option's index, null where the log
+ *   cannot tell (a claim overridden by a higher one); `matched` whether that is Miai's likeliest, null where not judged;
+ *   `options` likeliest first, each the MJAI event it is (`none` passes a claim), its chance and its outcome classes in
+ *   units of 1/10000 in the server's 32-class order and `reward` what the game is expected to be worth after it, on the
+ *   game end's scale (`gameWorth`) in 1/REWARD_UNIT; `speculative_discards`, where Miai's likeliest option is a riichi, a chi or a pon, the discards it
+ *   leads to (the riichi's declaration tile, the call's discard), likeliest first, empty everywhere else; a decision
+ *   shows them only where the log did not take that move (`followingDiscards`).
+ * - ReviewTiles: the tables after each event that gives the reviewed seat a new observation, in event order; each held
+ *   tile's relative opponents (next, opposite, previous), six point tiers each.
+ * - Review (format 4): `miai_seats` the absolute seats Miai controls, in log order (display names carry no identity);
+ *   `place_points` the bot's finish bonuses in rank order, empty if unavailable, and `points_per_pt` their unit; `results` each hand's result
+ *   entry as the tenhou.net/6 log writes it (outcome.ts); `summary.agreement` the sum of each judged decision's
+ *   closeness; a simulation's `branch` names the review whose hand Miai played on from the point where `at` of its
+ *   events had happened, and where each draw and indicator after it came from; an edited game's `edited` the review it
+ *   was edited from, the event its frame showed and the events edited.
+ * - ReviewStatus answers GET /api/reviews/{id} (a done one carries its review); ReviewProgress answers the requests that
+ *   ask for a review (a done one is read back by its id). A running one has `elapsed` seconds of the `estimate`; a failed
+ *   edit's `conflict` is where the tracker could not follow the stream, and why. */
+export type {
+  EditConflict,
+  HeldTile,
+  MjaiEvent,
+  Review,
+  ReviewBranch,
+  ReviewDecision,
+  ReviewMode,
+  ReviewOption,
+  ReviewProgress,
+  ReviewStatus,
+  ReviewTiles,
+} from '../generated/contract.js';
+/** Where a branched hand's draws after its point come from: each seat's own recorded draws first
+ *  (`recorded-draws`), or one wall drawn in its order (`recorded-wall`). */
+export type Belief = BranchRequest['belief'];
+/** An option's worth crosses the wire as a whole number of these parts. */
+export const REWARD_UNIT = 100;
+
+/** A policy alone supplies the choices on the board and their probabilities. */
+export const policyOnly = (review: Review): boolean => review.decisions[0]?.options[0]?.classes.length === 0;
+
+/** What an option gives up against the likeliest of its own list (a decision's options, or the discards a riichi or
+ *  call leads to: each list is read at its own position), on the game end's scale: never above 0, in the order of the
+ *  chances, 0 for a tie in chance. Null for the likeliest itself. */
+export function worthAgainst(option: ReviewOption, pick: ReviewOption): number | null {
+  return option === pick || option.reward === null || pick.reward === null ? null : (option.reward - pick.reward) / REWARD_UNIT;
+}
+
+/** What the game is expected to be worth after an option, on the game end's scale. */
+export const worthOf = (option: ReviewOption): number | null => option.reward === null ? null : option.reward / REWARD_UNIT;
+
+/** A worth or a difference in worth as the room writes it: tenths of a point, as fine as two readings of one position agree,
+ *  signed; under a twentieth it is 0.0. */
+export function worthText(difference: number): string {
+  const tenths = Math.round(Math.abs(difference) * 10);
+  return `${tenths === 0 ? '' : difference < 0 ? '−' : '+'}${(tenths / 10).toFixed(1)}`;
+}
+
+/** The discards Miai's riichi, chi or pon leads to, as a decision shows them: only where the log did not take that move.
+ *  Where it did, the step after it is that very decision, judged, with the move played; the decision itself shows the
+ *  move alone. */
+export const followingDiscards = (d: ReviewDecision): ReviewOption[] => (d.played === 0 ? [] : d.speculative_discards);
+
+/** What a review plays for; the server keeps each mode's values. */
+import { REVIEW_MODES } from '../generated/contract.js';
+export { REVIEW_MODES };
+
+/** How near a played move is to Miai's own: its chance against the likeliest option's, 1 for the same move. */
+export function closeness(d: ReviewDecision): number {
+  if (d.played === null || !d.options.length) return 0;
+  return d.options[d.played].p / Math.max(...d.options.map(o => o.p));
+}
+
+export type { Players } from '../board/rules.js';
+
+/** The modes of a game of `players`, in their order: chase first, balanced, avoid the last place. */
+export function modesFor(players: Players): readonly ReviewMode[] {
+  return REVIEW_MODES[players];
+}
+
+/** H has the same goal as C. Switching table size keeps the goal. */
+export function modeAcross(mode: ReviewMode, from: Players, to: Players): ReviewMode {
+  if (from === to) return mode;
+  return mode === 'human' ? 'avoid_third' : modesFor(to)[modesFor(from).indexOf(mode)];
+}
+
+/** A mode's name in the player's language. */
+export function modeName(t: RiichiStrings, mode: ReviewMode): string {
+  return { first: t.modeFirst, balanced: t.modeBalanced, avoid_fourth: t.modeAvoidFourth, avoid_third: t.modeAvoidThird, human: t.modeAvoidFourth }[mode];
+}
+
+/** The letter that names the Miai seats playing a mode at the live tables (Miai C), the same in every language. */
+export const STYLE_LETTERS: Readonly<Record<ReviewMode, string>> = { first: 'A', balanced: 'B', avoid_fourth: 'C', avoid_third: 'C', human: 'H' };
+
+/** What the hand-end and game-end frames read of a game: a review's, or a live table's so far. */
+export type GameRecord = Pick<Review, 'names' | 'seat' | 'events' | 'results' | 'place_points' | 'points_per_pt'>;
+
+/** A tenhou.net/6 log, as far as the page reads it before asking for a review. The server declares a log as an open
+ * object (its `TenhouLog`): this is what the page reads of one. */
+export type TenhouLog = {
+  name?: string[];
+  rule?: { disp?: string };
+  log: unknown[];
+};
+
+/** A compact three-seat round puts the result in slot 13. In the padded
+ *  format the three fields of the fourth seat are empty. */
+export function logPlayers(log: TenhouLog): Players {
+  let three = 0, four = 0;
+  for (const round of log.log) {
+    if (!Array.isArray(round)) continue;
+    if (round.length === 13 || round.length === 14 || typeof round[13] === 'string') three++;
+    else if (round.length === 16 || round.length === 17 || typeof round[16] === 'string') {
+      if (round.slice(13, 16).every(field => Array.isArray(field) && !field.length)) three++;
+      else four++;
+    }
+  }
+  return three > four ? 3 : 4;
+}
+
+const VIEWER_LINK = /(?<![\w./])(?:https?:\/\/)?(?:www\.)?tenhou\.net\/[^\s#]*#json=/i;
+const VIEWER_LINKS = new RegExp(VIEWER_LINK.source, 'gi');
+
+/** A pasted tenhou.net/6 log, read here; null when the text is not one. A viewer link that carries its log
+ *  (`tenhou.net/6/#json=…`, percent-encoded or not, whatever follows the log) is that log. So are a game's rounds a
+ *  line each, as Mahjong Soul replay converters copy them for NAGA's custom analysis (`tenhou.net/5/#json=…` or
+ *  `tenhou.net/6/#json=…`, a round per line): the lines' rounds in their order, under the fields they all share.
+ *  Text that carries more than one viewer link is never one log, so no line is left unread. */
+export function pastedLog(text: string): TenhouLog | null {
+  const whole = oneLog(text);
+  if (whole !== null) return whole;
+  const lines = text.split('\n').filter(line => line.trim() !== '');
+  if (lines.length < 2) return null;
+  const logs = lines.map(oneLog);
+  if (!logs.every((log): log is TenhouLog => log !== null)) return null;
+  // Exporters may write the same header fields in a different order on each line.
+  const fields = ({ log: _log, ...rest }: TenhouLog): string => JSON.stringify(rest, (_key, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
+  if (logs.some(log => fields(log) !== fields(logs[0]))) return null;
+  return { ...logs[0], log: logs.flatMap(log => log.log) };
+}
+
+function oneLog(text: string): TenhouLog | null {
+  const trimmed = text.trim();
+  if ((trimmed.match(VIEWER_LINKS) ?? []).length > 1) return null;
+  const viewer = VIEWER_LINK.exec(trimmed);
+  const carried = viewer ? trimmed.slice(viewer.index + viewer[0].length) : trimmed;
+  for (const read of [(s: string) => s, decodeURIComponent]) {
+    try {
+      const spelled = read(carried);
+      const parsed: unknown = JSON.parse(spelled.slice(0, spelled.lastIndexOf('}') + 1));
+      if (typeof parsed === 'object' && parsed !== null && 'log' in parsed &&
+          Array.isArray(parsed.log) && parsed.log.some(Array.isArray)) return parsed as TenhouLog;
+    } catch {
+      // not a log in this spelling
+    }
+  }
+  return null;
+}
+
+// What the server reads as a game link (`link_in`, `parse_link` in miai/riichi/server): a web address, alone or among
+// a client's share words (a game site's address may come without https://), or a bare Tenhou log id.
+const WEB_ADDRESS = /(?:https?:\/\/|(?<![\w./]))(?:(?:www\.)?tenhou\.net|(?<majsoul>game\.maj-soul\.(?:com|net)|game\.mahjongsoul\.com|mahjongsoul\.game\.yo-star\.com))\/[^\s"'<>]|https?:\/\/[^\s"'<>]/i;
+const TENHOU_LOG_ID = /^\d{10}gm-[0-9a-f]{4}-[0-9a-f]{4,5}-[0-9a-f]{8}$/;
+// The start of one, as it is typed: a scheme, a game site's address without one, or a log id.
+const ADDRESS_STARTS = ['https://', 'http://', 'tenhou.net/', 'www.tenhou.net/', 'game.maj-soul.com/', 'game.maj-soul.net/',
+  'game.mahjongsoul.com/', 'mahjongsoul.game.yo-star.com/', 'riichi.miai.moe/'];
+const LOG_ID_START = /^\d{1,10}(?:g(?:m(?:-[0-9a-f-]*)?)?)?$/;
+
+// A review of this site's, alone or among other words, with or without https:// and its step (`?at=`).
+const OWN_REVIEW = /(?:https?:\/\/|(?<![\w./]))riichi\.miai\.moe\/r\/([0-9a-f]{20})\/?(\?[^\s#"'<>]*)?(?=$|[\s#"'<>])/;
+
+/** The page of this site's review that pasted text names, at the step its address names: null when it names none. */
+export function pastedReview(text: string): string | null {
+  const found = OWN_REVIEW.exec(text.trim());
+  if (found === null) return null;
+  const step = stepInSearch(found[2] ?? '');
+  return `/r/${found[1]}${step === undefined ? '' : `?at=${step}`}`;
+}
+
+/** What pasted text is: a log read here, a link for the server to read, one of this site's reviews, or neither. */
+export type PastedKind = 'log' | 'link' | 'majsoul' | 'review' | 'neither';
+
+export function pastedKind(text: string): PastedKind {
+  const trimmed = text.trim();
+  if (pastedLog(trimmed) !== null) return 'log';
+  if (pastedReview(trimmed) !== null) return 'review';
+  const address = WEB_ADDRESS.exec(trimmed);
+  if (address?.groups?.majsoul) return 'majsoul';
+  return address !== null || TENHOU_LOG_ID.test(trimmed) ? 'link' : 'neither';
+}
+
+export function canReadLink(kind: PastedKind, services: HumanCheck | null): boolean {
+  return kind === 'link' || (kind === 'majsoul' && services?.majsoul_links === true);
+}
+
+/** Whether text that is neither a log nor a link may still become one as it is typed: a log not closed with `}` yet,
+ *  or the start of a web address or log id. */
+export function stillTyped(text: string): boolean {
+  const trimmed = text.trim();
+  if (trimmed === '') return true;
+  if (trimmed.startsWith('{')) return !trimmed.endsWith('}');
+  return ADDRESS_STARTS.some(start => start.startsWith(trimmed)) || LOG_ID_START.test(trimmed);
+}
+
+/** How much a move gives up against Miai's pick, the way Japanese books write a loss: a triangle in place of the minus sign. */
+export const lossText = (difference: number): string => `▲${(Math.round(Math.abs(difference) * 10) / 10).toFixed(1)}`;
+
+/** A judged decision's loss on average over the game, in thousandths: players differ in its second decimal. */
+export const meanLossText = (difference: number): string => `▲${(Math.round(Math.abs(difference) * 1000) / 1000).toFixed(3)}`;
+
+/** What the seat's own moves gave up against Miai's picks: a judged decision's loss on average over the game, and what
+ *  its bad moves gave up in all. */
+export function lossesOf(review: Review): { mean: number; bad: number } | null {
+  let all = 0;
+  let bad = 0;
+  let judged = 0;
+  for (const d of review.decisions) {
+    if (d.options.some(o => o.reward === null)) return null;
+    // What the review does not judge is in neither figure, as it is in neither rate.
+    if (d.played === null || d.matched === null) continue;
+    const loss = d.options[0].reward! - d.options[d.played].reward!;
+    judged += 1;
+    all += loss;
+    if (d.bad) bad += loss;
+  }
+  return { mean: judged === 0 ? 0 : -all / judged / REWARD_UNIT, bad: -bad / REWARD_UNIT };
+}

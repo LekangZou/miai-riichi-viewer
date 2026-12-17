@@ -1,0 +1,61 @@
+{
+  "source_repository": "https://github.com/RuBP17/MahjongVIT",
+  "source_commit": "b9a0909c3591fe9f45bda1bbe4c69020a49c6bbc",
+  "upstream": "Mahjax 0.1.6",
+  "upstream_license": "Apache-2.0",
+  "files": {
+    "__init__.py": "5b40256c739040cf0d9420a31c3caba3b2bfeab518caed2447e4da40470f6550",
+    "_src/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "_src/cache/__init__.py": "060f46ca4995b1c22cd30fb767ddbf3c8fae1402c5d291e345633132e73632c8",
+    "_src/cache/hand_cache.npz": "e2c532b6aecf6b062c5c94fc22840781b8140f3ee8843d07a0c1bd2e5bd157b1",
+    "_src/cache/shanten_cache.npz": "99124c0a76d0b9ae8468ae49fa2ae56b0f46416e46527e0104496a220b2a82ca",
+    "_src/cache/yaku_cache.npz": "3e2319c489c80fccf93ec614222984eb07675fe64a6f521ab784fbe60d9c39a6",
+    "_src/struct.py": "e7bd6069e7014e0c8c02aa50a7e531f9eff367b938bef4ae4edf4d97e80d64db",
+    "_src/types.py": "c1a422d11c741e29df473d279d2b2658e8e51a27a2d87cc8a6d7707ea3148733",
+    "core.py": "aa89dbce133b2eef79547230a6ecf5895d333ad5a8af39658e88fef7d0988b46",
+    "red_mahjong/__init__.py": "53aa17f7cd97a22a2189ac122727b148681bc9c52b71ab84ad72972662710932",
+    "red_mahjong/action.py": "e0d7ae242051a62c6d724298e0e7c34380afd490172a25b7c74141b72a4e9c23",
+    "red_mahjong/constants.py": "22bdd63e4788c3cddf7a5310ca76891a32e3909b322c5f8525f9438d663a31e2",
+    "red_mahjong/env.py": "9f4b9d503b1579b97cb295b3b96601458887381acc460c11a49df59ace48916e",
+    "red_mahjong/hand.py": "4beea86d0c907cf121692606616a434b13b49f989b8fc401cd82bd711793158b",
+    "red_mahjong/meld.py": "fa00bf14fb5a0d069f5323ab03beab16bfcfef5d567643327814259b996b1c02",
+    "red_mahjong/observation.py": "0dcbbf0ac687612f1737fe882e985cafc2f4aa97a348a27ff6a92e028a73bcb3",
+    "red_mahjong/shanten.py": "12c0f8ada7ebacd40d0efdf118ca9078252bea61a1886f860d4c7ff7505a45db",
+    "red_mahjong/state.py": "7985168554a66c38fb0bf840200001e336ad81943b501c26b2d1ce734b2b6f7a",
+    "red_mahjong/struct.py": "a8984680db0da9198594746e003e1a5cdde937323db498e34be227d8e58719e7",
+    "red_mahjong/tile.py": "8d5a1475e9ac88937eb84b02503ffe77c59da79d24892e75016775170fd4c1f6",
+    "red_mahjong/tokenizer.py": "5d151c29eaa50a11ff83173ec1d726af86fee73022b39b7a7a3f3d8c73eaa536",
+    "red_mahjong/tokens.py": "980d9afbe680b8da666b7f835b2c4b441f2c5943e7f3f6adb032fcf51f425d7b",
+    "red_mahjong/types.py": "71ec5ff9ff29addc773e55bdce7774829c1faacbfbfe7786690750531a9dff81",
+    "red_mahjong/yaku.py": "42a27e0c77513ed17096fe322bb6a61f722d4ad3f0b6a78a6eb0697c1d1f607c"
+  },
+  "upstream_repository": "https://github.com/nissymori/mahjax",
+  "local_modifications": [
+    {
+      "description": "Make the existing red_mahjong engine table-generic through static state.constants; preserve the fork and four-player semantics.",
+      "reference_repository": "https://github.com/nissymori/mahjax",
+      "reference_version": "Mahjax 0.3.3",
+      "reference_commit": "d4ca79a4",
+      "reference_scope": "common logic and per-table constants/state split; not a re-vendor"
+    },
+    {
+      "description": "Port Tenhou red_3p as red_sanma over the shared fork: KITA, simultaneous claims, tokens/reveals, dense updates, tsumo-son pao and the derived 34-slot river.",
+      "reference_repository": "https://github.com/nissymori/mahjax",
+      "reference_version": "Mahjax 0.3.3",
+      "reference_commit": "d4ca79a4",
+      "reference_license": "Apache-2.0",
+      "reference_files": {
+        "docs/mahjong_3p.md": "672fb8051ea334fff01876d859f29655a2c3f844fc6a4fbfc188a926613dbc86",
+        "mahjax/mahjong_3p/constants.py": "92203ac7a10dc5468e100dac072421b691f0aaec33648f0a53f170e828d5e90c",
+        "mahjax/mahjong_3p/state.py": "9e990a744818ec0a3bf4e00e6bdb627a17c744de2a8ee614fb7911e975c97953",
+        "mahjax/mahjong_3p/logic.py": "f1e0ebe8a6e34543e3b396aa9ff22075f1d05c786d4bf60ad1621372dbb3dfea",
+        "mahjax/mahjong_3p/action.py": "759df204304c076d4a8ead8e6bc4c96208b7f535d7677326673ad6093027b0db",
+        "mahjax/mahjong_3p/config.py": "8f289b9aebec1ad97b4f58c6e87c240788c350168970818e4acbdcc8885dbbaa",
+        "mahjax/common/logic.py": "438f8a28594f10188ed86bf2f55ceea8afd74d17fcc8c3e760073eccacb8c52d",
+        "mahjax/common/yaku.py": "84f02b0e77355fc65f9fe72c9a75c3b978de982a0373c2b7c0b84a5f7213d2d3"
+      },
+      "reference_scope": "mahjong_3p table/action/kita and HAS_KITA sites in common logic/yaku; adapted to this fork, not a re-vendor",
+      "component": "red_sanma"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "name": "miai-riichi-viewer",
+  "productName": "Miai Riichi Viewer",
+  "private": true,
+  "type": "module",
+  "version": "0.90.0-dev",
+  "main": "miai/riichi/local/main.mjs",
+  "workspaces": [
+    "miai/ui",
+    "miai/riichi/frontend"
+  ],
+  "scarfSettings": {
+    "enabled": false
+  },
+  "scripts": {
+    "build": "npm run build --workspace riichi-web-frontend",
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "44.7.0",
+    "playwright-core": "1.65.1"
+  }
+}

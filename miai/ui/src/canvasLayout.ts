@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: CPAL-1.0
+//
+// The contents of this file are subject to the Common Public Attribution License Version
+// 1.0 (the “License”); you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+// License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+// been added to cover use of software over a computer network and provide for limited
+// attribution for the Original Developer. In addition, Exhibit A has been modified to be
+// consistent with Exhibit B.
+// Software distributed under the License is distributed on an “AS IS” basis, WITHOUT
+// WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+// language governing rights and limitations under the License.
+// The Original Code is Miai Riichi Viewer.
+// The Initial Developer of the Original Code is nanomena.
+// All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
+// Reserved.
+export const DESKTOP_WINDOW = { width: 1280, height: 720 };
+const PORTRAIT_WIDTH = 656;
+
+export type PortraitForm = 'none' | { minHeight: number } | { height: number };
+export interface CanvasLayout {
+  portrait: boolean;
+  height: number;
+  width: number;
+  scale: number;
+}
+
+/** One uniform scale. Portrait review rooms fill the window down to their content minimum.
+ * The portrait editor always takes its content height. */
+export function canvasLayout(form: PortraitForm, { width, height: windowHeight }: typeof DESKTOP_WINDOW, caption: number): CanvasLayout {
+  const height = windowHeight - 2 * caption;
+  if (form !== 'none' && height > width) {
+    const scale = width / PORTRAIT_WIDTH;
+    return { portrait: true, width: PORTRAIT_WIDTH, scale,
+      height: 'height' in form ? form.height : Math.max(form.minHeight, height / scale) };
+  }
+  // The centered canvas has 16px of padding on each edge. In a captioned
+  // window, fit the content and 8px of each vertical margin inside the viewport.
+  const visibleHeight = DESKTOP_WINDOW.height - (caption > 0 ? 2 * 8 : 0);
+  return { portrait: false, ...DESKTOP_WINDOW, scale: Math.min(width / DESKTOP_WINDOW.width, height / visibleHeight) };
+}

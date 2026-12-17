@@ -1,0 +1,77 @@
+/*
+ * SPDX-License-Identifier: CPAL-1.0
+ *
+ * The contents of this file are subject to the Common Public Attribution License Version
+ * 1.0 (the “License”); you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+ * License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+ * been added to cover use of software over a computer network and provide for limited
+ * attribution for the Original Developer. In addition, Exhibit A has been modified to be
+ * consistent with Exhibit B.
+ * Software distributed under the License is distributed on an “AS IS” basis, WITHOUT
+ * WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+ * language governing rights and limitations under the License.
+ * The Original Code is Miai Riichi Viewer.
+ * The Initial Developer of the Original Code is nanomena.
+ * All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
+ * Reserved.
+ */
+/* The desktop game library (LibraryView.tsx), a read-width page: its list is the shared list box. */
+.page-library { max-width: var(--page-read); }
+
+/* The filters on one line, each a field with its label above: a player's name, then the days kept between. */
+.library-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.library-filters input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: var(--settings-row);
+  padding-block: 0;
+  font-variant-numeric: tabular-nums;
+}
+.library-filters input[type="search"]::-webkit-search-cancel-button { appearance: none; }
+.library-range { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
+.library-range > span { color: var(--text-secondary); }
+
+/* The pager above the list: how many games the filters keep, then back, the page, on, at the line's end. */
+.library-pager { display: grid; grid-template-columns: minmax(0, 1fr) var(--settings-row) 72px var(--settings-row); align-items: center; gap: 8px; }
+.library-pager > span { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.library-pager .library-page { text-align: center; }
+.library-pager .secondary-button { width: var(--settings-row); padding: 0; }
+
+/* Pan the columns outside the five-row scroller so a horizontal bar never covers the last game. */
+.page-library .settings-table-box { overflow-x: auto; }
+.page-library .settings-table-body {
+  min-width: calc(148px + 4 * 8em);
+  border-inline: 0;
+  border-radius: 0;
+}
+
+/* A game is one row: its time, which opens it (the button covers the whole row, one keyboard target per game), then
+   its players by place, each name before its score. */
+.library-entry { position: relative; }
+.library-game {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.library-game::after { content: ''; position: absolute; inset: 0; }
+.library-game:focus-visible { outline: none; }
+.library-entry:focus-within { outline: 2px solid var(--button); outline-offset: -2px; }
+@media (hover: hover) {
+  .library-entry:hover { background: var(--button-bg); }
+}
+.library-seat-line { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+.library-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.library-score { flex: none; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+/* While a name is searched, the players it does not match step back. */
+.library-seat[data-other] .library-name { color: var(--text-secondary); }
+.library-failure { color: var(--bad); }
+
+@media (max-width: 560px) {
+  .library-filters { grid-template-columns: minmax(0, 1fr); }
+}

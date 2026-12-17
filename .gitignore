@@ -1,0 +1,15 @@
+.venv/
+build/
+node_modules/
+dist/
+generated-sounds/
+__pycache__/
+.pytest_cache/
+*.safetensors
+*.mikiri
+/mikiri/
+*.so
+*.pyd
+*.dll
+*.dylib
+/riichi_runtime/native_files.py

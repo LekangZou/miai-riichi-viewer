@@ -1,0 +1,4878 @@
+{
+  "constants": {
+    "report_page_pattern": "^/[A-Za-z0-9/_-]{0,63}$",
+    "review_modes": {
+      "3": [
+        "first",
+        "balanced",
+        "avoid_third"
+      ],
+      "4": [
+        "first",
+        "balanced",
+        "avoid_fourth",
+        "human"
+      ]
+    }
+  },
+  "error_codes": [
+    "room_not_found",
+    "invalid_token",
+    "invalid_request",
+    "service_unavailable",
+    "internal_error",
+    "not_authorized",
+    "room_not_invitable",
+    "seat_taken",
+    "round_not_finished",
+    "hand_not_found",
+    "link_unrecognized",
+    "log_not_found",
+    "log_fetch_failed",
+    "log_fetch_busy",
+    "log_fetch_quota",
+    "link_limit",
+    "log_unreadable",
+    "log_too_long",
+    "log_unsupported",
+    "review_mode_mismatch",
+    "log_no_red_fives",
+    "log_negative_scores",
+    "log_kuikae",
+    "log_outside_our_rules",
+    "log_missing_information",
+    "log_hand_not_rebuilt",
+    "log_ambiguous_record",
+    "review_not_found",
+    "review_queue_full",
+    "review_limit",
+    "review_failed",
+    "human_check_failed",
+    "tables_full",
+    "seat_limit",
+    "branch_unavailable",
+    "game_not_finished",
+    "report_limit",
+    "dispatch_not_found",
+    "evaluation_not_found",
+    "move_stale",
+    "not_your_turn",
+    "move_illegal",
+    "hand_over",
+    "table_waiting",
+    "game_not_started",
+    "move_failed",
+    "page_outdated"
+  ],
+  "game": "riichi",
+  "paths": {
+    "/api/commands": {
+      "get": {
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-miai-receipt",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/edits/check": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckedEdit"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/edits/review": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewProgress"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/evaluations/{name}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Evaluation"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health/report": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reported"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/human-check": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HumanCheck"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/logs": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadLink"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/page-problems": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageProblem"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageProblemAnswer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reviews": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewProgress"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reviews/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reviews/{id}/simulate": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewProgress"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/reviews/{id}/take-over": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BranchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenedTable"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rooms": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpenedTable"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rooms/{code}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomAnswer_RoomMeta_"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rooms/{code}/leave": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeftTable"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Receipt"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rooms/{code}/log": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeptLog"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/rooms/{code}/review": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewProgress"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stats": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiichiStats"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenhou/dispatches": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dispatch"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tenhou/dispatches/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dispatch"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "schemas": {
+    "Action_LiveMove_": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "$ref": "#/components/schemas/LiveMove"
+        },
+        "decision_key": {
+          "type": "string"
+        },
+        "submission": {
+          "type": "string"
+        },
+        "type": {
+          "const": "action",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "action",
+        "decision_key",
+        "submission"
+      ],
+      "type": "object"
+    },
+    "BotMode": {
+      "anyOf": [
+        {
+          "$ref": "#/components/schemas/ReviewMode"
+        },
+        {
+          "const": "custom",
+          "type": "string"
+        }
+      ]
+    },
+    "BranchBelief": {
+      "enum": [
+        "recorded-draws",
+        "recorded-wall"
+      ],
+      "type": "string"
+    },
+    "BranchRequest": {
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "belief": {
+          "$ref": "#/components/schemas/BranchBelief"
+        }
+      },
+      "required": [
+        "at",
+        "belief"
+      ],
+      "type": "object"
+    },
+    "ByWhom": {
+      "additionalProperties": false,
+      "properties": {
+        "people": {
+          "type": "integer"
+        },
+        "scripts": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "people",
+        "scripts"
+      ],
+      "type": "object"
+    },
+    "CallsHour": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "type": "integer"
+        },
+        "t": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "t",
+        "calls"
+      ],
+      "type": "object"
+    },
+    "CheckedEdit": {
+      "additionalProperties": false,
+      "properties": {
+        "conflict": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/EditConflict"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "conflict"
+      ],
+      "type": "object"
+    },
+    "CompletedField": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "field": {
+          "type": "string"
+        },
+        "slot": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "at",
+        "field"
+      ],
+      "type": "object"
+    },
+    "Completion": {
+      "additionalProperties": false,
+      "properties": {
+        "belief": {
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/components/schemas/CompletedField"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "belief",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "Count": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "count"
+      ],
+      "type": "object"
+    },
+    "DayReviews": {
+      "additionalProperties": false,
+      "properties": {
+        "agreement": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Spread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bad_rate": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Spread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "by_source": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "scripts": {
+          "type": "integer"
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ReviewSeconds"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wait": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/ReviewSeconds"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "count",
+        "scripts",
+        "by_source",
+        "wait",
+        "seconds",
+        "agreement",
+        "bad_rate"
+      ],
+      "type": "object"
+    },
+    "Dispatch": {
+      "discriminator": {
+        "mapping": {
+          "failed": "#/components/schemas/DispatchFailed",
+          "finished": "#/components/schemas/DispatchFinished",
+          "joining": "#/components/schemas/DispatchJoining",
+          "playing": "#/components/schemas/DispatchPlaying",
+          "unfilled": "#/components/schemas/DispatchUnfilled",
+          "waiting": "#/components/schemas/DispatchWaiting"
+        },
+        "propertyName": "state"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/components/schemas/DispatchJoining"
+        },
+        {
+          "$ref": "#/components/schemas/DispatchWaiting"
+        },
+        {
+          "$ref": "#/components/schemas/DispatchPlaying"
+        },
+        {
+          "$ref": "#/components/schemas/DispatchFinished"
+        },
+        {
+          "$ref": "#/components/schemas/DispatchUnfilled"
+        },
+        {
+          "$ref": "#/components/schemas/DispatchFailed"
+        }
+      ]
+    },
+    "DispatchFailed": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "const": "failed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "DispatchFigures": {
+      "additionalProperties": false,
+      "properties": {
+        "four": {
+          "$ref": "#/components/schemas/TableRecords"
+        },
+        "hourly": {
+          "items": {
+            "$ref": "#/components/schemas/DispatchHour"
+          },
+          "type": "array"
+        },
+        "in_play": {
+          "type": "integer"
+        },
+        "three": {
+          "$ref": "#/components/schemas/TableRecords"
+        }
+      },
+      "required": [
+        "in_play",
+        "hourly",
+        "three",
+        "four"
+      ],
+      "type": "object"
+    },
+    "DispatchFinished": {
+      "additionalProperties": false,
+      "properties": {
+        "games": {
+          "items": {
+            "$ref": "#/components/schemas/DispatchedGame"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "const": "finished",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "games"
+      ],
+      "type": "object"
+    },
+    "DispatchHour": {
+      "additionalProperties": false,
+      "properties": {
+        "east": {
+          "type": "integer"
+        },
+        "hanchan": {
+          "type": "integer"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "unfinished": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "unfinished",
+        "hanchan",
+        "east"
+      ],
+      "type": "object"
+    },
+    "DispatchJoining": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "const": "joining",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "DispatchPlaying": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "const": "playing",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "DispatchRequest": {
+      "properties": {
+        "count": {
+          "maximum": 3.0,
+          "minimum": 1.0,
+          "type": "integer"
+        },
+        "east": {
+          "type": "boolean"
+        },
+        "players": {
+          "enum": [
+            3,
+            4
+          ],
+          "type": "integer"
+        },
+        "room": {
+          "pattern": "^[1-7][0-9]{3}$",
+          "type": "string"
+        },
+        "speed": {
+          "enum": [
+            "fast",
+            "normal",
+            "slow"
+          ],
+          "type": "string"
+        },
+        "style": {
+          "$ref": "#/components/schemas/ReviewMode"
+        }
+      },
+      "required": [
+        "players",
+        "room",
+        "east",
+        "count",
+        "style",
+        "speed"
+      ],
+      "type": "object"
+    },
+    "DispatchUnfilled": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "const": "unfilled",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "DispatchWaiting": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "leaves_at": {
+          "type": "integer"
+        },
+        "state": {
+          "const": "waiting",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "leaves_at"
+      ],
+      "type": "object"
+    },
+    "DispatchedGame": {
+      "additionalProperties": false,
+      "properties": {
+        "log_id": {
+          "type": "string"
+        },
+        "seat": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "log_id",
+        "seat"
+      ],
+      "type": "object"
+    },
+    "EditCheck": {
+      "properties": {
+        "east": {
+          "type": "boolean"
+        },
+        "events": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "maxItems": 190,
+          "minItems": 3,
+          "type": "array"
+        },
+        "seat": {
+          "maximum": 3.0,
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seat",
+        "east",
+        "events"
+      ],
+      "type": "object"
+    },
+    "EditConflict": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "EditFigures": {
+      "additionalProperties": false,
+      "properties": {
+        "hourly": {
+          "items": {
+            "$ref": "#/components/schemas/WhomHour"
+          },
+          "type": "array"
+        },
+        "last_24h": {
+          "$ref": "#/components/schemas/ByWhom"
+        },
+        "last_30d": {
+          "$ref": "#/components/schemas/ByWhom"
+        }
+      },
+      "required": [
+        "last_24h",
+        "last_30d",
+        "hourly"
+      ],
+      "type": "object"
+    },
+    "EditRequest": {
+      "properties": {
+        "east": {
+          "type": "boolean"
+        },
+        "events": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "maxItems": 190,
+          "minItems": 3,
+          "type": "array"
+        },
+        "focus": {
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "mode": {
+          "$ref": "#/components/schemas/ReviewMode"
+        },
+        "names": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4,
+          "minItems": 3,
+          "type": "array"
+        },
+        "results": {
+          "items": {},
+          "maxItems": 64,
+          "type": "array"
+        },
+        "seat": {
+          "maximum": 3.0,
+          "minimum": 0.0,
+          "type": "integer"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{20}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "names",
+        "seat",
+        "east",
+        "mode",
+        "events",
+        "focus"
+      ],
+      "type": "object"
+    },
+    "EditedFrom": {
+      "additionalProperties": false,
+      "properties": {
+        "belief": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "completion": {
+          "$ref": "#/components/schemas/Completion"
+        },
+        "edited": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "focus": {
+          "type": "integer"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "review",
+        "focus",
+        "edited",
+        "completion",
+        "belief"
+      ],
+      "type": "object"
+    },
+    "ErrorDetail": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "room_not_found",
+            "invalid_token",
+            "invalid_request",
+            "service_unavailable",
+            "internal_error",
+            "not_authorized",
+            "room_not_invitable",
+            "seat_taken",
+            "round_not_finished",
+            "hand_not_found",
+            "link_unrecognized",
+            "log_not_found",
+            "log_fetch_failed",
+            "log_fetch_busy",
+            "log_fetch_quota",
+            "link_limit",
+            "log_unreadable",
+            "log_too_long",
+            "log_unsupported",
+            "review_mode_mismatch",
+            "log_no_red_fives",
+            "log_negative_scores",
+            "log_kuikae",
+            "log_outside_our_rules",
+            "log_missing_information",
+            "log_hand_not_rebuilt",
+            "log_ambiguous_record",
+            "review_not_found",
+            "review_queue_full",
+            "review_limit",
+            "review_failed",
+            "human_check_failed",
+            "tables_full",
+            "seat_limit",
+            "branch_unavailable",
+            "game_not_finished",
+            "report_limit",
+            "dispatch_not_found",
+            "evaluation_not_found",
+            "move_stale",
+            "not_your_turn",
+            "move_illegal",
+            "hand_over",
+            "table_waiting",
+            "game_not_started",
+            "move_failed",
+            "page_outdated"
+          ],
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "params"
+      ],
+      "type": "object"
+    },
+    "ErrorEnvelope": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "$ref": "#/components/schemas/ErrorDetail"
+        }
+      },
+      "required": [
+        "detail"
+      ],
+      "type": "object"
+    },
+    "Evaluation": {
+      "additionalProperties": false,
+      "properties": {
+        "edge": {
+          "$ref": "#/components/schemas/MeanCi"
+        },
+        "faults": {
+          "$ref": "#/components/schemas/EvaluationFaults"
+        },
+        "generated_at": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "length": {
+          "type": "string"
+        },
+        "lone": {
+          "items": {
+            "$ref": "#/components/schemas/MeanCi"
+          },
+          "type": "array"
+        },
+        "mean_place": {
+          "$ref": "#/components/schemas/EvaluationRow"
+        },
+        "points": {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "referee": {
+          "type": "string"
+        },
+        "sample": {
+          "$ref": "#/components/schemas/EvaluationSample"
+        },
+        "samples": {
+          "items": {
+            "$ref": "#/components/schemas/EvaluationSampleGame"
+          },
+          "type": "array"
+        },
+        "scorings": {
+          "items": {
+            "$ref": "#/components/schemas/EvaluationScoring"
+          },
+          "type": "array"
+        },
+        "sections": {
+          "items": {
+            "$ref": "#/components/schemas/EvaluationSection"
+          },
+          "type": "array"
+        },
+        "sides": {
+          "items": {
+            "$ref": "#/components/schemas/EvaluationSide"
+          },
+          "type": "array"
+        },
+        "spread": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/EvaluationSpread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "yaku": {
+          "items": {
+            "$ref": "#/components/schemas/EvaluationRow"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "key",
+        "title",
+        "status",
+        "started",
+        "sides",
+        "points",
+        "length",
+        "referee",
+        "generated_at",
+        "faults",
+        "sample",
+        "edge",
+        "lone",
+        "mean_place",
+        "scorings",
+        "sections",
+        "yaku",
+        "spread",
+        "samples"
+      ],
+      "type": "object"
+    },
+    "EvaluationFaults": {
+      "additionalProperties": false,
+      "properties": {
+        "illegal_replies": {
+          "type": "integer"
+        },
+        "rejected_events": {
+          "type": "integer"
+        },
+        "rule_divergences": {
+          "type": "integer"
+        },
+        "unscored_wins": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "illegal_replies",
+        "rejected_events",
+        "rule_divergences",
+        "unscored_wins"
+      ],
+      "type": "object"
+    },
+    "EvaluationRow": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "rate",
+            "points",
+            "number",
+            "place"
+          ],
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "left": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "left_error": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "right": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "right_error": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "label",
+        "kind",
+        "left",
+        "right",
+        "left_error",
+        "right_error"
+      ],
+      "type": "object"
+    },
+    "EvaluationSample": {
+      "additionalProperties": false,
+      "properties": {
+        "groups": {
+          "type": "integer"
+        },
+        "hanchans": {
+          "type": "integer"
+        },
+        "hands": {
+          "type": "integer"
+        },
+        "planned": {
+          "type": "integer"
+        },
+        "waiting": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "groups",
+        "planned",
+        "hanchans",
+        "waiting",
+        "hands"
+      ],
+      "type": "object"
+    },
+    "EvaluationSampleGame": {
+      "additionalProperties": false,
+      "properties": {
+        "group": {
+          "type": "integer"
+        },
+        "log_id": {
+          "type": "string"
+        },
+        "lone": {
+          "type": "string"
+        },
+        "review_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scores": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "seat": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "group",
+        "lone",
+        "seat",
+        "scores",
+        "log_id",
+        "review_id"
+      ],
+      "type": "object"
+    },
+    "EvaluationScoring": {
+      "additionalProperties": false,
+      "properties": {
+        "edge": {
+          "$ref": "#/components/schemas/MeanCi"
+        },
+        "key": {
+          "type": "string"
+        },
+        "lone": {
+          "items": {
+            "$ref": "#/components/schemas/MeanCi"
+          },
+          "type": "array"
+        },
+        "points": {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "spread": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/EvaluationSpread"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "points",
+        "edge",
+        "lone",
+        "spread"
+      ],
+      "type": "object"
+    },
+    "EvaluationSection": {
+      "additionalProperties": false,
+      "properties": {
+        "rows": {
+          "items": {
+            "$ref": "#/components/schemas/EvaluationRow"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "EvaluationSide": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "key",
+        "name",
+        "style",
+        "version"
+      ],
+      "type": "object"
+    },
+    "EvaluationSpread": {
+      "additionalProperties": false,
+      "properties": {
+        "group_sd": {
+          "type": "number"
+        },
+        "independent_sd": {
+          "type": "number"
+        },
+        "variance_ratio": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "group_sd",
+        "independent_sd",
+        "variance_ratio"
+      ],
+      "type": "object"
+    },
+    "Failed": {
+      "additionalProperties": false,
+      "properties": {
+        "conflict": {
+          "$ref": "#/components/schemas/EditConflict"
+        },
+        "error": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "const": "failed",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "error"
+      ],
+      "type": "object"
+    },
+    "Finished": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "const": "done",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "status"
+      ],
+      "type": "object"
+    },
+    "FinishedReview": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "review": {
+          "$ref": "#/components/schemas/Review"
+        },
+        "reviewer": {
+          "enum": [
+            "miai",
+            "external"
+          ],
+          "type": "string"
+        },
+        "status": {
+          "const": "done",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "reviewer",
+        "status",
+        "review"
+      ],
+      "type": "object"
+    },
+    "FourPlayerMode": {
+      "enum": [
+        "first",
+        "balanced",
+        "avoid_fourth",
+        "human"
+      ],
+      "type": "string"
+    },
+    "FourPlayerModes": {
+      "additionalProperties": false,
+      "properties": {
+        "avoid_fourth": {
+          "type": "integer"
+        },
+        "balanced": {
+          "type": "integer"
+        },
+        "first": {
+          "type": "integer"
+        },
+        "human": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "first",
+        "balanced",
+        "avoid_fourth",
+        "human"
+      ],
+      "type": "object"
+    },
+    "HeldTile": {
+      "additionalProperties": false,
+      "properties": {
+        "pai": {
+          "type": "string"
+        },
+        "seats": {
+          "items": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "pai",
+        "seats"
+      ],
+      "type": "object"
+    },
+    "Hello": {
+      "additionalProperties": false,
+      "properties": {
+        "player_token": {
+          "type": "string"
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "type": {
+          "const": "hello",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "player_token",
+        "protocol"
+      ],
+      "type": "object"
+    },
+    "HumanCheck": {
+      "additionalProperties": false,
+      "properties": {
+        "health": {
+          "type": "boolean"
+        },
+        "majsoul_links": {
+          "type": "boolean"
+        },
+        "site_key": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tenhou_dispatch": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "site_key",
+        "majsoul_links",
+        "tenhou_dispatch",
+        "health"
+      ],
+      "type": "object"
+    },
+    "KeptLog": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "LatencySnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "max_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mean_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p50_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p90_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "p99_ms": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "per_minute_15m": {
+          "type": "number"
+        },
+        "window": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "count",
+        "window",
+        "mean_ms",
+        "p50_ms",
+        "p90_ms",
+        "p99_ms",
+        "max_ms",
+        "per_minute_15m"
+      ],
+      "type": "object"
+    },
+    "LeftTable": {
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "closed",
+            "over"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "LinkRequest": {
+      "properties": {
+        "link": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "link"
+      ],
+      "type": "object"
+    },
+    "LiveMove": {
+      "anyOf": [
+        {
+          "$ref": "#/components/schemas/Pick"
+        },
+        {
+          "$ref": "#/components/schemas/Riichi"
+        },
+        {
+          "$ref": "#/components/schemas/NextHand"
+        }
+      ]
+    },
+    "LiveView": {
+      "additionalProperties": false,
+      "properties": {
+        "announcing": {
+          "type": "boolean"
+        },
+        "east": {
+          "type": "boolean"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/components/schemas/MjaiEvent"
+          },
+          "type": "array"
+        },
+        "miai_seats": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "names": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/components/schemas/MjaiEvent"
+          },
+          "type": "array"
+        },
+        "over": {
+          "type": "boolean"
+        },
+        "place_points": {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "points_per_pt": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "results": {
+          "items": {
+            "$ref": "#/components/schemas/ResultEntry"
+          },
+          "type": "array"
+        },
+        "riichi_discards": {
+          "items": {
+            "$ref": "#/components/schemas/MjaiEvent"
+          },
+          "type": "array"
+        },
+        "seat": {
+          "type": "integer"
+        },
+        "single": {
+          "type": "boolean"
+        },
+        "turn": {
+          "type": "integer"
+        },
+        "waiting": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "seat",
+        "names",
+        "miai_seats",
+        "east",
+        "single",
+        "events",
+        "results",
+        "options",
+        "riichi_discards",
+        "turn",
+        "waiting",
+        "over",
+        "announcing",
+        "place_points",
+        "points_per_pt"
+      ],
+      "type": "object"
+    },
+    "LocalPlayers": {
+      "additionalProperties": false,
+      "properties": {
+        "capacity": {
+          "type": "integer"
+        },
+        "held": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "held",
+        "capacity"
+      ],
+      "type": "object"
+    },
+    "MajsoulAccount": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "type": "integer"
+        },
+        "cap": {
+          "type": "integer"
+        },
+        "current": {
+          "type": "boolean"
+        },
+        "left": {
+          "type": "integer"
+        },
+        "resting_seconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "resting_seconds",
+        "current",
+        "left",
+        "cap",
+        "calls"
+      ],
+      "type": "object"
+    },
+    "MajsoulPool": {
+      "additionalProperties": false,
+      "properties": {
+        "accounts": {
+          "items": {
+            "$ref": "#/components/schemas/MajsoulAccount"
+          },
+          "type": "array"
+        },
+        "available": {
+          "const": true,
+          "type": "boolean"
+        },
+        "calls_per_day": {
+          "type": "integer"
+        },
+        "fetched": {
+          "type": "integer"
+        },
+        "fetched_24h": {
+          "type": "integer"
+        },
+        "ready_at": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "refusals": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "available",
+        "accounts",
+        "ready_at",
+        "fetched",
+        "refusals",
+        "fetched_24h",
+        "calls_per_day"
+      ],
+      "type": "object"
+    },
+    "MeanCi": {
+      "additionalProperties": false,
+      "properties": {
+        "ci95_high": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ci95_low": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mean": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sem": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "mean",
+        "sem",
+        "ci95_low",
+        "ci95_high"
+      ],
+      "type": "object"
+    },
+    "MjaiEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "type": "integer"
+        },
+        "aka_flag": {
+          "type": "boolean"
+        },
+        "bakaze": {
+          "type": "string"
+        },
+        "completion": {
+          "$ref": "#/components/schemas/Completion"
+        },
+        "consumed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "deltas": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "dora_marker": {
+          "type": "string"
+        },
+        "fu": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "han": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "honba": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "integer"
+        },
+        "kyoku": {
+          "type": "integer"
+        },
+        "kyotaku": {
+          "type": "integer"
+        },
+        "names": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "num_players": {
+          "type": "integer"
+        },
+        "oya": {
+          "type": "integer"
+        },
+        "pai": {
+          "type": "string"
+        },
+        "pao": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "points": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "rule": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "scores": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "target": {
+          "type": "integer"
+        },
+        "tehai": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tehai_drawn": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tehai_seat": {
+          "type": "integer"
+        },
+        "tehais": {
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "type": "array"
+        },
+        "tsumogiri": {
+          "type": "boolean"
+        },
+        "type": {
+          "type": "string"
+        },
+        "ura_markers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "yaku": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "MoveRefusal": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "move_stale",
+            "not_your_turn",
+            "move_illegal",
+            "hand_over",
+            "table_waiting",
+            "game_not_started",
+            "move_failed"
+          ],
+          "type": "string"
+        },
+        "decision_key": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "submission": {
+          "type": "string"
+        },
+        "type": {
+          "const": "error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "code",
+        "message",
+        "params",
+        "decision_key",
+        "submission"
+      ],
+      "type": "object"
+    },
+    "NextHand": {
+      "additionalProperties": false,
+      "properties": {
+        "next": {
+          "const": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "next"
+      ],
+      "type": "object"
+    },
+    "NoMatch": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "OpenedTable": {
+      "additionalProperties": false,
+      "properties": {
+        "room_id": {
+          "type": "string"
+        },
+        "your_seat": {
+          "type": "integer"
+        },
+        "your_token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "room_id",
+        "your_seat",
+        "your_token"
+      ],
+      "type": "object"
+    },
+    "OutdatedRefusal": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "const": "page_outdated",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "protocol": {
+          "type": "string"
+        },
+        "type": {
+          "const": "error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "code",
+        "message",
+        "params",
+        "protocol"
+      ],
+      "type": "object"
+    },
+    "PageProblem": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "type": "string"
+        },
+        "component_stack": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "render",
+            "error",
+            "rejection",
+            "unavailable"
+          ],
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "stack": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "route",
+        "build",
+        "message",
+        "stack",
+        "component_stack"
+      ],
+      "type": "object"
+    },
+    "PageProblemAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "recorded": {
+          "const": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "recorded"
+      ],
+      "type": "object"
+    },
+    "Pick": {
+      "additionalProperties": false,
+      "properties": {
+        "pick": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pick"
+      ],
+      "type": "object"
+    },
+    "Ping": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "ping",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "Places": {
+      "additionalProperties": false,
+      "properties": {
+        "games": {
+          "type": "integer"
+        },
+        "key": {
+          "type": "string"
+        },
+        "place": {
+          "$ref": "#/components/schemas/MeanCi"
+        },
+        "places": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "key",
+        "games",
+        "places",
+        "place"
+      ],
+      "type": "object"
+    },
+    "PlayerRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "deal_ins": {
+          "type": "integer"
+        },
+        "games": {
+          "type": "integer"
+        },
+        "hands": {
+          "type": "integer"
+        },
+        "places": {
+          "items": {
+            "$ref": "#/components/schemas/Places"
+          },
+          "type": "array"
+        },
+        "riichi": {
+          "type": "integer"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wins": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "games",
+        "since",
+        "hands",
+        "wins",
+        "deal_ins",
+        "riichi",
+        "places"
+      ],
+      "type": "object"
+    },
+    "PlayersUnknown": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "enum": [
+            "unavailable",
+            "malformed"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "type": "object"
+    },
+    "Pong": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "const": "pong",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "Problems": {
+      "additionalProperties": false,
+      "properties": {
+        "faults": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "human_check_failed": {
+          "type": "integer"
+        },
+        "queue_full": {
+          "type": "integer"
+        },
+        "refused": {
+          "items": {
+            "$ref": "#/components/schemas/RefusedLinks"
+          },
+          "type": "array"
+        },
+        "review_limit": {
+          "type": "integer"
+        },
+        "review_refused": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "refused",
+        "queue_full",
+        "human_check_failed",
+        "review_limit",
+        "review_refused",
+        "faults"
+      ],
+      "type": "object"
+    },
+    "QueryDay": {
+      "additionalProperties": false,
+      "properties": {
+        "addresses": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "answered": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "calls": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "departed": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "followed": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "calls",
+        "addresses",
+        "answered",
+        "followed",
+        "departed"
+      ],
+      "type": "object"
+    },
+    "Queued": {
+      "additionalProperties": false,
+      "properties": {
+        "ahead": {
+          "type": "integer"
+        },
+        "elapsed": {
+          "type": "number"
+        },
+        "estimate": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "const": "queued",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "ahead",
+        "elapsed",
+        "estimate"
+      ],
+      "type": "object"
+    },
+    "ReadLink": {
+      "additionalProperties": false,
+      "properties": {
+        "log": {
+          "$ref": "#/components/schemas/TenhouLog"
+        },
+        "seat": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "log",
+        "seat"
+      ],
+      "type": "object"
+    },
+    "Receipt": {
+      "properties": {
+        "receipt": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "receipt"
+      ],
+      "type": "object"
+    },
+    "RecentReviews": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "mean_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "count",
+        "mean_seconds"
+      ],
+      "type": "object"
+    },
+    "Refusal": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "room_not_found",
+            "invalid_token",
+            "invalid_request",
+            "service_unavailable",
+            "internal_error",
+            "not_authorized",
+            "room_not_invitable",
+            "seat_taken",
+            "round_not_finished",
+            "hand_not_found",
+            "link_unrecognized",
+            "log_not_found",
+            "log_fetch_failed",
+            "log_fetch_busy",
+            "log_fetch_quota",
+            "link_limit",
+            "log_unreadable",
+            "log_too_long",
+            "log_unsupported",
+            "review_mode_mismatch",
+            "log_no_red_fives",
+            "log_negative_scores",
+            "log_kuikae",
+            "log_outside_our_rules",
+            "log_missing_information",
+            "log_hand_not_rebuilt",
+            "log_ambiguous_record",
+            "review_not_found",
+            "review_queue_full",
+            "review_limit",
+            "review_failed",
+            "human_check_failed",
+            "tables_full",
+            "seat_limit",
+            "branch_unavailable",
+            "game_not_finished",
+            "report_limit",
+            "dispatch_not_found",
+            "evaluation_not_found"
+          ],
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "type": "object"
+        },
+        "type": {
+          "const": "error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "code",
+        "message",
+        "params"
+      ],
+      "type": "object"
+    },
+    "RefusedLinks": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "site": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "site",
+        "count"
+      ],
+      "type": "object"
+    },
+    "ReportFunction": {
+      "enum": [
+        "analysis",
+        "majsoul",
+        "tenhou",
+        "tables",
+        "api",
+        "bots"
+      ],
+      "type": "string"
+    },
+    "ReportRequest": {
+      "properties": {
+        "code": {
+          "anyOf": [
+            {
+              "enum": [
+                "room_not_found",
+                "invalid_token",
+                "invalid_request",
+                "service_unavailable",
+                "internal_error",
+                "not_authorized",
+                "room_not_invitable",
+                "seat_taken",
+                "round_not_finished",
+                "hand_not_found",
+                "link_unrecognized",
+                "log_not_found",
+                "log_fetch_failed",
+                "log_fetch_busy",
+                "log_fetch_quota",
+                "link_limit",
+                "log_unreadable",
+                "log_too_long",
+                "log_unsupported",
+                "review_mode_mismatch",
+                "log_no_red_fives",
+                "log_negative_scores",
+                "log_kuikae",
+                "log_outside_our_rules",
+                "log_missing_information",
+                "log_hand_not_rebuilt",
+                "log_ambiguous_record",
+                "review_not_found",
+                "review_queue_full",
+                "review_limit",
+                "review_failed",
+                "human_check_failed",
+                "tables_full",
+                "seat_limit",
+                "branch_unavailable",
+                "game_not_finished",
+                "report_limit",
+                "dispatch_not_found",
+                "evaluation_not_found",
+                "move_stale",
+                "not_your_turn",
+                "move_illegal",
+                "hand_over",
+                "table_waiting",
+                "game_not_started",
+                "move_failed",
+                "page_outdated"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "function": {
+          "$ref": "#/components/schemas/ReportFunction"
+        },
+        "page": {
+          "pattern": "^/[A-Za-z0-9/_-]{0,63}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "function",
+        "page",
+        "code"
+      ],
+      "type": "object"
+    },
+    "Reported": {
+      "additionalProperties": false,
+      "properties": {
+        "reported": {
+          "const": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "reported"
+      ],
+      "type": "object"
+    },
+    "ResultEntry": {
+      "items": {},
+      "type": "array"
+    },
+    "Review": {
+      "additionalProperties": false,
+      "properties": {
+        "bot_name": {
+          "type": "string"
+        },
+        "branch": {
+          "$ref": "#/components/schemas/ReviewBranch"
+        },
+        "decisions": {
+          "items": {
+            "$ref": "#/components/schemas/ReviewDecision"
+          },
+          "type": "array"
+        },
+        "east": {
+          "type": "boolean"
+        },
+        "edited": {
+          "$ref": "#/components/schemas/EditedFrom"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/components/schemas/MjaiEvent"
+          },
+          "type": "array"
+        },
+        "format": {
+          "const": 4,
+          "type": "integer"
+        },
+        "miai_seats": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/components/schemas/BotMode"
+        },
+        "names": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "place_points": {
+          "items": {
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "points_per_pt": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "results": {
+          "items": {
+            "$ref": "#/components/schemas/ResultEntry"
+          },
+          "type": "array"
+        },
+        "seat": {
+          "type": "integer"
+        },
+        "summary": {
+          "$ref": "#/components/schemas/ReviewSummary"
+        },
+        "tiles": {
+          "items": {
+            "$ref": "#/components/schemas/ReviewTiles"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "format",
+        "names",
+        "miai_seats",
+        "seat",
+        "mode",
+        "bot_name",
+        "east",
+        "events",
+        "results",
+        "decisions",
+        "tiles",
+        "summary",
+        "place_points",
+        "points_per_pt"
+      ],
+      "type": "object"
+    },
+    "ReviewBranch": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "belief": {
+          "type": "string"
+        },
+        "review": {
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "enum": [
+              "recorded",
+              "sampled",
+              "borrowed"
+            ],
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "review",
+        "at",
+        "belief",
+        "sources"
+      ],
+      "type": "object"
+    },
+    "ReviewDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "bad": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "matched": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "options": {
+          "items": {
+            "$ref": "#/components/schemas/ReviewOption"
+          },
+          "type": "array"
+        },
+        "played": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "speculative_discards": {
+          "items": {
+            "$ref": "#/components/schemas/ReviewOption"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "at",
+        "played",
+        "matched",
+        "bad",
+        "options",
+        "speculative_discards"
+      ],
+      "type": "object"
+    },
+    "ReviewFigures": {
+      "additionalProperties": false,
+      "properties": {
+        "edits": {
+          "$ref": "#/components/schemas/EditFigures"
+        },
+        "hourly": {
+          "items": {
+            "$ref": "#/components/schemas/ReviewHour"
+          },
+          "type": "array"
+        },
+        "last_10min": {
+          "$ref": "#/components/schemas/RecentReviews"
+        },
+        "last_24h": {
+          "$ref": "#/components/schemas/DayReviews"
+        },
+        "last_30d": {
+          "$ref": "#/components/schemas/Count"
+        },
+        "users": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Users"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "last_10min",
+        "last_24h",
+        "last_30d",
+        "hourly",
+        "users",
+        "edits"
+      ],
+      "type": "object"
+    },
+    "ReviewHour": {
+      "additionalProperties": false,
+      "properties": {
+        "four": {
+          "$ref": "#/components/schemas/FourPlayerModes"
+        },
+        "majsoul": {
+          "type": "integer"
+        },
+        "pasted": {
+          "type": "integer"
+        },
+        "people": {
+          "type": "integer"
+        },
+        "scripts": {
+          "type": "integer"
+        },
+        "simulation": {
+          "type": "integer"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "table": {
+          "type": "integer"
+        },
+        "tenhou": {
+          "type": "integer"
+        },
+        "three": {
+          "$ref": "#/components/schemas/ThreePlayerModes"
+        }
+      },
+      "required": [
+        "t",
+        "people",
+        "scripts",
+        "tenhou",
+        "majsoul",
+        "table",
+        "pasted",
+        "simulation",
+        "three",
+        "four"
+      ],
+      "type": "object"
+    },
+    "ReviewMode": {
+      "anyOf": [
+        {
+          "$ref": "#/components/schemas/ThreePlayerMode"
+        },
+        {
+          "$ref": "#/components/schemas/FourPlayerMode"
+        }
+      ]
+    },
+    "ReviewOption": {
+      "additionalProperties": false,
+      "properties": {
+        "classes": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "event": {
+          "$ref": "#/components/schemas/MjaiEvent"
+        },
+        "p": {
+          "type": "number"
+        },
+        "reward": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "event",
+        "p",
+        "classes",
+        "reward"
+      ],
+      "type": "object"
+    },
+    "ReviewProgress": {
+      "discriminator": {
+        "mapping": {
+          "done": "#/components/schemas/Finished",
+          "failed": "#/components/schemas/Failed",
+          "queued": "#/components/schemas/Queued",
+          "running": "#/components/schemas/Running"
+        },
+        "propertyName": "status"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/components/schemas/Queued"
+        },
+        {
+          "$ref": "#/components/schemas/Running"
+        },
+        {
+          "$ref": "#/components/schemas/Failed"
+        },
+        {
+          "$ref": "#/components/schemas/Finished"
+        }
+      ]
+    },
+    "ReviewQueue": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "type": "integer"
+        },
+        "running": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/RunningReview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "waiting": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "limit",
+        "waiting",
+        "running"
+      ],
+      "type": "object"
+    },
+    "ReviewRequest": {
+      "properties": {
+        "log": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "mode": {
+          "$ref": "#/components/schemas/ReviewMode"
+        },
+        "seat": {
+          "maximum": 3.0,
+          "minimum": 0.0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "log",
+        "seat",
+        "mode"
+      ],
+      "type": "object"
+    },
+    "ReviewSeconds": {
+      "additionalProperties": false,
+      "properties": {
+        "max": {
+          "type": "number"
+        },
+        "mean": {
+          "type": "number"
+        },
+        "p95": {
+          "type": "number"
+        },
+        "timed": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mean",
+        "p95",
+        "max",
+        "timed"
+      ],
+      "type": "object"
+    },
+    "ReviewStatus": {
+      "discriminator": {
+        "mapping": {
+          "done": "#/components/schemas/FinishedReview",
+          "failed": "#/components/schemas/Failed",
+          "queued": "#/components/schemas/Queued",
+          "running": "#/components/schemas/Running"
+        },
+        "propertyName": "status"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/components/schemas/Queued"
+        },
+        {
+          "$ref": "#/components/schemas/Running"
+        },
+        {
+          "$ref": "#/components/schemas/Failed"
+        },
+        {
+          "$ref": "#/components/schemas/FinishedReview"
+        }
+      ]
+    },
+    "ReviewSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "agreement": {
+          "type": "number"
+        },
+        "bad": {
+          "type": "integer"
+        },
+        "decisions": {
+          "type": "integer"
+        },
+        "matched": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "decisions",
+        "matched",
+        "bad",
+        "agreement"
+      ],
+      "type": "object"
+    },
+    "ReviewTiles": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "type": "integer"
+        },
+        "tiles": {
+          "items": {
+            "$ref": "#/components/schemas/HeldTile"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "at",
+        "tiles"
+      ],
+      "type": "object"
+    },
+    "Riichi": {
+      "additionalProperties": false,
+      "properties": {
+        "discard": {
+          "type": "integer"
+        },
+        "riichi": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "riichi",
+        "discard"
+      ],
+      "type": "object"
+    },
+    "RiichiActionTraffic": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelled": {
+          "type": "integer"
+        },
+        "completed": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "hourly": {
+          "items": {
+            "$ref": "#/components/schemas/CallsHour"
+          },
+          "type": "array"
+        },
+        "invalid_infosets": {
+          "type": "integer"
+        },
+        "last_24h": {
+          "$ref": "#/components/schemas/QueryDay"
+        },
+        "latency": {
+          "$ref": "#/components/schemas/LatencySnapshot"
+        },
+        "mean_response_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pending": {
+          "type": "integer"
+        },
+        "players": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/LocalPlayers"
+            },
+            {
+              "$ref": "#/components/schemas/SeatPlayers"
+            },
+            {
+              "$ref": "#/components/schemas/PlayersUnknown"
+            }
+          ]
+        },
+        "queue_rejections": {
+          "type": "integer"
+        },
+        "scope": {
+          "const": "queries_since_process_start",
+          "type": "string"
+        },
+        "uptime_seconds": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "scope",
+        "uptime_seconds",
+        "pending",
+        "players",
+        "completed",
+        "invalid_infosets",
+        "failed",
+        "queue_rejections",
+        "cancelled",
+        "mean_response_seconds",
+        "latency",
+        "last_24h",
+        "hourly"
+      ],
+      "type": "object"
+    },
+    "RiichiStats": {
+      "additionalProperties": false,
+      "properties": {
+        "action_api": {
+          "$ref": "#/components/schemas/RiichiActionTraffic"
+        },
+        "generated_at": {
+          "type": "string"
+        },
+        "links_read": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "integer"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "majsoul": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MajsoulPool"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "majsoul_status": {
+          "enum": [
+            "unavailable",
+            "disabled",
+            "available"
+          ],
+          "type": "string"
+        },
+        "problems": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/Problems"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "queue": {
+          "$ref": "#/components/schemas/ReviewQueue"
+        },
+        "reviews": {
+          "$ref": "#/components/schemas/ReviewFigures"
+        },
+        "server": {
+          "$ref": "#/components/schemas/ServerSnapshot"
+        },
+        "tables": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/TableFigures"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tenhou": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/DispatchFigures"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "generated_at",
+        "server",
+        "queue",
+        "reviews",
+        "problems",
+        "links_read",
+        "majsoul",
+        "majsoul_status",
+        "tables",
+        "tenhou",
+        "action_api"
+      ],
+      "type": "object"
+    },
+    "RoomAnswer_RoomMeta_": {
+      "additionalProperties": false,
+      "properties": {
+        "ready": {
+          "type": "boolean"
+        },
+        "room": {
+          "$ref": "#/components/schemas/RoomMeta"
+        }
+      },
+      "required": [
+        "ready",
+        "room"
+      ],
+      "type": "object"
+    },
+    "RoomMessage_str_RoomMeta_": {
+      "additionalProperties": false,
+      "properties": {
+        "ready": {
+          "const": false,
+          "type": "boolean"
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MoveRefusal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "room": {
+          "$ref": "#/components/schemas/RoomMeta"
+        },
+        "submission": {
+          "type": "string"
+        },
+        "type": {
+          "const": "room",
+          "type": "string"
+        },
+        "your_seat": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "ready",
+        "your_seat",
+        "revision",
+        "submission",
+        "refusal",
+        "room"
+      ],
+      "type": "object"
+    },
+    "RoomMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "east": {
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/components/schemas/RoomMode"
+        },
+        "seats": {
+          "additionalProperties": {
+            "$ref": "#/components/schemas/SeatMeta"
+          },
+          "type": "object"
+        },
+        "single": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "code",
+        "mode",
+        "east",
+        "single",
+        "seats"
+      ],
+      "type": "object"
+    },
+    "RoomMode": {
+      "enum": [
+        "1h-2b",
+        "1h-3b"
+      ],
+      "type": "string"
+    },
+    "Running": {
+      "additionalProperties": false,
+      "properties": {
+        "ahead": {
+          "type": "integer"
+        },
+        "elapsed": {
+          "type": "number"
+        },
+        "estimate": {
+          "type": "number"
+        },
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "const": "running",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "status",
+        "ahead",
+        "elapsed",
+        "estimate"
+      ],
+      "type": "object"
+    },
+    "RunningReview": {
+      "additionalProperties": false,
+      "properties": {
+        "elapsed": {
+          "type": "number"
+        },
+        "estimate": {
+          "type": "number"
+        },
+        "mode": {
+          "$ref": "#/components/schemas/BotMode"
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "elapsed",
+        "estimate",
+        "mode",
+        "source"
+      ],
+      "type": "object"
+    },
+    "SeatMeta": {
+      "additionalProperties": false,
+      "properties": {
+        "display_name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "human",
+            "bot"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "display_name"
+      ],
+      "type": "object"
+    },
+    "SeatPlayers": {
+      "additionalProperties": false,
+      "properties": {
+        "cached_by_origin": {
+          "$ref": "#/components/schemas/SeatsByOrigin"
+        },
+        "caches": {
+          "type": "integer"
+        },
+        "capacity": {
+          "type": "integer"
+        },
+        "external_capacity": {
+          "type": "integer"
+        },
+        "held": {
+          "type": "integer"
+        },
+        "held_by_origin": {
+          "$ref": "#/components/schemas/SeatsByOrigin"
+        }
+      },
+      "required": [
+        "capacity",
+        "held",
+        "held_by_origin",
+        "external_capacity",
+        "caches",
+        "cached_by_origin"
+      ],
+      "type": "object"
+    },
+    "SeatRequest": {
+      "properties": {
+        "player_token": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "player_token"
+      ],
+      "type": "object"
+    },
+    "SeatsByOrigin": {
+      "additionalProperties": false,
+      "properties": {
+        "external": {
+          "type": "integer"
+        },
+        "internal": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "external",
+        "internal"
+      ],
+      "type": "object"
+    },
+    "ServerSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "memory_peak_mb": {
+          "type": "number"
+        },
+        "memory_rss_mb": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started_at": {
+          "type": "string"
+        },
+        "uptime_seconds": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "started_at",
+        "uptime_seconds",
+        "memory_rss_mb",
+        "memory_peak_mb"
+      ],
+      "type": "object"
+    },
+    "Spread": {
+      "additionalProperties": false,
+      "properties": {
+        "median": {
+          "type": "number"
+        },
+        "q1": {
+          "type": "number"
+        },
+        "q3": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "median",
+        "q1",
+        "q3"
+      ],
+      "type": "object"
+    },
+    "StateMessage_str_RoomMeta_LiveView_NoMatch_": {
+      "additionalProperties": false,
+      "properties": {
+        "match": {
+          "$ref": "#/components/schemas/NoMatch"
+        },
+        "ready": {
+          "const": true,
+          "type": "boolean"
+        },
+        "refusal": {
+          "anyOf": [
+            {
+              "$ref": "#/components/schemas/MoveRefusal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "room": {
+          "$ref": "#/components/schemas/RoomMeta"
+        },
+        "submission": {
+          "type": "string"
+        },
+        "type": {
+          "const": "state",
+          "type": "string"
+        },
+        "view": {
+          "$ref": "#/components/schemas/LiveView"
+        },
+        "your_seat": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "ready",
+        "your_seat",
+        "revision",
+        "submission",
+        "refusal",
+        "room",
+        "view",
+        "match"
+      ],
+      "type": "object"
+    },
+    "TableFigures": {
+      "additionalProperties": false,
+      "properties": {
+        "deal_ins": {
+          "type": "integer"
+        },
+        "finished": {
+          "type": "integer"
+        },
+        "four": {
+          "$ref": "#/components/schemas/TableRecords"
+        },
+        "hands": {
+          "type": "integer"
+        },
+        "hourly": {
+          "items": {
+            "$ref": "#/components/schemas/TablesHour"
+          },
+          "type": "array"
+        },
+        "last_24h": {
+          "$ref": "#/components/schemas/TablesDay"
+        },
+        "opened": {
+          "type": "integer"
+        },
+        "playing": {
+          "type": "integer"
+        },
+        "riichi": {
+          "type": "integer"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "three": {
+          "$ref": "#/components/schemas/TableRecords"
+        },
+        "wins": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "three",
+        "four",
+        "playing",
+        "since",
+        "opened",
+        "finished",
+        "last_24h",
+        "hands",
+        "wins",
+        "deal_ins",
+        "riichi",
+        "hourly"
+      ],
+      "type": "object"
+    },
+    "TableRecords": {
+      "additionalProperties": false,
+      "properties": {
+        "current": {
+          "$ref": "#/components/schemas/PlayerRecord"
+        },
+        "every": {
+          "$ref": "#/components/schemas/PlayerRecord"
+        }
+      },
+      "required": [
+        "current",
+        "every"
+      ],
+      "type": "object"
+    },
+    "TableRequest": {
+      "properties": {
+        "display_name": {
+          "type": "string"
+        },
+        "east": {
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/components/schemas/RoomMode"
+        },
+        "single": {
+          "default": false,
+          "type": "boolean"
+        },
+        "style": {
+          "$ref": "#/components/schemas/ReviewMode"
+        }
+      },
+      "required": [
+        "mode",
+        "east",
+        "style",
+        "display_name"
+      ],
+      "type": "object"
+    },
+    "TablesDay": {
+      "additionalProperties": false,
+      "properties": {
+        "finished": {
+          "type": "integer"
+        },
+        "opened": {
+          "type": "integer"
+        },
+        "scripts": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "opened",
+        "finished",
+        "scripts"
+      ],
+      "type": "object"
+    },
+    "TablesHour": {
+      "additionalProperties": false,
+      "properties": {
+        "east": {
+          "type": "integer"
+        },
+        "finished": {
+          "type": "integer"
+        },
+        "hanchan": {
+          "type": "integer"
+        },
+        "scripts": {
+          "type": "integer"
+        },
+        "single": {
+          "type": "integer"
+        },
+        "t": {
+          "type": "integer"
+        },
+        "take_over": {
+          "type": "integer"
+        },
+        "unfinished": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "finished",
+        "unfinished",
+        "scripts",
+        "hanchan",
+        "east",
+        "single",
+        "take_over"
+      ],
+      "type": "object"
+    },
+    "TenhouLog": {
+      "additionalProperties": true,
+      "type": "object"
+    },
+    "ThreePlayerMode": {
+      "enum": [
+        "first",
+        "balanced",
+        "avoid_third"
+      ],
+      "type": "string"
+    },
+    "ThreePlayerModes": {
+      "additionalProperties": false,
+      "properties": {
+        "avoid_third": {
+          "type": "integer"
+        },
+        "balanced": {
+          "type": "integer"
+        },
+        "first": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "first",
+        "balanced",
+        "avoid_third"
+      ],
+      "type": "object"
+    },
+    "Users": {
+      "additionalProperties": false,
+      "properties": {
+        "last_24h": {
+          "type": "integer"
+        },
+        "last_30d": {
+          "$ref": "#/components/schemas/UsersByService"
+        },
+        "last_7d": {
+          "type": "integer"
+        },
+        "reviews": {
+          "type": "integer"
+        },
+        "tables": {
+          "type": "integer"
+        },
+        "tenhou": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "last_24h",
+        "last_7d",
+        "reviews",
+        "tables",
+        "tenhou",
+        "last_30d"
+      ],
+      "type": "object"
+    },
+    "UsersByService": {
+      "additionalProperties": false,
+      "properties": {
+        "reviews": {
+          "type": "integer"
+        },
+        "tables": {
+          "type": "integer"
+        },
+        "tenhou": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "reviews",
+        "tables",
+        "tenhou"
+      ],
+      "type": "object"
+    },
+    "WhomHour": {
+      "additionalProperties": false,
+      "properties": {
+        "people": {
+          "type": "integer"
+        },
+        "scripts": {
+          "type": "integer"
+        },
+        "t": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "t",
+        "people",
+        "scripts"
+      ],
+      "type": "object"
+    }
+  },
+  "socket": {
+    "PageMessage": {
+      "discriminator": {
+        "mapping": {
+          "action": "#/components/schemas/Action_LiveMove_",
+          "hello": "#/components/schemas/Hello",
+          "ping": "#/components/schemas/Ping"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/components/schemas/Hello"
+        },
+        {
+          "$ref": "#/components/schemas/Ping"
+        },
+        {
+          "$ref": "#/components/schemas/Action_LiveMove_"
+        }
+      ]
+    },
+    "ServerMessage": {
+      "discriminator": {
+        "mapping": {
+          "error": {
+            "discriminator": {
+              "mapping": {
+                "branch_unavailable": "#/components/schemas/Refusal",
+                "dispatch_not_found": "#/components/schemas/Refusal",
+                "evaluation_not_found": "#/components/schemas/Refusal",
+                "game_not_finished": "#/components/schemas/Refusal",
+                "game_not_started": "#/components/schemas/MoveRefusal",
+                "hand_not_found": "#/components/schemas/Refusal",
+                "hand_over": "#/components/schemas/MoveRefusal",
+                "human_check_failed": "#/components/schemas/Refusal",
+                "internal_error": "#/components/schemas/Refusal",
+                "invalid_request": "#/components/schemas/Refusal",
+                "invalid_token": "#/components/schemas/Refusal",
+                "link_limit": "#/components/schemas/Refusal",
+                "link_unrecognized": "#/components/schemas/Refusal",
+                "log_ambiguous_record": "#/components/schemas/Refusal",
+                "log_fetch_busy": "#/components/schemas/Refusal",
+                "log_fetch_failed": "#/components/schemas/Refusal",
+                "log_fetch_quota": "#/components/schemas/Refusal",
+                "log_hand_not_rebuilt": "#/components/schemas/Refusal",
+                "log_kuikae": "#/components/schemas/Refusal",
+                "log_missing_information": "#/components/schemas/Refusal",
+                "log_negative_scores": "#/components/schemas/Refusal",
+                "log_no_red_fives": "#/components/schemas/Refusal",
+                "log_not_found": "#/components/schemas/Refusal",
+                "log_outside_our_rules": "#/components/schemas/Refusal",
+                "log_too_long": "#/components/schemas/Refusal",
+                "log_unreadable": "#/components/schemas/Refusal",
+                "log_unsupported": "#/components/schemas/Refusal",
+                "move_failed": "#/components/schemas/MoveRefusal",
+                "move_illegal": "#/components/schemas/MoveRefusal",
+                "move_stale": "#/components/schemas/MoveRefusal",
+                "not_authorized": "#/components/schemas/Refusal",
+                "not_your_turn": "#/components/schemas/MoveRefusal",
+                "page_outdated": "#/components/schemas/OutdatedRefusal",
+                "report_limit": "#/components/schemas/Refusal",
+                "review_failed": "#/components/schemas/Refusal",
+                "review_limit": "#/components/schemas/Refusal",
+                "review_mode_mismatch": "#/components/schemas/Refusal",
+                "review_not_found": "#/components/schemas/Refusal",
+                "review_queue_full": "#/components/schemas/Refusal",
+                "room_not_found": "#/components/schemas/Refusal",
+                "room_not_invitable": "#/components/schemas/Refusal",
+                "round_not_finished": "#/components/schemas/Refusal",
+                "seat_limit": "#/components/schemas/Refusal",
+                "seat_taken": "#/components/schemas/Refusal",
+                "service_unavailable": "#/components/schemas/Refusal",
+                "table_waiting": "#/components/schemas/MoveRefusal",
+                "tables_full": "#/components/schemas/Refusal"
+              },
+              "propertyName": "code"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Refusal"
+              },
+              {
+                "$ref": "#/components/schemas/MoveRefusal"
+              },
+              {
+                "$ref": "#/components/schemas/OutdatedRefusal"
+              }
+            ]
+          },
+          "pong": "#/components/schemas/Pong",
+          "room": "#/components/schemas/RoomMessage_str_RoomMeta_",
+          "state": "#/components/schemas/StateMessage_str_RoomMeta_LiveView_NoMatch_"
+        },
+        "propertyName": "type"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/components/schemas/Pong"
+        },
+        {
+          "discriminator": {
+            "mapping": {
+              "branch_unavailable": "#/components/schemas/Refusal",
+              "dispatch_not_found": "#/components/schemas/Refusal",
+              "evaluation_not_found": "#/components/schemas/Refusal",
+              "game_not_finished": "#/components/schemas/Refusal",
+              "game_not_started": "#/components/schemas/MoveRefusal",
+              "hand_not_found": "#/components/schemas/Refusal",
+              "hand_over": "#/components/schemas/MoveRefusal",
+              "human_check_failed": "#/components/schemas/Refusal",
+              "internal_error": "#/components/schemas/Refusal",
+              "invalid_request": "#/components/schemas/Refusal",
+              "invalid_token": "#/components/schemas/Refusal",
+              "link_limit": "#/components/schemas/Refusal",
+              "link_unrecognized": "#/components/schemas/Refusal",
+              "log_ambiguous_record": "#/components/schemas/Refusal",
+              "log_fetch_busy": "#/components/schemas/Refusal",
+              "log_fetch_failed": "#/components/schemas/Refusal",
+              "log_fetch_quota": "#/components/schemas/Refusal",
+              "log_hand_not_rebuilt": "#/components/schemas/Refusal",
+              "log_kuikae": "#/components/schemas/Refusal",
+              "log_missing_information": "#/components/schemas/Refusal",
+              "log_negative_scores": "#/components/schemas/Refusal",
+              "log_no_red_fives": "#/components/schemas/Refusal",
+              "log_not_found": "#/components/schemas/Refusal",
+              "log_outside_our_rules": "#/components/schemas/Refusal",
+              "log_too_long": "#/components/schemas/Refusal",
+              "log_unreadable": "#/components/schemas/Refusal",
+              "log_unsupported": "#/components/schemas/Refusal",
+              "move_failed": "#/components/schemas/MoveRefusal",
+              "move_illegal": "#/components/schemas/MoveRefusal",
+              "move_stale": "#/components/schemas/MoveRefusal",
+              "not_authorized": "#/components/schemas/Refusal",
+              "not_your_turn": "#/components/schemas/MoveRefusal",
+              "page_outdated": "#/components/schemas/OutdatedRefusal",
+              "report_limit": "#/components/schemas/Refusal",
+              "review_failed": "#/components/schemas/Refusal",
+              "review_limit": "#/components/schemas/Refusal",
+              "review_mode_mismatch": "#/components/schemas/Refusal",
+              "review_not_found": "#/components/schemas/Refusal",
+              "review_queue_full": "#/components/schemas/Refusal",
+              "room_not_found": "#/components/schemas/Refusal",
+              "room_not_invitable": "#/components/schemas/Refusal",
+              "round_not_finished": "#/components/schemas/Refusal",
+              "seat_limit": "#/components/schemas/Refusal",
+              "seat_taken": "#/components/schemas/Refusal",
+              "service_unavailable": "#/components/schemas/Refusal",
+              "table_waiting": "#/components/schemas/MoveRefusal",
+              "tables_full": "#/components/schemas/Refusal"
+            },
+            "propertyName": "code"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/components/schemas/Refusal"
+            },
+            {
+              "$ref": "#/components/schemas/MoveRefusal"
+            },
+            {
+              "$ref": "#/components/schemas/OutdatedRefusal"
+            }
+          ]
+        },
+        {
+          "$ref": "#/components/schemas/RoomMessage_str_RoomMeta_"
+        },
+        {
+          "$ref": "#/components/schemas/StateMessage_str_RoomMeta_LiveView_NoMatch_"
+        }
+      ]
+    }
+  }
+}

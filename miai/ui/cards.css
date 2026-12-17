@@ -1,0 +1,190 @@
+/*
+ * SPDX-License-Identifier: CPAL-1.0
+ *
+ * The contents of this file are subject to the Common Public Attribution License Version
+ * 1.0 (the “License”); you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+ * License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+ * been added to cover use of software over a computer network and provide for limited
+ * attribution for the Original Developer. In addition, Exhibit A has been modified to be
+ * consistent with Exhibit B.
+ * Software distributed under the License is distributed on an “AS IS” basis, WITHOUT
+ * WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+ * language governing rights and limitations under the License.
+ * The Original Code is Miai Riichi Viewer.
+ * The Initial Developer of the Original Code is nanomena.
+ * All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
+ * Reserved.
+ */
+/* ============== Miai playing cards ==============
+ *
+ * The shared card primitive used by every Miai card game. Cards are a
+ * single fixed 72×96 px size everywhere (= 2 × --card-cell-w wide,
+ * 3 × --card-cell-h tall). Import after tokens.css/chrome.css; apps
+ * keep their game-specific geometry (hand-grid column count, selected
+ * lift, joker faces) in their own styles.css.
+ */
+
+/* The corner index (rank + suit pip) sits at the top-left so it remains
+   readable when cards overlap in a fanned hand or stacked column. */
+.card {
+  position: relative;
+  width: 72px;
+  height: 96px;
+  background: var(--card-paper);
+  border: 1px solid var(--border-cell);
+  border-radius: 5px;
+  color: var(--card-ink);
+  /* The corner index draws its suit pip and its rank from the same
+     self-hosted family (Miai Pips suits + DejaVu Sans ranks, via --font-card),
+     so a card looks pixel-identical on every OS instead of borrowing each
+     system's symbol font and digits. */
+  font-family: var(--font-card);
+  font-weight: var(--card-rank-weight);
+  user-select: none;
+  padding: 0;
+  box-shadow: var(--shadow-card);
+  transition: transform 80ms ease, box-shadow 80ms ease, filter 80ms ease;
+  display: block;
+  overflow: hidden;
+}
+.card.suit-red { color: var(--card-red); }
+.card.suit-black { color: var(--card-ink); }
+
+/* Rank and suit are the same face (DejaVu Sans, via --font-card) at the same
+   size, so the corner index reads as one cohesive unit. */
+.card-index {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* DejaVu's J descends far deeper than Q (−0.20em vs −0.146em); the rank
+     font (dejavu-sans-rank.woff2) shifts J up so its foot matches Q's, then
+     line-height 1.0 gives both just enough room to clear the pip below. */
+  line-height: 1.0;
+  z-index: 1;
+}
+.card-rank {
+  font-size: var(--card-rank-size);
+  letter-spacing: -0.02em;
+}
+.card-suit {
+  font-size: var(--card-rank-size);
+  margin-top: 0;
+}
+
+.card-clickable {
+  cursor: pointer;
+}
+.card-clickable:hover {
+  transform: translateY(-8px);
+  box-shadow: var(--shadow-lift);
+}
+.card-selected {
+  background: var(--card-live);
+}
+.card-selected.card-clickable:hover {
+  box-shadow: var(--shadow-lift);
+}
+/* Illegal cards stay fully opaque so overlapped siblings never bleed through.
+   Their face is --card-paper-dim (the opaque match of --card-paper at
+   --opacity-dim over --bg-table, matching disabled table buttons and dimmed
+   riichi tiles in both day and night), and their corner index dims by
+   --opacity-dim so black, red and wild inks all recede together. */
+.card-disabled { cursor: default; }
+.card-illegal {
+  cursor: default;
+  background: var(--card-paper-dim);
+  border-color: var(--border);
+  box-shadow: none;
+}
+.card-illegal .card-index { opacity: var(--opacity-dim); }
+.card-illegal:hover { transform: none; box-shadow: none; }
+
+/* Solid-back variant for face-down cards. Uses the same .card box so a
+   face-down hand has identical footprint and overlap as a revealed hand
+   — only the front content changes. A LIGHTER wood interior framed by a
+   thin dark-wood border: when cards overlap, the dark frames cleanly
+   delimit each card so individual cards stay legible when stacked.
+   No hover effects: face-down cards are not interactive. */
+.card-back-solid {
+  background: var(--card-back);
+  background-image: none;
+  border: 1px solid var(--card-back-edge);
+}
+
+/* ============== Cards-on-a-grid ============== */
+
+/* Each card is a 2-col × 3-row block on a CSS grid with
+   --card-cell-w/--card-cell-h cells. Cards advance by 1 cell along the
+   active axis so adjacent cards overlap by 1 cell, and the corner index
+   of each card sits in its own grid cell — never covered by a sibling.
+   The grid's column count is game-specific (13-card bridge hand vs
+   20-card doudizhu hand), so `.hand-grid` template/width live in each
+   app's styles.css. */
+.hand-cell {
+  position: relative;
+  width: 72px;
+  height: 96px;
+  transition: transform 100ms ease;
+}
+/* Hover spread is gated on `.hand-cell-clickable` so it only triggers
+   for cells whose card the viewer can actually play. Face-down cells
+   and face-up illegal/disabled cards do not get this class and so never
+   trigger the spread. Hovering anywhere inside a clickable cell fires
+   its `:hover`, which then shifts every later sibling cell one cell to
+   the right. */
+.hand-grid .hand-cell-clickable:hover ~ .hand-cell {
+  transform: translateX(var(--card-cell-w));
+}
+
+/* ============== Free arrangement (Sort off) ==============
+ *
+ * With the Sort switch off, the hero can drag a card along the fan. A press
+ * that travels a few px becomes a drag; one that leaves the card in its slot
+ * still counts as a click. The
+ * dragged cell follows the pointer above its neighbours while the cards it
+ * passes slide one cell to open its landing slot. */
+.hand-cell-draggable {
+  cursor: grab;
+  touch-action: none;
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.hand-cell-draggable .card { cursor: inherit; }
+.hand-cell-dragged {
+  cursor: grabbing;
+  z-index: 30;
+  transition: none;
+}
+.hand-cell-dragged .card { box-shadow: 0 calc(var(--shadow-fall) * 6px) 14px var(--shadow-strong); }
+/* The drop frame: everything holds still while the dropped card takes over
+   from the pointer; the next frame lets it glide the rest of the way. */
+.hand-cell-settling { transition: none; }
+
+/* The Sort switch sits just left of the hero's first card, its top level with
+   the cards' top edge. Both games' hand grids have a fixed width with the
+   cards packed from the left, so this spot never moves -- not with the name
+   line, a landlord badge, the action pads, or cards leaving the hand. */
+.hero-hand .hand-grid { position: relative; }
+.hand-sort-toggle {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 10px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+.hand-sort-toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}

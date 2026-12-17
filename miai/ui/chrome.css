@@ -1,0 +1,1016 @@
+/*
+ * SPDX-License-Identifier: CPAL-1.0
+ *
+ * The contents of this file are subject to the Common Public Attribution License Version
+ * 1.0 (the “License”); you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+ * License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+ * been added to cover use of software over a computer network and provide for limited
+ * attribution for the Original Developer. In addition, Exhibit A has been modified to be
+ * consistent with Exhibit B.
+ * Software distributed under the License is distributed on an “AS IS” basis, WITHOUT
+ * WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+ * language governing rights and limitations under the License.
+ * The Original Code is Miai Riichi Viewer.
+ * The Initial Developer of the Original Code is nanomena.
+ * All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
+ * Reserved.
+ */
+/* ============== Miai app chrome ==============
+ *
+ * Game-agnostic page scaffolding shared by every Miai game app: base
+ * reset, home page, static/markdown pages, the game-pane header, seat
+ * labels, scoreboard, and the debug-page shell. Import after
+ * @miai/ui/tokens.css and before the app's own styles.css.
+ */
+
+* { box-sizing: border-box; }
+
+/* Room views are laid out inside a fixed 16:9 canvas scaled to the
+   viewport (see .canvas-wrap below), hence height: 100%. */
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  background: var(--bg-page);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  min-height: 100%;
+  height: 100%;
+}
+
+button {
+  font: inherit;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+
+/* ============== Page shells ==============
+   The three kinds of page (tokens.css, Pages): a form page is the bare
+   .page, the others add their kind's class (.page-markdown and the
+   dashboard's column for read, .page-dashboard and .debug-page for wide). Every one has the same edges and head: the
+   nav row (.markdown-back), kept even when a page has nothing to put in it,
+   then the title. */
+.page {
+  max-width: var(--page-form);
+  margin: 0 auto;
+  padding: var(--page-pad-top) var(--page-pad-x) var(--page-pad-bottom);
+}
+.page-home {
+  padding-top: calc(var(--page-pad-top) + var(--page-nav-height) + var(--page-nav-gap));
+}
+/* A page's own scrollbar: a document page (.page) keeps the bar's gutter whether it scrolls or not, so nothing on it
+   moves sideways when it grows past the window; the bar is thin, in the page's own colours, day and night. A room
+   (.canvas-wrap) is fixed to the window and keeps its whole width. */
+html:has(body .page) {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) var(--bg-page);
+}
+/* A game home (the page that carries the turned-up corner), under a mouse: #root scrolls instead of the window, so
+   the corner, fixed to the window, sits flush in its bottom-right over the bar's end; the window's own gutter would
+   clip it. The bar is the same thin one in the page's colours. ThemeCorner focuses #root once on mount, so the keys
+   scroll at once; it shows no ring. Touch devices keep the window's overlay bar, which the corner already covers. */
+@media (hover: hover) and (pointer: fine) {
+  html:has(body .theme-corner) {
+    overflow: hidden;
+    scrollbar-gutter: auto;
+  }
+  html:has(body .theme-corner) #root {
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) var(--bg-page);
+    outline: none;
+  }
+}
+
+/* ============== Canvas wrapper ============== */
+
+/* The standard 1280×720 canvas fits the window. In portrait the Riichi review, branch and editor
+   use a 656px canvas scaled to window width. The scaled footprint scrolls when content exceeds the window.  */
+.canvas-wrap {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-page);
+  overflow: hidden;
+}
+.canvas-wrap.portrait, .debug-canvas-box.portrait {
+  display: block;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.canvas-footprint {
+  position: relative;
+  flex: none;
+  overflow: clip;
+}
+.canvas, .debug-canvas {
+  position: absolute;
+  inset: 0 auto auto 0;
+  flex: none;
+  background: var(--bg-page);
+  display: flex;
+  flex-direction: column;
+  padding: 16px 20px;
+  transform: scale(var(--canvas-scale, 1));
+  transform-origin: top left;
+}
+.canvas-wrap:not(.portrait) .canvas-footprint { display: contents; }
+.canvas-wrap:not(.portrait) .canvas { position: relative; transform-origin: center; }
+
+/* ============== Home page ============== */
+
+.header h1 {
+  margin: 0 0 4px 0;
+  font-family: var(--font-display);
+  font-size: var(--type-title-size);
+  font-weight: var(--type-title-weight);
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.page-home .header h1:last-child { margin-bottom: 24px; }
+.subtitle {
+  margin: 0 0 24px 0;
+  color: var(--text-secondary);
+}
+/* Small pill rendered inline with a homepage H1 to signal "this is
+   beta — expect rough edges, things may change." Neutral, not a colour:
+   navy means "done" on the table and blue is for buttons, and a third
+   blue beside the Play button would read as a near-miss. Lowercase "beta"
+   to keep it conversational with the personal-project tone of the page. */
+.beta-badge {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+  letter-spacing: 0.05em;
+  color: var(--text);
+  background: var(--border);
+  font-family: var(--font-body);
+}
+.card-panel {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: var(--shadow-panel);
+}
+/* A game home's links to its reference pages, at the top of a tab's card, ruled off from the form below; a part of
+   the form ruled off from the rest of it (`.home-ruled`) takes the same rule. */
+.home-doc-links, .home-ruled {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.home-doc-links {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.home-doc-links p { margin: 0; font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); }
+.home-doc-links a { color: var(--button); text-decoration: none; }
+.home-doc-links a:hover { color: var(--button-hover); text-decoration: underline; }
+.field { display: flex; flex-direction: column; gap: 6px; }
+/* A label's line box is the same 16px in every language (11px caps in English, 12px plain in Chinese and
+   Japanese), so the control under it sits at the same height whatever the language. */
+.field > span {
+  color: var(--text-secondary);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  line-height: 16px;
+}
+.field input, .field select, .field textarea {
+  background: var(--bg-panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: inherit;
+}
+.field textarea {
+  resize: vertical;
+  min-height: 74px;
+  line-height: 1.4;
+}
+.primary-button {
+  /* Sky-blue chrome (lichess style) for CTAs — Play / Create room /
+     Join with code. Decoupled from the on-table lime/navy accents. */
+  background: var(--button);
+  color: var(--text-inverse);
+  border: 0;
+  border-radius: 6px;
+  padding: 10px 16px;
+  font-size: var(--type-strong-size);
+  font-weight: var(--type-strong-weight);
+}
+.primary-button:hover:not(:disabled) {
+  background: var(--button-hover);
+}
+.primary-button:disabled { opacity: var(--opacity-dim); }
+/* The quieter button, the one every page off the tables uses for an action that is not its main one: beside a
+   primary button on a home, or on its own on a reading or report page (a translation's Show original, an
+   evaluation's Flip view, a sample's Review and Log). A link that opens a page wears it as well. Its outline is
+   drawn inside, so it stands exactly as tall as the borderless primary button. It takes its width from its text;
+   in a home's column the row stretches it. It is named in body type, as the choices and the fields are: the
+   strong role is the primary button's alone, so a page's main action is the one control that reads heavier. */
+.secondary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--border);
+  background: var(--bg-panel);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 0 16px;
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  white-space: nowrap;
+  text-decoration: none;
+}
+/* On a home every control is one height, 34 px, its text centred: the primary button joins the choices and the
+   quieter buttons, which are that tall everywhere. */
+.page-home .primary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 34px;
+  padding-block: 0;
+}
+/* Under a pointer only: a tap would leave a toggle (Show original) looking switched on. */
+@media (hover: hover) {
+  .secondary-button:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--button);
+    color: var(--button);
+    background: var(--button-bg);
+  }
+}
+.secondary-button:disabled { opacity: var(--opacity-dim); cursor: default; }
+/* The pages' buttons ring in the button colour under the keyboard, clear of their own corners. */
+:is(.primary-button, .secondary-button, .choices > button):focus-visible {
+  outline: 2px solid var(--button);
+  outline-offset: 2px;
+}
+/* Every pick-one control (a home's tabs, a game's length, opponents, seat, mode, /understand's style): a row of
+   equal bubbles as tall as the buttons, each its own rounded box named in body type and centred, the chosen one
+   (aria-pressed) in the selected blue, never in a heavier weight. A seat's wind or letter (.choices-tag) stands
+   beside its name in the button's type, in the secondary ink. */
+.choices {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.choices > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  color: var(--text);
+}
+.choices > button[aria-pressed="true"] {
+  border-color: var(--button);
+  background: var(--button-bg);
+}
+.choices > button:disabled { color: var(--text-secondary); cursor: default; }
+/* A seat with its wind starts at the left, so the winds line up and every name starts at the same place. */
+.choices > button:has(> .choices-tag) { justify-content: flex-start; }
+.choices > button > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The seat's wind in the button's own type, set apart by its ink. */
+.choices-tag {
+  flex: none;
+  width: 1.1em;
+  text-align: center;
+  color: var(--text-secondary);
+}
+.home-tabs { margin-bottom: 16px; }
+/* A home card's blocks (host a room, join with code), ruled apart, and the hint that opens one. */
+.home-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.home-block-divider {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 6px 0;
+}
+.home-block-hint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  line-height: 1.5;
+}
+/* A page reloaded under a seated player shows the table it had, inert, until its room answers (src/heldReload.ts);
+   the page's own root stays hidden meanwhile, and the pointer says the page is busy. */
+:root[data-held] #root { visibility: hidden; }
+:root[data-held] { cursor: progress; }
+#miai-held-table { position: fixed; inset: 0; overflow: hidden; }
+
+/* The error beside a control (ErrorBubble, ActionWithError): a red bubble under
+   its button, pointing up at it, over whatever follows. Shown only while there
+   is an error; it holds no room, so nothing moves for it at any width. */
+.action-with-error {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.action-error {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  top: calc(100% + 10px);
+  margin: 0;
+  background: var(--bg-panel);
+  border: 1px solid var(--bad);
+  color: var(--bad);
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  line-height: 1.45;
+  box-shadow: var(--shadow-panel);
+}
+.action-error::before {
+  content: "";
+  position: absolute;
+  left: calc(50% - 5px);
+  top: -6px;
+  width: 9px;
+  height: 9px;
+  background: var(--bg-panel);
+  border-left: 1px solid var(--bad);
+  border-top: 1px solid var(--bad);
+  transform: rotate(45deg);
+}
+.action-error-above {
+  top: auto;
+  bottom: calc(100% + 10px);
+}
+.action-error-above::before {
+  top: auto;
+  bottom: -6px;
+  transform: rotate(225deg);
+}
+/* The game tables' Chinese and Japanese hints get more room between lines than Latin needs, until the tables move
+   to the roles; a home's hint is 1.5 in every language. */
+html:not([lang="en"]) .hint {
+  line-height: 1.6;
+}
+/* Headings even out their lines; running text keeps a last line of more than one word. */
+.header h1, .markdown-page h1, .markdown-page h2 {
+  text-wrap: balance;
+}
+.hint, .home-block-hint, .markdown-page p, .markdown-page li {
+  text-wrap: pretty;
+}
+/* Subtle credit line under the home-page card. */
+.home-footer {
+  margin-top: 20px;
+  text-align: center;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+}
+.home-footer a {
+  color: var(--text);
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+  text-decoration: none;
+}
+.home-footer a:hover {
+  text-decoration: underline;
+}
+/* The shared links on their own line under the credit line, then the
+   language picker last, in the footer's own type: the four names side by
+   side, the current one bold in the text colour, the rest secondary. Each
+   name reserves its bold width with a hidden bold copy of no height placed
+   before the text (::before), so bolding one moves none of them and the
+   button's baseline stays the visible text's: the dots sit mid-line, as on
+   the lines above (a copy after the text drags the baseline below it). */
+.home-footer-nav,
+.home-footer-language {
+  margin-top: 6px;
+}
+.language-picker-sep {
+  margin: 0 0.4em;
+}
+.language-picker-option {
+  display: inline-block;
+  padding: 0;
+  font: inherit;
+  color: var(--text-secondary);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.language-picker-option::before {
+  content: attr(data-label);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+}
+.language-picker-option:hover {
+  text-decoration: underline;
+}
+.language-picker-option.is-current {
+  color: var(--text);
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+  cursor: default;
+  text-decoration: none;
+}
+
+/* ============== Markdown-rendered static pages (Changelog etc.) ============== */
+
+.page-markdown {
+  max-width: var(--page-read);
+}
+/* The nav row: the way back to the game's home, and at its other end a translated page's note. */
+.markdown-back {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  height: var(--page-nav-height);
+  margin-bottom: var(--page-nav-gap);
+  line-height: var(--page-nav-height);
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+}
+.markdown-back a {
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.markdown-back a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.markdown-page {
+  color: var(--text);
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  line-height: 1.55;
+}
+.markdown-page h1,
+.markdown-page h2,
+.markdown-page h3,
+.markdown-page h4 {
+  font-family: var(--font-display);
+  color: var(--text);
+  margin-top: 1.6em;
+  margin-bottom: 0.4em;
+  line-height: 1.25;
+}
+.markdown-page h1 { font-size: var(--type-title-size); font-weight: var(--type-title-weight); margin: 0; }
+/* The title row: the title, and on a translated page the switch to the original at its right (the secondary button,
+   as /vs's Flip view). In the title's size, so its bottom gap is the title's own. */
+.markdown-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--type-title-size);
+  font-weight: var(--type-title-weight);
+  margin-bottom: 0.4em;
+}
+/* The switch, centred on the title's middle: the button is this row's flex item, never set on a line of the title's
+   size, whose baseline would hold it low. The row has no height of its own, so the title row stands as tall as the
+   title alone and nothing under it moves for the switch. */
+.markdown-translation {
+  align-self: center;
+  height: 0;
+  display: flex;
+  align-items: center;
+  font-family: var(--font-body);
+}
+.markdown-translation-note {
+  white-space: nowrap;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+}
+.markdown-translation-note-off { opacity: 0; }
+/* Version stamp directly under the page title. Mirrors the homepage
+   `.subtitle` — muted secondary color, upright body sans, generous
+   bottom gap — rather than the default body text. */
+.markdown-page .markdown-head + p {
+  margin: 0 0 1.6em;
+  color: var(--text-secondary);
+}
+.markdown-page h2 { font-size: var(--type-heading-size); font-weight: var(--type-heading-weight); border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+.markdown-page h3, .markdown-page h4 { font-family: var(--font-body); font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); color: var(--text-secondary); }
+.markdown-page p {
+  margin: 0.7em 0;
+}
+.markdown-page ul,
+.markdown-page ol {
+  margin: 0.5em 0 0.9em;
+  padding-left: 1.4em;
+}
+.markdown-page li {
+  margin: 0.25em 0;
+}
+.markdown-page li > ul,
+.markdown-page li > ol {
+  margin: 0.25em 0;
+}
+.markdown-page code {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+  font-family: var(--font-mono);
+  color: var(--text);
+}
+.markdown-page li > code:first-child {
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: var(--type-strong-size);
+  font-weight: var(--type-strong-weight);
+}
+.markdown-page pre {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  overflow-x: auto;
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
+}
+.markdown-page pre code {
+  background: none;
+  border: none;
+  padding: 0;
+}
+.markdown-page blockquote {
+  border-left: 2px solid var(--live);
+  background: var(--live-bg);
+  margin: 0.8em 0;
+  padding: 8px 14px;
+  color: var(--text);
+  border-radius: 0 4px 4px 0;
+}
+.markdown-page blockquote p {
+  margin: 0.3em 0;
+}
+.markdown-page a {
+  color: var(--link);
+  text-decoration: none;
+}
+.markdown-page a:hover {
+  text-decoration: underline;
+}
+.markdown-page hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 1.6em 0;
+}
+.markdown-page strong {
+  color: var(--text);
+  font-size: var(--type-strong-size);
+  font-weight: var(--type-strong-weight);
+}
+
+/* ============== Game-pane header ============== */
+
+.game-pane-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  /* 12 px horizontal matches the game table's inner padding so the
+     header's left/right pills line up with the cards below. */
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  flex: 0 0 auto;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  background: var(--bg-table);
+  border-top-left-radius: 10px;
+  border-top-right-radius: 10px;
+  /* Lock the header strip to a stable 45px regardless of content so
+     the bar never collapses when an optional pill disappears. */
+  min-height: 45px;
+  box-sizing: border-box;
+}
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.header-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--live);
+  display: inline-block;
+  /* Smooth the colour transition when the WS opens / closes so
+     the indicator doesn't visually flicker between green and red
+     during a brief reconnect. */
+  transition: background-color 200ms ease;
+}
+/* Server is unreachable / WS closed / between reconnect attempts.
+   Same shape as the connected indicator, just red. */
+.header-dot.header-dot-offline {
+  background: var(--bad);
+}
+.header-link {
+  color: var(--text-secondary);
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+}
+.header-link strong {
+  color: var(--text);
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+}
+/* The brand cluster in the upper-left of the game-pane header
+   (live-connection dot + wordmark) is a real button that navigates
+   back to home, but it should READ as inline text — no default
+   button chrome, no border, no fill, just a hover underline on the
+   wordmark. The dot's connection-status colour and its tooltip are
+   preserved. */
+.header-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  cursor: pointer;
+}
+.header-home strong {
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+}
+.header-home:hover strong {
+  text-decoration: underline;
+}
+.header-home:focus-visible {
+  outline: 2px solid var(--live);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+.header-sep {
+  color: var(--text-secondary);
+  margin: 0 2px;
+}
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  flex: 0 0 auto;
+}
+.header-pill {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+/* A pill's figure (a contract, the tricks) stands out in the strong role. */
+.header-pill strong {
+  font-size: var(--type-strong-size);
+  font-weight: var(--type-strong-weight);
+}
+/* Phase pills use the same white-pill chrome as data pills — both are
+   passive board-metadata labels, not active-state highlights. */
+.header-pill.subtle { color: var(--text-secondary); }
+
+/* ============== Seat labels ============== */
+
+.seat-letter-circle {
+  width: 22px; height: 22px;
+  /* A fixed-size badge: never let a squeezed flex line compress it into an
+     oval (the control-row name slot did exactly that). */
+  flex: none;
+  border-radius: 50%;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  font-size: var(--glyph-seat-badge-size);
+  font-weight: var(--glyph-seat-badge-weight);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+/* The seat whose turn it is to act gets a warm accent fill + soft
+   outer glow so the viewer can spot the active player at a glance —
+   regardless of position or whether the active seat is the viewer
+   themselves. */
+.seat-letter-circle-active {
+  background: var(--live);
+  color: var(--text-inverse);
+  border-color: var(--live);
+  box-shadow: 0 0 0 3px var(--live-glow);
+}
+/* Passive role chips next to a seat name (Declarer / Dummy /
+   Landlord…). Neutral chrome so they never compete with live-state
+   highlights; games add per-role variants on top. */
+.seat-role-badge {
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  color: var(--text-secondary);
+  padding: 2px 6px;
+  background: var(--border);
+  border-radius: 4px;
+}
+
+/* ============== Scoreboard ============== */
+
+.pos { color: var(--good); }
+.neg { color: var(--bad); }
+
+.scoreboard {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 14px;
+  box-shadow: var(--shadow-panel);
+  flex: 0 0 auto;
+}
+.scoreboard-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.scoreboard-header h3 { margin: 0; font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
+.scoreboard-totals {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+/* A total is its name and its figure, both the table's size: the name in the secondary ink, the figure strong. */
+.totals-label {
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+}
+.totals-value {
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+  font-variant-numeric: tabular-nums;
+  margin-right: 6px;
+}
+.pending-pill {
+  margin-left: 6px;
+  padding: 2px 8px;
+  background: var(--live-bg);
+  color: var(--text);
+  border: 1px solid var(--live);
+  border-radius: 999px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+}
+
+.scoreboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+}
+.scoreboard-table th, .scoreboard-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+  text-align: left;
+}
+/* A table's heads are its text's size, never smaller, in the secondary ink. */
+.scoreboard-table th {
+  color: var(--text-secondary);
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+}
+.scoreboard-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.mimic-pending-cell { color: var(--text-secondary); font-style: italic; }
+
+/* ============== Play history ============== */
+
+/* Fixed history columns keep names as given. A transfer shares its column between both names and its arrow. */
+.history-seat, .history-seat-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-seat:has(> .history-seat-name) { display: flex; }
+.history-seat-name { flex: 1; }
+.history-seat-arrow { flex: none; }
+
+/* ============== Debug page ============== */
+
+/* The wide kind: its column is the room canvas's 1280px, so every state
+   shows at its real size. */
+.debug-page {
+  max-width: var(--page-wide);
+  margin: 0 auto;
+  padding: calc(var(--page-pad-top) + var(--page-nav-height) + var(--page-nav-gap)) var(--page-pad-x) var(--page-pad-bottom);
+  color: var(--text);
+}
+.debug-page h1 {
+  font-family: var(--font-display);
+  font-size: var(--type-title-size);
+  font-weight: var(--type-title-weight);
+  margin: 0 0 4px 0;
+}
+.debug-section {
+  margin-top: 28px;
+  border-top: 1px solid var(--border);
+  padding-top: 16px;
+}
+.debug-section h2 {
+  font-size: var(--type-strong-size);
+  font-weight: var(--type-strong-weight);
+  color: var(--text-secondary);
+  margin: 0 0 12px 0;
+}
+/* DebugCanvas: the room at the scenario's window size, scaled to the page's width when the page is narrower. */
+.debug-canvas-frame {
+  margin: 12px 0;
+}
+.debug-canvas-box {
+  position: relative;
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.canvas.portrait, .debug-canvas.portrait { padding: 8px; }
+
+/* The round close button of every popout (CloseButton): a blue circle, a drawn cross. */
+.close-button {
+  position: relative;
+  width: 18px; height: 18px; flex: none; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--button); border-radius: 50%; background: var(--button);
+  color: var(--text-inverse); cursor: pointer; box-shadow: 0 calc(var(--shadow-fall) * 1px) 3px var(--shadow-strong);
+}
+.close-button svg { display: block; }
+/* The circle stays 18px; the click target reaches 24px (WCAG 2.5.8) unseen. */
+.close-button::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
+/* The drawn triangle of step and replay buttons (StepIcon), on its label's line. */
+.step-icon { display: inline-block; flex: none; vertical-align: -0.05em; }
+.close-button:hover { background: var(--button-hover); border-color: var(--button-hover); }
+.close-button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
+
+/* The shared quiet switch: hand sorting and review analysis visibility. */
+.hand-sort-switch {
+  position: relative;
+  display: block;
+  width: 28px;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--border-strong);
+  transition: background 120ms ease;
+}
+.hand-sort-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-card);
+  transition: transform 120ms ease;
+}
+/* On reads as a darker grey, not the CTA blue: the switch is a quiet table
+   preference and must not compete with the Play button or the cards. */
+input:checked + .hand-sort-switch { background: var(--text-secondary); }
+input:checked + .hand-sort-switch::after { transform: translateX(12px); }
+input:focus-visible + .hand-sort-switch {
+  outline: 2px solid var(--button);
+  outline-offset: 2px;
+}
+
+/* ============== The turned-up corner (day / night) ==============
+   The page's bottom-right corner, turned up along its diagonal on every game
+   home (HomeFooter mounts it; the tables and other pages have none): the flap is the back of this page, and under it shows the other
+   colours' page, marked with where a click goes (a moon by day, a sun at
+   night) in this page's own colour. A click switches day and night
+   (ThemeCorner), and the new colours turn over the whole page from this
+   corner along its fold. It sits over everything, fixed to the window, and
+   grows a little under the pointer. */
+.theme-corner {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: none;
+  background: none;
+  filter: drop-shadow(calc(var(--shadow-fall) * -1px) calc(var(--shadow-fall) * -1px) 2px var(--shadow-strong));
+  transition: width 120ms ease, height 120ms ease;
+}
+.theme-corner::before,
+.theme-corner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+/* Under the page, shaded along the fold where the flap lifts off it. */
+.theme-corner::before {
+  background: linear-gradient(135deg, var(--shadow-under) 50%, transparent 66%), var(--corner-under);
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+}
+/* The flap, shaded from its tip to where it bends. */
+.theme-corner::after {
+  background: linear-gradient(135deg, var(--corner-flap) 20%, var(--corner-flap-fold) 50%);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+.theme-corner:hover,
+.theme-corner:focus-visible {
+  width: 64px;
+  height: 64px;
+}
+.theme-corner:focus-visible {
+  outline: 2px solid var(--button);
+  outline-offset: -2px;
+}
+.theme-corner-mark {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: var(--bg-page);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+/* The turn: the new colours sweep over the old page from the corner, their
+   edge the corner's fold, starting at the corner's own size so the click
+   shows at once. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  animation: theme-turn 450ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes theme-turn {
+  from { clip-path: polygon(100% calc(100% - 64px), 100% 100%, calc(100% - 64px) 100%); }
+  to { clip-path: polygon(100% -100%, 100% 100%, -100% 100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-corner { transition: none; }
+}
+
+/* A value the page did not expect (Unavailable): a dash in the value's own place, in the box its wrapper keeps. */
+.unavailable {
+  color: var(--text-secondary);
+}
+/* A panel that failed to render (PanelBoundary): a small note in the panel's own place; the page runs on. */
+.panel-unavailable {
+  color: var(--bad);
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  padding: 8px 10px;
+}

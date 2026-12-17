@@ -1,0 +1,63 @@
+/*
+ * SPDX-License-Identifier: CPAL-1.0
+ *
+ * The contents of this file are subject to the Common Public Attribution License Version
+ * 1.0 (the “License”); you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+ * License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+ * been added to cover use of software over a computer network and provide for limited
+ * attribution for the Original Developer. In addition, Exhibit A has been modified to be
+ * consistent with Exhibit B.
+ * Software distributed under the License is distributed on an “AS IS” basis, WITHOUT
+ * WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+ * language governing rights and limitations under the License.
+ * The Original Code is Miai Riichi Viewer.
+ * The Initial Developer of the Original Code is nanomena.
+ * All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
+ * Reserved.
+ */
+/* PlayerSwitch: a compact two-part switch on the title's line. The track is the border colour, the plate the panel
+   with its shadow, as the dashboards' filters are; both halves are as wide as the longer label, so the plate only
+   slides. Both labels use the text ink for contrast against the track. */
+.player-switch {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--border);
+}
+.player-switch-plate {
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc(50% - 3px);
+  border-radius: 6px;
+  background: var(--bg-panel);
+  box-shadow: var(--shadow-panel);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.player-switch[data-players="3"] .player-switch-plate { transform: translateX(100%); }
+.player-switch > button {
+  position: relative;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  white-space: nowrap;
+}
+.player-switch > button[aria-pressed="true"] { cursor: default; }
+@media (hover: hover) {
+  .player-switch > button[aria-pressed="false"]:hover { color: var(--button); }
+}
+.player-switch > button:focus-visible {
+  outline: 2px solid var(--button);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .player-switch-plate { transition: none; }
+}

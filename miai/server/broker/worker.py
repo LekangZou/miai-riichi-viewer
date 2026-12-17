@@ -1,0 +1,631 @@
+# SPDX-License-Identifier: CPAL-1.0
+#
+# The contents of this file are subject to the Common Public Attribution License Version
+# 1.0 (the “License”); you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+# License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+# been added to cover use of software over a computer network and provide for limited
+# attribution for the Original Developer. In addition, Exhibit A has been modified to be
+# consistent with Exhibit B.
+# Software distributed under the License is distributed on an “AS IS” basis, WITHOUT
+# WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+# language governing rights and limitations under the License.
+# The Original Code is Miai Riichi Viewer.
+# The Initial Developer of the Original Code is nanomena.
+# All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
+# Reserved.
+"""One bounded consume mechanism; pools inject their own deterministic handlers."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+from contextlib import AsyncExitStack
+from dataclasses import dataclass, field
+from functools import partial
+import inspect
+from typing import ContextManager
+import signal
+import sqlite3
+import time
+from typing import Awaitable, Callable, Protocol, TypeVar
+
+import aio_pika
+
+from miai.server.broker.client import BrokerClient, BrokerUnavailable, Subscription, Transport
+from miai.server.broker.commands import CommandError, Commands
+from miai.server.broker.jobs import Claim, JobTable, Stage
+from miai.server.broker.limits import QueueFull
+from miai.server.broker.messages import Envelope, JobMessage, Message, PROBE, MessagePriority, Schemas
+from miai.server.broker.watchdog import Watchdog
+from miai.server.errors import PlayerError
+from miai.server.faults import Faults, place_here, place_of
+
+
+@dataclass(frozen = True)
+class Forwarded:
+    """The next delivery supplies the outcome under this command's identity."""
+
+    queue: str
+
+
+@dataclass(frozen = True)
+class Transfer:
+    destination: Stage
+    message: Message
+    reason: str
+
+
+@dataclass(frozen = True)
+class Completed:
+    answer: dict
+    won: bool
+
+
+@dataclass(frozen = True)
+class EventHandler:
+    run: Callable[[Message, str], dict | Forwarded | Awaitable[dict | Forwarded]]
+
+
+@dataclass(frozen = True)
+class CommandHandler(EventHandler):
+    commands: Commands
+
+    def operation_key(self, message: Message) -> str:
+        return message.message_id
+
+
+@dataclass(frozen = True)
+class CallbackHandler(CommandHandler):
+    """Commit an outcome and the next durable message in a single transaction."""
+
+    finish: Callable[[Message, dict, float | None], int | None]
+
+
+@dataclass(frozen = True)
+class WakeupHandler(CommandHandler):
+    """A notice has no caller to accept a refusal. Keep its continuation until consumed."""
+
+    renew: Callable[[Message, bool], int | None]
+
+
+@dataclass(frozen = True)
+class RoomHandler(CommandHandler):
+    """Room wakeups invite a fresh read of an already committed projection."""
+
+    notify: Callable[[Message, dict], Awaitable[None]]
+    invalid_move: Callable[[str], Awaitable[None]]
+
+
+@dataclass(frozen = True)
+class RowHandler:
+    """Handler backed by its own SQLite row outside ``JobTable``; settles that row on delivery-limit or bug failure."""
+
+    run: Callable[[Message, str], dict | Forwarded | Awaitable[dict | Forwarded]]
+    exhausted: Callable[[Message, str], None | Awaitable[None]]
+
+
+@dataclass(frozen = True)
+class DurableHandler:
+    run: Callable[[Message, str], dict]
+    evidence: Callable[[Message], dict]
+    locked: Callable[[], ContextManager]
+    stored_output: Callable[[Message], Completed | None]
+
+
+@dataclass(frozen = True)
+class StagedHandler:
+    run: Callable[[Message, str], dict | Transfer]
+    evidence: Callable[[Message], dict]
+    locked: Callable[[], ContextManager]
+    stored_output: Callable[[Message], Completed | Transfer | None]
+    destinations: tuple[Stage, ...]
+    cleanup: Callable[[str], None]
+
+
+Handler = EventHandler | RowHandler | DurableHandler | StagedHandler
+
+
+def has_job_row(handler: Handler) -> bool:
+    return isinstance(handler, (DurableHandler, StagedHandler))
+
+
+def body_evidence(message: Message) -> dict:
+    return message.body.model_dump()
+
+
+def probe(message: Message, id: str) -> dict:
+    return dict(ok = True)
+
+
+PROBE_HANDLER = EventHandler(probe)
+DeliveryHandler = Callable[[str, aio_pika.abc.AbstractIncomingMessage], Awaitable[None]]
+T = TypeVar('T')
+
+
+class HandlerFailure(Exception):
+    """Only a compute callback's exception. Infrastructure errors pass through."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+        super().__init__(str(error))
+
+
+INFRASTRUCTURE = (sqlite3.Error, OSError, aio_pika.exceptions.AMQPException, BrokerUnavailable, QueueFull)
+STORAGE_ERRORS = (sqlite3.OperationalError, OSError)
+
+
+async def invoke(callback: Callable[..., T | Awaitable[T]], *arguments, passing: tuple[type[Exception], ...]) -> T:
+    try:
+        if inspect.iscoroutinefunction(callback):
+            return await callback(*arguments)
+        return await asyncio.to_thread(callback, *arguments)
+    except passing:
+        raise
+    except Exception as error:
+        raise HandlerFailure(error) from error
+
+
+class Consumers:
+    """Per-queue channels, prefetch/slots, cancel-before-drain and task ownership."""
+
+    def __init__(self, client: Transport, pool: str, worker: str, handler: DeliveryHandler) -> None:
+        self.client, self.pool, self.worker, self.handler = client, pool, worker, handler
+        self.settings = client.topology.pools[pool]
+        self.subscriptions: list[Subscription] = []
+        self.tasks: dict[asyncio.Task, str] = {}
+        self.failure: asyncio.Future[Exception] = asyncio.get_running_loop().create_future()
+        if self.settings.shared_slots:
+            shared = asyncio.Semaphore(self.settings.slots)
+            self.slots = {queue: shared for queue in self.settings.queues}
+        else:
+            self.slots = {queue: asyncio.Semaphore(self.settings.slots) for queue in self.settings.queues}
+
+    @property
+    def tag(self) -> str:
+        return f"{self.pool}:{self.worker}"
+
+    async def start(self) -> None:
+        if self.subscriptions:
+            raise RuntimeError("A pool's consumers may be opened once.")
+        for name in self.settings.queues:
+            subscription = await self.client.subscribe(name, partial(self._delivery, name),
+                prefetch = self.settings.prefetch, tag = self.tag, failure = self.failure)
+            self.subscriptions.append(subscription)
+
+    async def _delivery(self, queue: str, incoming: aio_pika.abc.AbstractIncomingMessage) -> None:
+        task = asyncio.current_task()
+        self.tasks[task] = queue
+        try:
+            async with self.slots[queue]:
+                await self.handler(queue, incoming)
+        except Exception as error:
+            if not self.failure.done():
+                self.failure.set_result(error)
+            raise
+        finally:
+            self.tasks.pop(task)
+
+    async def stop(self) -> None:
+        for queue in reversed(self.subscriptions):
+            await queue.cancel()
+            if not self.settings.shared_slots:
+                owned = [task for task, name in self.tasks.items() if name == queue.name]
+                if owned:
+                    await asyncio.gather(*owned)
+        if self.tasks:
+            await asyncio.gather(*self.tasks)
+        for queue in self.subscriptions:
+            await queue.close()
+        self.subscriptions.clear()
+
+
+@dataclass
+class Delivery:
+    queue: str
+    incoming: aio_pika.abc.AbstractIncomingMessage
+    envelope: Envelope
+    handler: Handler
+    attempt: int
+    row: dict | None
+    message: Envelope | Message
+    began: float
+    queue_seconds: float
+    fields: dict = field(default_factory = dict)
+    decision: Claim | None = None
+    handler_seconds: float | None = None
+    locks: AsyncExitStack = field(default_factory = AsyncExitStack)
+
+    def evidence(self) -> dict:
+        return dict(queue = self.queue, message_id = self.envelope.message_id,
+                    body_base64 = base64.b64encode(self.incoming.body).decode())
+
+
+class Worker:
+    def __init__(self, client: Transport, pool: str, worker: str, *, jobs: JobTable | None, faults: Faults,
+                 handlers: dict[str, dict[str, Handler]], schemas: Schemas, warm_up: Callable[[], None], identity: str, state: dict,
+                 clock: Callable[[], float] = time.time) -> None:
+        settings = client.topology.pools[pool]
+        if set(handlers) != set(settings.queues):
+            raise ValueError('Handlers must cover exactly the configured pool queues.')
+        if any(PROBE not in registered for registered in handlers.values()):
+            raise ValueError('Every compute queue must handle the same capacity probe.')
+        if jobs is None and any(has_job_row(handler) for registered in handlers.values() for handler in registered.values()):
+            raise ValueError('Durable handlers require an explicit job table.')
+        self.client, self.pool, self.worker, self.jobs, self.faults = client, pool, worker, jobs, faults
+        self.clock, self.events, self.schemas = clock, client.events, schemas
+        self.handlers, self.warm_up, self.identity, self.state = handlers, warm_up, identity, state
+        self.consumers = Consumers(client, pool, worker, self._delivery)
+        self.watchdog = Watchdog(jobs, worker, self.events)
+        self.dispatchers = {}
+        for registered in handlers.values():
+            for handler in registered.values():
+                if isinstance(handler, (RoomHandler, WakeupHandler)):
+                    self.dispatchers['table'] = handler.commands.outbox
+                elif isinstance(handler, CallbackHandler):
+                    self.dispatchers['seat'] = handler.commands.outbox
+                elif has_job_row(handler):
+                    self.dispatchers[pool] = jobs.outbox
+        self.senders: list[asyncio.Task] = []
+
+    def sender_completed(self, sender: asyncio.Task) -> None:
+        if not sender.cancelled() and sender.exception() is not None and not self.consumers.failure.done():
+            self.consumers.failure.set_result(sender.exception())
+
+    async def start(self) -> None:
+        await asyncio.to_thread(self.warm_up)
+        if self.jobs is not None:
+            self.jobs.register_pool(self.pool, self.worker, self.identity, started_at = self.clock(), state = self.snapshot())
+        await self.consumers.start()
+        for producer, outbox in self.dispatchers.items():
+            sender = asyncio.create_task(outbox.run(self.client, producer))
+            sender.add_done_callback(self.sender_completed)
+            self.senders.append(sender)
+
+    def snapshot(self) -> dict:
+        return dict(self.state, **self.faults.snapshot())
+
+    def record_state(self) -> None:
+        if self.jobs is None:
+            raise TypeError('Recording durable pool state requires a job table.')
+        if not self.jobs.pool_state(self.pool, self.worker, self.snapshot()):
+            raise RuntimeError('A registered worker has no pool row.')
+
+    async def reject_invalid(self, queue: str, incoming: aio_pika.abc.AbstractIncomingMessage) -> None:
+        # An unreadable command can still name an authenticated move. Only its
+        # room store can match it and let the player retry the same decision.
+        if incoming.message_id is not None:
+            for handler in self.handlers[queue].values():
+                if isinstance(handler, RoomHandler):
+                    try:
+                        await handler.invalid_move(incoming.message_id)
+                    except (BrokerUnavailable, QueueFull, *STORAGE_ERRORS):
+                        await self.requeue(incoming)
+                        return
+        await incoming.reject(requeue = False)
+
+    async def decode(self, queue: str, incoming: aio_pika.abc.AbstractIncomingMessage) -> Delivery | None:
+        try:
+            envelope = Envelope.decode(incoming, schemas = self.schemas)
+            handler = self.handlers[queue][envelope.kind]
+            if has_job_row(handler):
+                JobMessage.step(incoming)
+            attempt = incoming.headers.get('x-delivery-count', 0)
+            if type(attempt) is not int or attempt < 0:
+                raise ValueError('The broker delivery count must be nonnegative.')
+        except (ValueError, KeyError, TypeError) as error:
+            self.events.faults.record('broker_message_invalid', str(error), evidence = dict(
+                message_id = incoming.message_id, queue = queue, body_base64 = base64.b64encode(incoming.body).decode()), place = place_of(error))
+            if self.jobs is not None:
+                self.record_state()
+            await self.reject_invalid(queue, incoming)
+            return None
+        row = await asyncio.to_thread(self.jobs.get, envelope.message_id) if has_job_row(handler) else None
+        delivery = Delivery(queue, incoming, envelope, handler, attempt, row, envelope,
+                            time.monotonic(), max(0., self.clock() - envelope.enqueued_at))
+        if has_job_row(handler) and row is None:
+            self.events.faults.record('broker_job_missing', 'Durable broker work has no job row.', evidence = delivery.evidence(), place = place_here())
+            self.record_state()
+            await incoming.reject(requeue = False)
+            return None
+        return delivery
+
+    def current_step(self, delivery: Delivery) -> bool:
+        return self.jobs.expects(delivery.envelope.message_id, delivery.queue, delivery.envelope.kind,
+                                 JobMessage.step(delivery.incoming))
+
+    async def _delivery(self, queue: str, incoming: aio_pika.abc.AbstractIncomingMessage) -> None:
+        delivery = await self.decode(queue, incoming)
+        if delivery is None:
+            return
+        handler = delivery.handler
+        async with delivery.locks:
+            if has_job_row(handler):
+                await delivery.locks.enter_async_context(self.jobs.database.exclusive(f"job:{queue}:{delivery.envelope.message_id}"))
+                if not await asyncio.to_thread(self.current_step, delivery):
+                    await incoming.ack()
+                    return
+            try:
+                decoder = JobMessage if has_job_row(handler) else Message
+                delivery.message = decoder.decode(incoming, schemas = self.schemas)
+            except (ValueError, KeyError, TypeError) as error:
+                await self.settle_invalid(delivery, error)
+                return
+            if not isinstance(handler, CommandHandler):
+                await self.process(delivery)
+                return
+            try:
+                # Check the receipt inside the operation lock. A seat can have many distinct commands.
+                await delivery.locks.enter_async_context(handler.commands.db.exclusive(handler.operation_key(delivery.message)))
+                await self.process(delivery)
+            except STORAGE_ERRORS as error:
+                # A write may have committed before a later read or notification failed.
+                # Redelivery rechecks the receipt before applying any mutation.
+                await delivery.locks.aclose()
+                self.faults.record(self.client.topology.queues[queue].fault_code, f"{type(error).__name__}: {error}",
+                    job_id = delivery.message.message_id, evidence = delivery.evidence(), place = place_of(error))
+                await self.requeue(delivery.incoming)
+
+    @staticmethod
+    async def requeue(incoming: aio_pika.abc.AbstractIncomingMessage) -> None:
+        # A full destination can otherwise spend the entire wire delivery budget
+        # in a tight loop before a single slot has had time to become available.
+        await asyncio.sleep(.5)
+        await incoming.nack(requeue = True)
+
+    async def process(self, delivery: Delivery) -> None:
+        queue = delivery.queue
+        settings = self.client.topology.queues[queue]
+        try:
+            async with self.watchdog.computing(queue, delivery.message, durable = has_job_row(delivery.handler),
+                    stage = None if delivery.row is None else Stage(delivery.row['queue'], delivery.row['kind']),
+                    floor = settings.watchdog_floor,
+                    source = lambda: delivery.row['source'] if delivery.row is not None else self.events.source(delivery.message),
+                    expected_seconds = 0. if delivery.row is None else delivery.row['expected_seconds']):
+                delivery.fields = {} if delivery.message.kind == PROBE else self.events.message_fields(queue, delivery.message)
+                answer = await self.claim(delivery)
+                if delivery.message.kind != PROBE and delivery.attempt:
+                    self.events.record(event = 'redelivered', job_id = delivery.message.message_id,
+                        attempt = delivery.attempt, **delivery.fields)
+        except (BrokerUnavailable, QueueFull):
+            await self.requeue(delivery.incoming)
+            return
+        except (HandlerFailure, ValueError, KeyError, TypeError) as failure:
+            await self.settle_failure(delivery, failure.error if isinstance(failure, HandlerFailure) else failure)
+        else:
+            await self.settle(delivery, answer)
+
+    def claim_record(self, delivery: Delivery) -> tuple[Claim, Completed | Transfer | None, dict | None]:
+        message, handler = delivery.message, delivery.handler
+        if not isinstance(handler, (DurableHandler, StagedHandler)):
+            raise TypeError('Claiming a job row requires a durable or staged handler.')
+        settings = self.client.topology.queues[delivery.queue]
+        output = handler.stored_output(message)
+        evidence = None
+        with handler.locked():
+            if not self.current_step(delivery):
+                return Claim('ACK', self.jobs.get(message.message_id)), None, None
+            claim = self.jobs.claim(message.message_id, self.worker, now = self.clock(), output = output is not None,
+                attempt = delivery.attempt, application_limit = settings.application_limit,
+                wire_limit = settings.wire_limit, error = settings.fault_code)
+            if claim.action == 'FAIL':
+                evidence = dict(delivery.evidence(), stage_failures = claim.row['stage_failures'],
+                    attempt = delivery.attempt, input = handler.evidence(message))
+            if isinstance(handler, StagedHandler) and claim.row is not None and claim.row['state'] in ('done', 'failed'):
+                handler.cleanup(message.message_id)
+        return claim, output, evidence
+
+    async def claim(self, delivery: Delivery) -> dict | Transfer | Forwarded:
+        settings = self.client.topology.queues[delivery.queue]
+        if isinstance(delivery.handler, CommandHandler):
+            answer = await asyncio.to_thread(delivery.handler.commands.result, delivery.message.message_id)
+            if answer is not None:
+                return answer
+        if not has_job_row(delivery.handler):
+            if delivery.attempt >= settings.wire_limit:
+                if isinstance(delivery.handler, RowHandler):
+                    await invoke(delivery.handler.exhausted, delivery.message, delivery.message.message_id,
+                                 passing = INFRASTRUCTURE)
+                self.faults.record(settings.fault_code, 'Command delivery attempt limit reached.',
+                                   job_id = delivery.envelope.message_id, evidence = delivery.evidence(), place = place_here())
+                return dict(failure = dict(code = settings.fault_code))
+            return await self.execute(delivery)
+        decision, output, evidence = await invoke(self.claim_record, delivery, passing = INFRASTRUCTURE)
+        delivery.decision, delivery.row = decision, decision.row
+        if evidence is not None:
+            fault = await asyncio.to_thread(self.faults.record, settings.fault_code,
+                'Delivery attempt limit reached.', job_id = delivery.message.message_id, evidence = evidence, place = place_here())
+            self.events.record(event = 'failed', job_id = delivery.message.message_id,
+                error_code = settings.fault_code, fault = fault, **delivery.fields)
+        if isinstance(output, Completed):
+            if output.won:
+                self.record_reuse(delivery)
+            return output.answer
+        if decision.action in ('ACK', 'FAIL'):
+            row = delivery.row
+            return (dict(failure = dict(code = row['error'], conflict = row['conflict'])) if row and row['state'] == 'failed'
+                    else dict(id = delivery.message.message_id, status = row['state'] if row else 'queued'))
+        if decision.action == 'ADVANCE':
+            return output
+        return await self.execute(delivery)
+
+    async def execute(self, delivery: Delivery) -> dict | Transfer | Forwarded:
+        if delivery.message.kind != PROBE:
+            self.events.record(event = 'started', job_id = delivery.message.message_id,
+                queue_s = delivery.queue_seconds, **delivery.fields)
+        start = time.monotonic()
+        result = await invoke(delivery.handler.run, delivery.message, delivery.message.message_id, passing = INFRASTRUCTURE)
+        delivery.handler_seconds = time.monotonic() - start
+        return result
+
+    def record_reuse(self, delivery: Delivery) -> None:
+        self.events.record(event = 'finished', job_id = delivery.envelope.message_id,
+            queue_s = delivery.queue_seconds, compute_s = 0., reason = 'reused', **delivery.fields)
+
+    def fail_record(self, delivery: Delivery, code: str) -> tuple[dict | None, Completed | Transfer | None]:
+        handler, id = delivery.handler, delivery.envelope.message_id
+        if not isinstance(handler, (DurableHandler, StagedHandler)):
+            raise TypeError('Failing a job row requires a durable or staged handler.')
+        output = handler.stored_output(delivery.message) if isinstance(delivery.message, Message) else None
+        with handler.locked():
+            if not self.current_step(delivery):
+                return self.jobs.get(id), None
+            if not isinstance(output, Completed):
+                self.jobs.failed(id, now = self.clock(), error = code)
+            current = self.jobs.get(id)
+            if isinstance(handler, StagedHandler) and current is not None and current['state'] in ('done', 'failed'):
+                handler.cleanup(id)
+        return current, output
+
+    async def end_job(self, delivery: Delivery, code: str, token: str) -> None:
+        """End an invalid or unavailable job without invoking its handler again."""
+        def end():
+            with delivery.handler.locked():
+                if not self.current_step(delivery):
+                    return
+                self.jobs.failed(delivery.envelope.message_id, now = self.clock(), error = code)
+                if isinstance(delivery.handler, StagedHandler):
+                    delivery.handler.cleanup(delivery.envelope.message_id)
+        await asyncio.to_thread(end)
+        service, classification = self.events.classify(delivery.queue, delivery.envelope.kind, delivery.row['source'])
+        self.events.record(service = service, job_class = classification, event = 'failed',
+            job_id = delivery.envelope.message_id, message_id = delivery.envelope.message_id, queue = delivery.queue,
+            error_code = code, fault = token)
+
+    async def settle_invalid(self, delivery: Delivery, error: Exception) -> None:
+        settings = self.client.topology.queues[delivery.queue]
+        token = self.events.faults.record('broker_message_invalid', str(error),
+            job_id = delivery.envelope.message_id if has_job_row(delivery.handler) else None, evidence = delivery.evidence(), place = place_of(error))
+        if has_job_row(delivery.handler):
+            await self.end_job(delivery, settings.fault_code, token)
+        if self.jobs is not None:
+            self.record_state()
+        await delivery.locks.aclose()
+        await self.reject_invalid(delivery.queue, delivery.incoming)
+
+    async def settle_failure(self, delivery: Delivery, error: Exception) -> None:
+        if not delivery.fields and delivery.envelope.kind != PROBE:
+            await self.settle_invalid(delivery, error)
+            return
+        settings = self.client.topology.queues[delivery.queue]
+        code = error.code if isinstance(error, PlayerError) else settings.fault_code
+        fault = error.fault if isinstance(error, PlayerError) else self.faults.record(code,
+            f'{type(error).__name__}: {error}', job_id = delivery.envelope.message_id,
+            evidence = dict(delivery.evidence(), input = body_evidence(delivery.message) if not has_job_row(delivery.handler)
+                            else delivery.handler.evidence(delivery.message)), place = place_of(error))
+        if isinstance(delivery.handler, RowHandler) and isinstance(delivery.message, Message):
+            await invoke(delivery.handler.exhausted, delivery.message, delivery.message.message_id, passing = INFRASTRUCTURE)
+        current, reused = await asyncio.to_thread(self.fail_record, delivery, code) if has_job_row(delivery.handler) else (None, None)
+        if isinstance(reused, Completed) and reused.won:
+            self.record_reuse(delivery)
+        answer = (dict(id = delivery.envelope.message_id, status = 'done') if current and current['result'] else
+                  dict(failure = dict(code = code, **(dict(message = str(error)) if isinstance(error, PlayerError) else {}))))
+        if isinstance(error, CommandError):
+            answer['failure'].update(status_code = error.status_code, headers = error.headers)
+        if not delivery.fields:
+            service, classification = self.events.classify(delivery.queue, delivery.envelope.kind,
+                None if delivery.row is None else delivery.row['source'])
+            delivery.fields = dict(service = service, job_class = classification, queue = delivery.queue,
+                                   message_id = delivery.envelope.message_id)
+        if not current or not current['result']:
+            self.events.record(event = 'failed', job_id = delivery.envelope.message_id, error_code = code, fault = fault,
+                queue_s = delivery.queue_seconds, compute_s = time.monotonic() - delivery.began, **delivery.fields)
+        await self.acknowledge(delivery, answer)
+
+    def commit_step(self, delivery: Delivery, destination: Stage, message: Message) -> int | None:
+        with delivery.handler.locked():
+            return self.jobs.transfer(self.pool, Stage(delivery.queue, delivery.message.kind),
+                JobMessage.step(delivery.incoming), destination, message, MessagePriority.of(delivery.incoming))
+
+    async def transfer(self, delivery: Delivery, answer: Transfer) -> tuple[dict, dict | None]:
+        if (not isinstance(delivery.handler, StagedHandler) or answer.destination not in delivery.handler.destinations
+                or answer.message.message_id != delivery.message.message_id or str(answer.message.kind) != answer.destination.kind):
+            raise ValueError('A handler may publish only the same job over a declared stage edge.')
+        row = await asyncio.to_thread(self.commit_step, delivery, answer.destination, answer.message)
+        if row is None:
+            current = await asyncio.to_thread(self.jobs.get, delivery.message.message_id)
+            return dict(id = delivery.message.message_id, status = current['state']), None
+        if not await self.jobs.outbox.dispatch(self.client, row):
+            return dict(id = delivery.message.message_id, status = 'queued'), None
+        return dict(id = delivery.message.message_id, status = 'queued'), dict(destination = answer.destination.queue, reason = answer.reason)
+
+    async def settle(self, delivery: Delivery, answer: dict | Transfer | Forwarded) -> None:
+        if isinstance(answer, Forwarded):
+            self.events.record(event = "transferred", job_id = delivery.message.message_id, destination = answer.queue,
+                               reason = "decision", queue_s = delivery.queue_seconds,
+                               compute_s = time.monotonic() - delivery.began, **delivery.fields)
+            await delivery.incoming.ack()
+            return
+        event, outcome = 'finished', {}
+        if isinstance(answer, Transfer):
+            try:
+                answer, outcome = await self.transfer(delivery, answer)
+            except (QueueFull, BrokerUnavailable):
+                await self.requeue(delivery.incoming)
+                return
+            event = 'transferred'
+        if (outcome is not None and delivery.message.kind != PROBE
+                and (delivery.decision is None or delivery.decision.action not in ('ACK', 'FAIL'))):
+            self.events.record(event = event, job_id = delivery.message.message_id,
+                queue_s = delivery.queue_seconds, compute_s = time.monotonic() - delivery.began, **delivery.fields, **outcome)
+        await self.acknowledge(delivery, answer)
+
+    async def acknowledge(self, delivery: Delivery, answer: dict | None) -> None:
+        if self.jobs is not None:
+            self.record_state()
+        handler = delivery.handler
+        if isinstance(handler, CallbackHandler) or (isinstance(handler, WakeupHandler) and "failure" in answer):
+            if isinstance(handler, WakeupHandler):
+                exhausted = delivery.attempt >= self.client.topology.queues[delivery.queue].wire_limit
+                output = await asyncio.to_thread(handler.renew, delivery.message, exhausted)
+            else:
+                output = await asyncio.to_thread(handler.finish, delivery.message, answer, delivery.handler_seconds)
+            await delivery.locks.aclose()
+            if output is not None:
+                await handler.commands.outbox.dispatch(self.client, output)
+        elif isinstance(handler, CommandHandler):
+            answer = await asyncio.to_thread(handler.commands.finish, delivery.envelope.message_id, answer)
+            if isinstance(handler, RoomHandler) and isinstance(delivery.message, Message):
+                try:
+                    await handler.notify(delivery.message, answer)
+                except (BrokerUnavailable, QueueFull):
+                    await self.requeue(delivery.incoming)
+                    return
+        await delivery.incoming.ack()
+
+    async def stop(self) -> None:
+        try:
+            await self.consumers.stop()
+        finally:
+            for sender in self.senders:
+                sender.cancel()
+            await asyncio.gather(*self.senders, return_exceptions = True)
+            self.senders.clear()
+
+
+class ConsumerProcess(Protocol):
+    consumers: Consumers
+
+    async def start(self) -> None: ...
+    async def stop(self) -> None: ...
+
+
+async def serve(worker: ConsumerProcess, client: BrokerClient) -> None:
+    """SIGTERM drains; a framework failure closes the connection and exits nonzero."""
+
+    loop, stopped = asyncio.get_running_loop(), asyncio.Event()
+    for signum in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(signum, stopped.set)
+    stopping = asyncio.create_task(stopped.wait())
+    try:
+        await worker.start()
+        await asyncio.wait([stopping, worker.consumers.failure], return_when = asyncio.FIRST_COMPLETED)
+        if worker.consumers.failure.done():
+            raise worker.consumers.failure.result()
+        await worker.stop()
+    finally:
+        stopping.cancel()
+        await asyncio.gather(stopping, return_exceptions = True)
+        await client.close()
+        for signum in (signal.SIGTERM, signal.SIGINT):
+            loop.remove_signal_handler(signum)

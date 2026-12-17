@@ -1,0 +1,40 @@
+Mahjax 0.1.6
+Copyright 2025 The Mahjax Authors
+Licensed under the Apache License, Version 2.0; see LICENSE.
+
+Source: RuBP17/MahjongVIT@b9a0909c3591fe9f45bda1bbe4c69020a49c6bbc,
+mahjax_vrpo/mahjax (red-five engine, including MahjongVIT's Tenhou rule
+corrections and tokenizer). Source-file hashes are in source_manifest.json.
+
+Changes made for the Riichi runtime:
+- Keep the integer Action record independent of model frameworks so host observation
+  execution can share the exact action identities.
+- Namespace imports and cache-resource locations under
+  riichi_runtime.mahjax.
+- Apply the repository's keyword-argument formatting convention.
+- Retain only the red-five engine and required lookup tables. Package-root
+  visualization exports, SVG helpers and unrelated environment factories
+  are omitted; semantic transition and scoring formulas are preserved.
+
+- Optimize equivalent rule execution with dense register updates, shared
+  remove/add suit summaries and batched yaku suit contributions. Transition,
+  legality and scoring outcomes are unchanged. Frozen reference archives and
+  qualification tools record the comparison separately from serving.
+
+- Make the existing engine table-generic via static state.constants, following
+  the table split in Mahjax 0.3.3 (nissymori/mahjax commit d4ca79a4). Retain
+  this fork's simultaneous claims, tokens, reveals and dense updates; do not
+  re-vendor that release.
+
+The three NPZ tables retain their original bytes. No Mortal or AGPL source
+is included in this vendored rules engine.
+
+- Port the Tenhou red_3p table and KITA action from Mahjax 0.3.3,
+  nissymori/mahjax@d4ca79a4, Copyright 2025 The Mahjax Authors,
+  Apache-2.0. New table defaults and kita transition live in red_sanma;
+  shared HAS_KITA branches retain this fork's claim collector, dense updates,
+  token stream and hand-end reveals. Use the proved discard_bound (34),
+  rather than upstream's 32. source_manifest.json records reference hashes.
+  sanma_qualification.py loads the independent checkout only when explicitly run.
+
+Viewer distribution: only the action definitions and rule lookup tables are bundled.

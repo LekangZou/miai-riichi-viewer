@@ -1,0 +1,168 @@
+# SPDX-License-Identifier: CPAL-1.0
+#
+# The contents of this file are subject to the Common Public Attribution License Version
+# 1.0 (the “License”); you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+# License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+# been added to cover use of software over a computer network and provide for limited
+# attribution for the Original Developer. In addition, Exhibit A has been modified to be
+# consistent with Exhibit B.
+# Software distributed under the License is distributed on an “AS IS” basis, WITHOUT
+# WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+# language governing rights and limitations under the License.
+# The Original Code is Miai Riichi Viewer.
+# The Initial Developer of the Original Code is nanomena.
+# All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
+# Reserved.
+[broker]
+user = "miai"
+vhost = "miai"
+management_port = 15672
+prometheus_port = 15692
+epmd_port = 4369
+connection_wait_seconds = 10
+
+[queues."riichi.prepare.interactive.v5"]
+game = "riichi"
+fault_code = "review_failed"
+exchange = "work"
+max_length = 68
+application_limit = 3
+wire_limit = 20
+delivery_limit = 40
+consumer_timeout = 1020
+watchdog_floor = 3
+
+[queues."riichi.prepare.v4"]
+game = "riichi"
+fault_code = "review_failed"
+exchange = "work"
+max_length = 131
+application_limit = 3
+wire_limit = 20
+delivery_limit = 40
+consumer_timeout = 1020
+watchdog_floor = 3
+
+[queues."riichi.prepared.v4"]
+game = "riichi"
+fault_code = "review_failed"
+exchange = "work"
+max_length = 68
+application_limit = 3
+wire_limit = 20
+delivery_limit = 40
+consumer_timeout = 1020
+watchdog_floor = 61
+admission_limit = 64
+
+[queues."riichi.prepared.simulation.v3"]
+game = "riichi"
+fault_code = "review_failed"
+exchange = "work"
+max_length = 68
+application_limit = 3
+wire_limit = 20
+delivery_limit = 40
+consumer_timeout = 1020
+watchdog_floor = 61
+
+[queues."riichi.prepared.edit.v4"]
+game = "riichi"
+fault_code = "review_failed"
+exchange = "work"
+max_length = 68
+application_limit = 3
+wire_limit = 20
+delivery_limit = 40
+consumer_timeout = 1020
+watchdog_floor = 61
+admission_limit = 64
+
+[queues."riichi.seat.v3"]
+game = "riichi"
+fault_code = "local_seat_failed"
+exchange = "work"
+max_length = 64
+application_limit = 3
+wire_limit = 20
+delivery_limit = 40
+consumer_timeout = 120
+watchdog_floor = 20
+
+[queues."riichi.fetch.v2"]
+game = "riichi"
+fault_code = "log_fetch_failed"
+exchange = "work"
+max_length = 16
+application_limit = 3
+wire_limit = 20
+delivery_limit = 40
+consumer_timeout = 120
+watchdog_floor = 60
+
+[queues."riichi.table.cmd.v4"]
+game = "riichi"
+fault_code = "table_stopped"
+exchange = "work"
+max_length = 64
+application_limit = 3
+wire_limit = 20
+delivery_limit = 40
+consumer_timeout = 120
+watchdog_floor = 60
+
+[pools.prepare]
+queues = ["riichi.prepare.interactive.v5", "riichi.prepare.v4"]
+processes = 1
+prefetch = 1
+slots = 1
+threads = 1
+cpus = [6, 7]
+cpu_weight = 500
+
+[pools.review]
+queues = ["riichi.prepared.v4", "riichi.prepared.simulation.v3"]
+shared_slots = true
+processes = 1
+prefetch = 1
+slots = 1
+threads = 4
+cpus = []
+cpu_weight = 100
+
+[pools.edit]
+queues = ["riichi.prepared.edit.v4"]
+processes = 1
+prefetch = 1
+slots = 1
+threads = 2
+cpus = []
+cpu_weight = 500
+
+[pools.seat]
+queues = ["riichi.seat.v3"]
+processes = 2
+prefetch = 1
+slots = 1
+threads = 2
+cpus = []
+cpu_weight = 1000
+
+[pools.fetch]
+queues = ["riichi.fetch.v2"]
+processes = 1
+prefetch = 4
+slots = 4
+threads = 1
+cpus = [6, 7]
+cpu_weight = 100
+
+[pools.table]
+queues = ["riichi.table.cmd.v4"]
+processes = 1
+prefetch = 32
+slots = 32
+threads = 2
+cpus = []
+cpu_weight = 500

@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: CPAL-1.0
+//
+// The contents of this file are subject to the Common Public Attribution License Version
+// 1.0 (the “License”); you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+// License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+// been added to cover use of software over a computer network and provide for limited
+// attribution for the Original Developer. In addition, Exhibit A has been modified to be
+// consistent with Exhibit B.
+// Software distributed under the License is distributed on an “AS IS” basis, WITHOUT
+// WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+// language governing rights and limitations under the License.
+// The Original Code is Miai Riichi Viewer.
+// The Initial Developer of the Original Code is nanomena.
+// All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
+// Reserved.
+// The packaged runtime is replaceable. Every installation for this user shares one library.
+import { app, BrowserWindow, dialog, Menu, screen, shell as systemShell } from 'electron';
+import about from './about.json' with { type: 'json' };
+import { mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { serveSettings, viewerPreferences } from './settings.mjs';
+import { runtimePaths } from './install.mjs';
+import { startViewer } from './viewer.mjs';
+
+if (process.platform === 'win32') app.setAppUserModelId('moe.miai.riichi.viewer');
+const mac = process.platform === 'darwin';
+const paths = runtimePaths(process.platform, process.resourcesPath,
+  process.platform === 'win32' ? process.env.LOCALAPPDATA : app.getPath('appData'));
+const python = app.isPackaged ? paths.python : app.commandLine.getSwitchValue('python');
+const directory = app.isPackaged ? paths.data : app.commandLine.getSwitchValue('data');
+const port = app.isPackaged ? '17843' : app.commandLine.getSwitchValue('port');
+if (!python || !directory || !port) {
+  console.error('Usage: electron miai/riichi/local/main.mjs --python=PATH --data=DIR --port=PORT');
+  app.exit(1);
+}
+const data = resolve(directory);
+const profile = resolve(data, 'profile');
+mkdirSync(profile, { recursive: true });
+app.setPath('userData', profile);
+app.setPath('sessionData', profile);
+app.setAppLogsPath(resolve(data, 'logs', 'desktop'));
+
+function fail(error) {
+  console.error(error);
+  if (app.isPackaged) {
+    dialog.showErrorBox('Miai Riichi Viewer', '本地服务已停止。请关闭其他副本，确认已安装模型，然后重新打开应用。');
+  }
+  app.exit(1);
+}
+
+async function launch() {
+  Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([
+    { role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' },
+  ]) : null);
+  const updates = serveSettings(data, python, paths.program);
+  const server = startViewer(resolve(python), data, port);
+  let quitting = false;
+  function quit() {
+    if (quitting) return;
+    quitting = true;
+    server.stop();
+  }
+  app.on('before-quit', event => {
+    event.preventDefault();
+    quit();
+  });
+  app.on('window-all-closed', quit);
+  process.on('SIGINT', quit);
+  process.on('SIGTERM', quit);
+  const address = await server.ready;
+  if (!quitting && address) {
+    try {
+      const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+      const unit = Math.floor(Math.min(80, width / 16, height / 9));
+      const shell = {
+        title: app.getName(),
+        width: 16 * unit, height: 9 * unit, useContentSize: true,
+        icon: fileURLToPath(new URL('../frontend/dist/media/riichi/icon-512.png', import.meta.url)),
+        ...(mac ? { titleBarStyle: 'hidden', titleBarOverlay: { height: 24 } } : { frame: false }),
+        webPreferences: viewerPreferences(),
+      };
+      const local = url => new URL(url).origin === new URL(address).origin;
+      // The editor and review open each other in separate sandboxed windows.
+      app.on('web-contents-created', (_event, contents) => {
+        contents.on('will-navigate', event => {
+          if (!local(event.url)) event.preventDefault();
+        });
+        contents.setWindowOpenHandler(({ url }) => {
+          if (local(url)) return { action: 'allow', overrideBrowserWindowOptions: shell };
+          if (url === about.project || url === about.author) {
+            void systemShell.openExternal(url).catch(error => console.error('Could not open GitHub', error));
+          }
+          return { action: 'deny' };
+        });
+      });
+      app.on('browser-window-created', (_event, win) => {
+        win.on('page-title-updated', event => event.preventDefault());
+        win.setAspectRatio(16 / 9);
+        win.webContents.ipc.on('viewer:move', (_sender, bounds) => {
+          if (!win.isMaximized() && !win.isFullScreen()) win.setContentBounds(bounds);
+        });
+        const { ipc } = win.webContents;
+        if (mac) {
+          ipc.on('viewer:buttons', (_sender, visible) => win.setWindowButtonVisibility(visible));
+        } else {
+          ipc.on('viewer:minimize', () => win.minimize());
+          ipc.on('viewer:toggle-maximize', () => win.isMaximized() ? win.unmaximize() : win.maximize());
+          const notify = () => win.webContents.send('viewer:maximized', win.isMaximized());
+          ipc.on('viewer:caption-state', notify);
+          win.on('maximize', notify);
+          win.on('unmaximize', notify);
+        }
+      });
+      const window = new BrowserWindow({ ...shell, show: false });
+      await window.loadURL(address);
+      if (!quitting) {
+        window.show();
+        void updates.start();
+      }
+      // During startup the initial show already satisfies a second launch.
+      app.on('second-instance', () => {
+        const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
+        if (target && !quitting) {
+          if (target.isMinimized()) target.restore();
+          target.show();
+          target.focus();
+        }
+      });
+    } catch (error) {
+      await server.stop();
+      throw error;
+    }
+  }
+  await server.finished;
+  try {
+    await updates.finish();
+  } catch (error) {
+    console.error('Could not apply desktop update', error);
+  }
+  app.exit(0);
+}
+
+// Electron scopes the lock to the profile configured above. The Python
+// directory lock also protects against a second, command-line owner.
+if (app.requestSingleInstanceLock()) {
+  app.whenReady().then(launch).catch(fail);
+} else {
+  app.quit();
+}

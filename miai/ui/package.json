@@ -1,0 +1,32 @@
+{
+  "name": "@miai/ui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./tokens.css": "./tokens.css",
+    "./chrome.css": "./chrome.css",
+    "./table.css": "./table.css",
+    "./cards.css": "./cards.css",
+    "./dashboard.css": "./dashboard.css",
+    "./cjk-sc.css": "./cjk-sc.css"
+  },
+  "peerDependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "recharts": "^3.8.1"
+  },
+  "dependencies": {
+    "@fontsource-variable/noto-sans-jp": "5.3.1",
+    "@fontsource-variable/noto-sans-sc": "5.3.1",
+    "@fontsource-variable/noto-sans-tc": "5.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "swagger-ui-dist": "5.35.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.1",
+    "esbuild": "^0.21.5"
+  }
+}

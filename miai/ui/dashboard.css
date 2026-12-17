@@ -1,0 +1,671 @@
+/*
+ * SPDX-License-Identifier: CPAL-1.0
+ *
+ * The contents of this file are subject to the Common Public Attribution License Version
+ * 1.0 (the “License”); you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+ * License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+ * been added to cover use of software over a computer network and provide for limited
+ * attribution for the Original Developer. In addition, Exhibit A has been modified to be
+ * consistent with Exhibit B.
+ * Software distributed under the License is distributed on an “AS IS” basis, WITHOUT
+ * WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+ * language governing rights and limitations under the License.
+ * The Original Code is Miai Riichi Viewer.
+ * The Initial Developer of the Original Code is nanomena.
+ * All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
+ * Reserved.
+ */
+@import './table.css';
+
+/* ============== Miai stats dashboard ==============
+ *
+ * The shared /stats page (StatsDashboard in src/dashboard/). Import
+ * after tokens.css and chrome.css. Chart colours derive from the shared
+ * accents: Miai = the live-state olive, players = the chart blue (the pair
+ * passes the colour-vision separation checks on the white panel),
+ * ties/neutral = muted ink. Nothing here is game-specific.
+ * Tiles, chart cards and panels are one surface: the same radius, padding,
+ * gap, title and figure.
+ */
+
+:root {
+  --chart-miai: var(--series-3);
+  --chart-player: var(--series-1);
+  --chart-neutral: var(--border-strong);
+  --chart-hover: var(--hover-wash);
+  --dash-gap: 12px;
+  --dash-radius: 12px;
+  --dash-padding: 12px 16px 14px;
+}
+
+.page-dashboard {
+  max-width: var(--page-wide);
+  padding: var(--page-pad-top) var(--page-pad-x) var(--page-pad-bottom);
+  color: var(--text);
+}
+
+.dash-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.dash-title {
+  font-family: var(--font-display);
+  font-size: var(--type-title-size);
+  font-weight: var(--type-title-weight);
+  margin: 0 0 4px;
+}
+.dash-updated {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+}
+/* Text beside the title sits on its baseline; a button (an evaluation's Flip view) is centred on the title, as a
+   reading page's Show original is, sharing the title's 4px foot so the two middles meet. */
+.dash-updated:has(> .secondary-button) {
+  align-self: center;
+  margin-bottom: 4px;
+}
+
+/* One filter row scopes every chart below it. */
+.dash-filters {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 14px 0 18px;
+}
+.dash-filters-end {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+/* The pick-one tabs of a filter (Segmented): two options or more. A lone action is a .secondary-button. */
+.dash-segmented {
+  display: inline-flex;
+  background: var(--border);
+  border-radius: 8px;
+  padding: 3px;
+  gap: 2px;
+}
+.dash-segment {
+  font: inherit;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dash-segment:hover { color: var(--text); }
+.dash-segment-active {
+  background: var(--bg-panel);
+  color: var(--text);
+  box-shadow: var(--shadow-panel);
+}
+.dash-segment-count {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
+}
+
+.dash-body { transition: opacity 120ms ease; }
+/* Refetch keeps the previous render, dimmed — no skeleton flash. */
+.dash-body-stale { opacity: var(--opacity-dim); }
+/* Miai's overall mean behind its rolling line, set back. */
+.dash-reference line { stroke-opacity: var(--opacity-dim); }
+
+.dash-error { color: var(--bad); }
+.dash-hint {
+  color: var(--text-secondary);
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  line-height: 1.5;
+  margin: 6px 0 0;
+  text-wrap: pretty;
+}
+.dash-dim { color: var(--text-secondary); }
+
+/* ---- KPI tiles ---- */
+
+.dash-kpis {
+  display: grid;
+  /* Two tiles per row even on a phone. */
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--dash-gap);
+}
+.dash-kpis + .dash-kpis,
+.dash-kpis + .dash-chart-grid,
+.dash-chart-grid + .dash-kpis { margin-top: var(--dash-gap); }
+.dash-kpi {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--dash-radius);
+  padding: var(--dash-padding);
+  min-width: 0;
+}
+.dash-kpi-label {
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+  color: var(--text);
+}
+.dash-kpi-value {
+  font-size: var(--type-figure-size);
+  font-weight: var(--type-figure-weight);
+  line-height: 1.2;
+  margin-top: 4px;
+  color: var(--text);
+}
+.dash-kpis-compact .dash-kpi-value { font-size: var(--type-heading-size); font-weight: var(--type-heading-weight); }
+.dash-unit {
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+}
+.dash-kpi-sub {
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+  margin-top: 4px;
+  line-height: 1.4;
+}
+
+/* ---- sections + chart cards ---- */
+
+.dash-section { margin-top: 34px; }
+.dash-section-title {
+  font-family: var(--font-display);
+  font-weight: var(--type-heading-weight);
+  font-size: var(--type-heading-size);
+  margin: 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.dash-section > .dash-hint { margin-bottom: 4px; }
+.dash-section > .dash-chart-grid,
+.dash-section > .dash-kpis { margin-top: var(--dash-gap); }
+.dash-subhead {
+  font-size: var(--type-strong-size);
+  font-weight: var(--type-strong-weight);
+  color: var(--text);
+  margin: 20px 0 0;
+}
+
+.dash-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--dash-gap);
+}
+@media (max-width: 760px) {
+  .dash-chart-grid { grid-template-columns: minmax(0, 1fr); }
+  .dash-kpi { padding: 10px 12px; }
+  .dash-kpi-value { font-size: var(--type-heading-size); font-weight: var(--type-heading-weight); }
+}
+.dash-card {
+  margin: 0;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--dash-radius);
+  padding: var(--dash-padding);
+  min-width: 0;
+}
+.dash-card-wide { grid-column: 1 / -1; }
+.dash-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 8px;
+}
+.dash-card-title {
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+  color: var(--text);
+}
+.dash-card-subtitle {
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+}
+.dash-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-left: auto;
+}
+.dash-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+}
+.dash-legend-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  flex: none;
+}
+.dash-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 120px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+}
+
+/* Recharts surfaces: hairline grid, quiet axes. */
+.dash-card .recharts-cartesian-axis-tick-value { font-variant-numeric: tabular-nums; }
+.dash-card .recharts-wrapper:focus,
+.dash-card .recharts-surface:focus { outline: none; }
+
+.dash-tooltip {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow-panel);
+  padding: 8px 10px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text);
+  min-width: 140px;
+}
+.dash-tooltip-label {
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+.dash-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dash-tooltip-row strong {
+  margin-left: auto;
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- outcome share bar (inside a KPI tile) ---- */
+
+.dash-share { margin-top: 8px; }
+.dash-share-bar {
+  display: flex;
+  gap: 0;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.dash-share-bar > span { display: block; min-width: 2px; }
+.dash-share-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 6px;
+}
+.dash-share-legend .dash-legend-item { font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
+
+/* ---- weekday × hour heatmap ---- */
+
+.dash-heatmap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 2px 0;
+}
+.dash-heatmap-row {
+  display: grid;
+  grid-template-columns: 34px repeat(24, minmax(0, 1fr));
+  gap: 2px;
+}
+.dash-heatmap-day,
+.dash-heatmap-hour {
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.dash-heatmap-day { align-self: center; }
+.dash-heatmap-hour { text-align: left; }
+.dash-heatmap-cell {
+  height: 20px;
+  border-radius: 3px;
+  background: var(--bg-page);
+}
+.dash-heatmap-scale {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+  color: var(--text-secondary);
+  margin-top: 6px;
+}
+.dash-heatmap-ramp {
+  width: 96px;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(
+    to right,
+    color-mix(in oklab, var(--chart-miai) 12%, var(--bg-panel)),
+    var(--chart-miai)
+  );
+}
+
+/* ---- two-sided comparison tiles (player vs Miai) ---- */
+
+.dash-versus {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.dash-versus-tile {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.dash-versus-label {
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+.dash-versus-row {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 54px;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+.dash-versus-track {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bg-page);
+  overflow: hidden;
+}
+.dash-versus-fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+}
+.dash-versus-value {
+  text-align: right;
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- browser surfaces the page did not draw ---- */
+
+.page-dashboard ::selection { background: var(--done-bg); }
+.page-dashboard :focus-visible {
+  outline: 2px solid var(--button);
+  outline-offset: 2px;
+}
+/* The ring rounds a link's or a row's square corners; a button keeps its own. */
+.page-dashboard :focus-visible:not(button, .secondary-button) { border-radius: 4px; }
+.page-dashboard { font-variant-numeric: tabular-nums; }
+
+/* ---- the panel grid: four equal columns, one panel shell ---- */
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--dash-gap);
+  margin-top: var(--dash-gap);
+}
+.dash-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin: 0;
+  padding: var(--dash-padding);
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--dash-radius);
+}
+.dash-span-1 { grid-column: span 1; }
+.dash-span-2 { grid-column: span 2; }
+.dash-span-3 { grid-column: span 3; }
+.dash-span-4 { grid-column: span 4; }
+.dash-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 12px;
+  min-height: 28px;
+  margin-bottom: 8px;
+}
+.dash-panel-title {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+  color: var(--text);
+}
+.dash-panel-aside {
+  min-width: 0;
+  max-width: 100%;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+}
+.dash-panel-aside .dash-segment { padding: 3px 10px; font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
+.dash-panel-body { flex: 1; min-width: 0; }
+@media (max-width: 760px) {
+  .dash-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash-span-2, .dash-span-3, .dash-span-4 { grid-column: 1 / -1; }
+}
+
+/* ---- readout panel: value, meter, detail in fixed slots ---- */
+
+.dash-readout-value {
+  height: 32px;
+  font-size: var(--type-figure-size);
+  line-height: 32px;
+  font-weight: var(--type-figure-weight);
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dash-readout-detail {
+  height: 18px;
+  margin-top: 6px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  line-height: 18px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dash-meter {
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--bg-page);
+  overflow: hidden;
+}
+.dash-meter-none { background: transparent; }
+.dash-meter-fill { display: block; height: 100%; border-radius: 2px; }
+.dash-tone-live { background: var(--live); }
+.dash-tone-done { background: var(--done); }
+.dash-tone-bad { background: var(--bad); }
+.dash-tone-plain { background: var(--series-1); }
+
+/* ---- a ring: one whole in its parts, its figure in the middle ---- */
+
+.dash-donuts { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 8px; }
+.dash-donut-item { display: flex; flex-direction: column; align-items: center; min-width: 0; margin: 0; }
+.dash-donut { display: block; }
+.dash-donut-centre { font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); fill: var(--text); }
+.dash-donut-item figcaption {
+  margin-top: 4px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text);
+  text-align: center;
+}
+.dash-donut-note { display: block; color: var(--text-secondary); }
+.dash-series-legend { display: flex; justify-content: center; margin: 10px 0 0; gap: 4px 16px; }
+.dash-series-legend .dash-legend-counted {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 4ch;
+  max-width: 100%;
+}
+.dash-series-legend .dash-legend-counted .dash-share-count {
+  margin-left: 0;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- meter rows: a label, its figure and one bar from the left ---- */
+
+.dash-meters { list-style: none; margin: 0; padding: 0; }
+.dash-meter-row { padding: 0 0 10px; }
+.dash-meter-row:last-child { padding-bottom: 0; }
+.dash-meter-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+}
+.dash-meter-line > :first-child { color: var(--text-secondary); }
+.dash-meter-track { position: relative; height: 6px; margin-top: 4px; background: var(--bg-page); }
+.dash-meter-track .dash-meter-fill { position: absolute; left: 0; top: 0; border-radius: 0; }
+.dash-meter-band { position: absolute; top: 0; bottom: 0; background: var(--series-4); }
+/* A panel's sub-section title. */
+.dash-panel-sub {
+  margin: 14px 0 8px;
+  font-size: var(--type-small-strong-size);
+  font-weight: var(--type-small-strong-weight);
+  color: var(--text);
+}
+
+/* ---- two sides read from the middle out, in one column ---- */
+
+.page-dashboard-column { max-width: var(--page-read); }
+
+.dash-mirror { list-style: none; margin: 0; padding: 0; }
+.dash-mirror-row { padding: 7px 0; }
+.dash-mirror-line {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 8px;
+  align-items: baseline;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+}
+.dash-mirror-line > :last-child { text-align: right; }
+.dash-mirror-label { font-size: var(--type-small-size); font-weight: var(--type-small-weight); color: var(--text-secondary); text-align: center; }
+.dash-mirror-bars {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  margin-top: 4px;
+}
+.dash-mirror-track { position: relative; display: flex; height: 6px; background: var(--bg-page); }
+.dash-mirror-track-left { justify-content: flex-end; }
+.dash-mirror-fill { display: block; height: 100%; }
+.dash-mirror-error { font-size: var(--type-small-size); font-weight: var(--type-small-weight); color: var(--text-secondary); }
+/* The error either side of the bar's end, as a curve's band. */
+.dash-mirror-band { position: absolute; }
+/* The lead itself, which its band would hide: a rule centred on the bar's end. */
+.dash-mirror-mean { position: absolute; top: 0; bottom: 0; width: 3px; margin: 0 -1.5px; }
+
+.dash-mirror-head {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  gap: 12px;
+  align-items: center;
+  margin-top: var(--dash-gap);
+  padding: 16px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--dash-radius);
+}
+.dash-mirror-side-right { text-align: right; }
+.dash-mirror-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-body);
+  font-size: var(--type-strong-size);
+  font-weight: var(--type-strong-weight);
+}
+.dash-mirror-side-right .dash-mirror-name { justify-content: flex-end; }
+.dash-mirror-figure { margin-top: 6px; font-size: var(--type-figure-size); font-weight: var(--type-figure-weight); }
+.dash-mirror-note { margin-top: 2px; font-size: var(--type-small-size); font-weight: var(--type-small-weight); color: var(--text-secondary); }
+.dash-mirror-middle { text-align: center; }
+.dash-mirror-lead-bar, .dash-mirror-head .dash-mirror { grid-column: 1 / -1; }
+.dash-mirror-lead-bar .dash-mirror-track { height: 10px; }
+.dash-mirror-scale {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+}
+
+/* ---- ledger: label / figure rows ---- */
+
+.dash-ledger { margin: 0; }
+.dash-ledger-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--chart-grid);
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+}
+.dash-ledger-row:last-child { border-bottom: 0; }
+.dash-ledger-row dt { color: var(--text-secondary); }
+.dash-ledger-row dd { margin: 0; text-align: right; }
+.dash-ledger-value { font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); color: var(--text); }
+.dash-ledger-detail {
+  display: block;
+  font-size: var(--type-small-size);
+  font-weight: var(--type-small-weight);
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+/* ---- share bar with counts ---- */
+
+.dash-sharebar .dash-share-bar { height: 10px; background: var(--bg-page); }
+.dash-sharebar .dash-share-legend { margin-top: 10px; gap: 4px 16px; }
+.dash-share-count { color: var(--text-secondary); margin-left: 2px; }
+.dash-left-out { margin-top: 2px; }
+
+/* Axis ticks are labels (recharts would otherwise write their size as a number). */
+.page-dashboard .recharts-cartesian-axis-tick-value {
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+}
