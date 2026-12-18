@@ -17,6 +17,7 @@
 // The packaged runtime is replaceable. Every installation for this user shares one library.
 import { app, BrowserWindow, dialog, Menu, screen, shell as systemShell } from 'electron';
 import about from './about.json' with { type: 'json' };
+import { once } from 'node:events';
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
@@ -63,7 +64,7 @@ async function start() {
 
   // Chromium reads host-rules before app.ready. Keep the installed profile's
   // origin for storage and navigation, mapping only its HTTP and WebSocket connections.
-  let address = await server.ready;
+  let address = await server.bound;
   if (app.isPackaged && address) {
     const origin = new URL('http://127.0.0.1:17867/');
     app.commandLine.appendSwitch('host-rules', `MAP ${origin.host} ${new URL(address).host}`);
@@ -72,60 +73,68 @@ async function start() {
   app.whenReady().then(() => launch(server, address)).catch(fail);
 }
 
-async function launch(server, address) {
+function prepareDesktop(address) {
+  const local = url => new URL(url).origin === new URL(address).origin;
   Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([
     { role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' },
   ]) : null);
   const updates = serveSettings(data, models, python, paths.program);
-  if (!server.stopping && address) {
-    try {
-      const { width, height } = screen.getPrimaryDisplay().workAreaSize;
-      const unit = Math.floor(Math.min(80, width / 16, height / 9));
-      const shell = {
-        title: app.getName(),
-        width: 16 * unit, height: 9 * unit, useContentSize: true,
-        icon: fileURLToPath(new URL('../frontend/dist/media/riichi/icon-512.png', import.meta.url)),
-        ...(mac ? { titleBarStyle: 'hidden', titleBarOverlay: { height: 24 } } : { frame: false }),
-        webPreferences: viewerPreferences(),
-      };
-      const local = url => new URL(url).origin === new URL(address).origin;
-      // The editor and review open each other in separate sandboxed windows.
-      app.on('web-contents-created', (_event, contents) => {
-        contents.on('will-navigate', event => {
-          if (!local(event.url)) event.preventDefault();
-        });
-        contents.setWindowOpenHandler(({ url }) => {
-          if (local(url)) return { action: 'allow', overrideBrowserWindowOptions: shell };
-          if (url === about.project || url === about.author) {
-            void systemShell.openExternal(url).catch(error => console.error('Could not open GitHub', error));
-          }
-          return { action: 'deny' };
-        });
-      });
-      app.on('browser-window-created', (_event, win) => {
-        win.on('page-title-updated', event => event.preventDefault());
-        win.setAspectRatio(16 / 9);
-        win.webContents.ipc.on('viewer:move', (_sender, bounds) => {
-          if (!win.isMaximized() && !win.isFullScreen()) win.setContentBounds(bounds);
-        });
-        const { ipc } = win.webContents;
-        if (mac) {
-          ipc.on('viewer:buttons', (_sender, visible) => win.setWindowButtonVisibility(visible));
-        } else {
-          ipc.on('viewer:minimize', () => win.minimize());
-          ipc.on('viewer:toggle-maximize', () => win.isMaximized() ? win.unmaximize() : win.maximize());
-          const notify = () => win.webContents.send('viewer:maximized', win.isMaximized());
-          ipc.on('viewer:caption-state', notify);
-          win.on('maximize', notify);
-          win.on('unmaximize', notify);
-        }
-      });
-      const window = new BrowserWindow({ ...shell, show: false });
-      await window.loadURL(address);
-      if (!server.stopping) {
-        window.show();
-        void updates.start();
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+  const unit = Math.floor(Math.min(80, width / 16, height / 9));
+  const shell = {
+    title: app.getName(),
+    width: 16 * unit, height: 9 * unit, useContentSize: true,
+    icon: fileURLToPath(new URL('../frontend/dist/media/riichi/icon-512.png', import.meta.url)),
+    ...(mac ? { titleBarStyle: 'hidden', titleBarOverlay: { height: 24 } } : { frame: false }),
+    webPreferences: viewerPreferences(),
+  };
+  // The editor and review open each other in separate sandboxed windows.
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('will-navigate', event => {
+      if (!local(event.url)) event.preventDefault();
+    });
+    contents.setWindowOpenHandler(({ url }) => {
+      if (local(url)) return { action: 'allow', overrideBrowserWindowOptions: shell };
+      if (url === about.project || url === about.author) {
+        void systemShell.openExternal(url).catch(error => console.error('Could not open GitHub', error));
       }
+      return { action: 'deny' };
+    });
+  });
+  app.on('browser-window-created', (_event, win) => {
+    win.on('page-title-updated', event => event.preventDefault());
+    win.setAspectRatio(16 / 9);
+    win.webContents.ipc.on('viewer:move', (_sender, bounds) => {
+      if (!win.isMaximized() && !win.isFullScreen()) win.setContentBounds(bounds);
+    });
+    const { ipc } = win.webContents;
+    if (mac) {
+      ipc.on('viewer:buttons', (_sender, visible) => win.setWindowButtonVisibility(visible));
+    } else {
+      ipc.on('viewer:minimize', () => win.minimize());
+      ipc.on('viewer:toggle-maximize', () => win.isMaximized() ? win.unmaximize() : win.maximize());
+      const notify = () => win.webContents.send('viewer:maximized', win.isMaximized());
+      ipc.on('viewer:caption-state', notify);
+      win.on('maximize', notify);
+      win.on('unmaximize', notify);
+    }
+  });
+  const window = new BrowserWindow({ ...shell, show: false });
+  return { window, updates };
+}
+
+async function launch(server, address) {
+  try {
+    const { window, updates } = prepareDesktop(address);
+    // The route is known at bind time. Wait for warm-up and listen before navigation.
+    await server.ready();
+    if (!server.stopping) {
+      const painted = once(window, 'ready-to-show');
+      await Promise.race([Promise.all([painted, window.loadURL(address)]), server.finished]);
+    }
+    if (!server.stopping) {
+      window.show();
+      void updates.start();
       // During startup the initial show already satisfies a second launch.
       app.on('second-instance', () => {
         const target = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
@@ -135,16 +144,17 @@ async function launch(server, address) {
           target.focus();
         }
       });
-    } catch (error) {
-      await server.stop();
-      throw error;
     }
-  }
-  await server.finished;
-  try {
-    await updates.finish();
+    await server.finished;
+    try {
+      await updates.finish();
+    } catch (error) {
+      console.error('Could not apply desktop update', error);
+    }
   } catch (error) {
-    console.error('Could not apply desktop update', error);
+    const quitting = server.stopping;
+    await server.stop();
+    if (!quitting) throw error;
   }
   app.exit(0);
 }

@@ -48,11 +48,17 @@ npm start -- --python="$(command -v python)" --data="$DATA" --port=8030
 
 For later starts repeat only the last command with the same data directory and port.
 
+## Desktop startup
+
+After it acquires the profile lock, Electron starts Python. Python binds a socket and sends its port to Electron so it can prepare a hidden window during engine startup. Python checks every package before loading the distinct models in parallel. Bots using the same package share one handle. The review pool runs the three-player and four-player first hands concurrently. Both reviews, seat and table warm-up, and listener startup must finish before Python sends the readiness byte. Electron then loads the page and waits for both page load and the first paint before showing the window.
+
+To measure a build, use a separate test profile. Time a fresh profile and a reopen separately, keeping the same runtime, frontend and models for both builds. Record elapsed time from process launch to the private readiness message, visible home page and a successful interaction, such as opening the import dialog. Check that closing the last window releases the listener. Test a failed digest in a disposable copy and confirm that the error dialog appears. The fixture-based tests above exercise the lifecycle without measuring real model startup.
+
 ## Portable builds
 
 The same Electron entry point starts both builds. In a portable build, place the installed `models/` directory under `resources/app/` next to `miai/`, and the Python environment under `resources/python/`. Keep the generated frontend in `miai/riichi/frontend/dist/`. The app reads the bundled models directly. Game records, settings and logs stay in the user data directory across upgrades. No source patch is needed.
 
-The portable app asks the OS for a free loopback port on every launch. After Python starts listening, it sends the port to Electron over the private pipe. Before the `ready` event, Electron sets Chromium’s `host-rules` switch to route connections for `127.0.0.1:17867` to that listener. The windows keep the 0.90 and 0.91 origin for navigation, saved seats, preferences and sound packs. Source builds still use the requested `--port` directly.
+The portable app asks the OS for a free loopback port on every launch. Python sends the bound port as two bytes over the private pipe before it starts listening. It sends a separate `R` once the listener is ready. Before the `ready` event, Electron sets Chromium’s `host-rules` switch to route connections for `127.0.0.1:17867` to that listener. The windows keep the 0.90 and 0.91 origin for navigation, saved seats, preferences and sound packs. Source builds still use the requested `--port` directly.
 
 The Linux port test needs `127.0.0.1:17867` free to seed a temporary profile. It then occupies that port and checks HTTP and WebSocket traffic across two portable launches. Run it again when changing Electron or the startup sequence.
 

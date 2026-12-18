@@ -25,7 +25,7 @@ from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import HTMLResponse
 import uvicorn
 
-from miai.riichi.local.desktop import DesktopServer, parent_pipes
+from miai.riichi.local.desktop import DesktopServer, bound_socket, parent_pipes
 
 assert sys.argv[1:4] == ['-m', 'miai.riichi.local.desktop', '--data']
 data = Path(sys.argv[4])
@@ -42,6 +42,8 @@ assert sys.argv[7:] == ['--models', str(models)]
 
 @asynccontextmanager
 async def lifespan(app):
+    if (data / 'hold').exists():
+        assert sys.stdin.buffer.read(1) == b''
     (data / 'warmed').touch()
     try:
         yield
@@ -72,4 +74,6 @@ async def room(socket: WebSocket) -> None:
 
 if __name__ == '__main__':
     config = uvicorn.Config(app, host = '127.0.0.1', port = port, lifespan = 'on', log_level = 'error')
-    DesktopServer(config, parent_pipes()).run()
+    owner = parent_pipes()
+    with bound_socket(owner, port) as listener:
+        DesktopServer(config, owner).run(sockets = [listener])
