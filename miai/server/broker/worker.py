@@ -429,18 +429,22 @@ class Worker:
         if not isinstance(handler, (DurableHandler, StagedHandler)):
             raise TypeError('Claiming a job row requires a durable or staged handler.')
         settings = self.client.topology.queues[delivery.queue]
-        output = handler.stored_output(message)
+        stage = Stage(delivery.queue, message.kind)
+        # Reconstructing a stored transfer can itself replay the complete input.
+        with self.jobs.database.read_transaction() as database:
+            claim = self.jobs.recovery_in(database, message.message_id, stage, delivery.incoming.job_step)
+        output = handler.stored_output(message) if claim.action == 'RUN' else None
         evidence = None
         with handler.locked():
             if not self.current_step(delivery):
                 return Claim('ACK', self.jobs.get(message.message_id)), None, None
-            claim = self.jobs.claim(message.message_id, self.worker, now = self.clock(), output = output is not None,
-                attempt = delivery.attempt, application_limit = settings.application_limit,
-                wire_limit = settings.wire_limit, error = settings.fault_code)
+            if claim.action == 'RUN':
+                claim = self.jobs.claim(message.message_id, self.worker, now = self.clock(), output = output is not None,
+                    attempt = delivery.attempt, application_limit = settings.application_limit,
+                    wire_limit = settings.wire_limit, error = settings.fault_code)
             if claim.action == 'DEFER':
                 # A foreground job arrived after publication. Commit a new step before ACKing the
                 # old one, leaving the runner free and preserving the stage's failure count.
-                stage = Stage(delivery.queue, message.kind)
                 self.jobs.transfer(self.pool, stage, delivery.incoming.job_step, stage,
                                    message, delivery.incoming.priority)
                 return Claim('ACK', claim.row), None, None

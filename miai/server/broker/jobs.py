@@ -187,6 +187,13 @@ class JobTable:
             return database.execute("SELECT 1 FROM job_steps WHERE id = ? AND queue = ? AND kind = ? AND step = ?",
                                     (id, queue, kind, step)).fetchone() is not None
 
+    def recovery_in(self, database: sqlite3.Connection, id: str, stage: Stage, step: int) -> Claim:
+        """Decide whether this delivery can read stored work. No archive I/O in the transaction."""
+        row = database.execute("""SELECT jobs.* FROM jobs JOIN job_steps USING(id)
+            WHERE id = ? AND job_steps.queue = ? AND job_steps.kind = ? AND step = ?""",
+            (id, stage.queue, stage.kind, step)).fetchone()
+        return Claim('ACK') if row is None else Claim('RUN', self.record(row))
+
     def transfer(self, producer: str, source: Stage, step: int, destination: Stage,
                  message: Message, priority: MessagePriority) -> int | None:
         """Commit the next executable step without reversing visible progress during a rebuild."""
@@ -198,7 +205,8 @@ class JobTable:
                 return None
             if source == destination:
                 # Deferral replaces the delivery, not the visible stage or its failure count.
-                database.execute("UPDATE jobs SET started_at = NULL, worker = NULL WHERE id = ?", (message.message_id,))
+                database.execute("UPDATE jobs SET published = 1, started_at = NULL, worker = NULL WHERE id = ?",
+                                 (message.message_id,))
             elif not destination.rebuild:
                 database.execute("""UPDATE jobs SET queue = ?, kind = ?, stage_failures = 0,
                     started_at = NULL, worker = NULL WHERE id = ? AND queue = ? AND kind = ?""",
