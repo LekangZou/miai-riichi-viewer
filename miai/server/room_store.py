@@ -166,6 +166,11 @@ class RoomRow:
     idle_at: float
     creation_id: str | None = None
 
+    def scope(self, token: str, fields: tuple[str, ...]) -> str:
+        """Fence an authenticated operation by room, participant and hand, never by a display revision."""
+        hand = [self.meta[key] for key in fields]
+        return digest(_encode_json([self.code, self.created_at, token, hand])).hex()
+
     @property
     def revision(self) -> Revision:
         return Revision(self.created_at, self.last_seq)
