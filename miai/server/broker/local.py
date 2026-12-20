@@ -67,10 +67,6 @@ class LocalDelivery:
         fields = self.metadata
         return Envelope(self.message_id, fields['request_id'], enqueue_seconds(fields), fields['kind'], schemas = schemas)
 
-    def message(self, envelope: Envelope, *, schemas: Schemas) -> Message:
-        body = schemas.definition(envelope.kind).model.model_validate_json(self.body)
-        return Message(self.message_id, envelope.request_id, envelope.enqueued_at, envelope.kind, body, schemas = schemas)
-
     def remove(self) -> None:
         with self.db.write_transaction() as conn:
             conn.execute('DELETE FROM local_deliveries WHERE id = ?', (self.row['id'],))

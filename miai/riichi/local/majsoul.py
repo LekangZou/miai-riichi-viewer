@@ -19,19 +19,23 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from threading import Event
 import time
 from typing import get_args
+from urllib.parse import urlencode, urlsplit
 
 import altcha
 import httpx
+from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter, ValidationError
+from starlette.background import BackgroundTask
 
 from miai.riichi.game_logs import GameLogs
-from miai.riichi.review_requests import MAJSOUL, LogOrigins
+from miai.riichi.review_requests import MAJSOUL, LogOrigins, majsoul_paipu
 from miai.riichi.wire import ReadLink
 from miai.riichi.worker.records import READ_LINK
-from miai.server.broker.commands import Receipt, digest
+from miai.server.broker.commands import RECEIPT_CHECKED_AT, Receipt, digest
 from miai.server.database import Database
 from miai.server.errors import AnalysisRefusal, PlayerError
 from miai.server.thread_work import finish_on_cancel, run_threaded
@@ -42,6 +46,12 @@ ERROR = TypeAdapter(ErrorEnvelope)
 RECEIPT = TypeAdapter(Receipt)
 
 
+@dataclass(frozen = True)
+class PendingRead:
+    receipt: str
+    expires_at: int
+
+
 class PendingReads:
     """The private site receipt for an unfinished import, keyed by the entire share including its seat."""
 
@@ -49,16 +59,17 @@ class PendingReads:
         self.database = database
         with database.connection() as conn:
             conn.execute("""CREATE TABLE IF NOT EXISTS desktop_link_receipts (
-                link_digest BLOB PRIMARY KEY, receipt TEXT NOT NULL)""")
+                link_digest BLOB PRIMARY KEY, receipt TEXT NOT NULL, expires_at INTEGER NOT NULL)""")
 
-    def lookup(self, key: bytes) -> Receipt | None:
+    def lookup(self, key: bytes) -> PendingRead | None:
         with self.database.connection() as conn:
-            row = conn.execute("SELECT receipt FROM desktop_link_receipts WHERE link_digest = ?", (key,)).fetchone()
-            return None if row is None else Receipt(receipt = row[0])
+            row = conn.execute("SELECT receipt, expires_at FROM desktop_link_receipts WHERE link_digest = ?",
+                               (key,)).fetchone()
+            return None if row is None else PendingRead(*row)
 
-    def save(self, key: bytes, receipt: str) -> None:
+    def save(self, key: bytes, read: PendingRead) -> None:
         with self.database.write_transaction() as conn:
-            conn.execute("INSERT INTO desktop_link_receipts VALUES (?, ?)", (key, receipt))
+            conn.execute("INSERT INTO desktop_link_receipts VALUES (?, ?, ?)", (key, read.receipt, read.expires_at))
 
     def release(self, key: bytes, receipt: str) -> None:
         # Another window might already have finished this read and started a new one.
@@ -85,15 +96,23 @@ def retry_receipt(response: httpx.Response) -> bool:
     return False
 
 
-async def result(client: httpx.AsyncClient, receipt: str) -> httpx.Response:
+def awaiting_admission(response: httpx.Response, read: PendingRead) -> bool:
+    # A lost POST can commit after an early lookup. Only the site's clock, observed
+    # while admission was excluded, can establish that this receipt can no longer arrive.
+    return (response.status_code == 404
+            and ERROR.validate_json(response.content)["detail"]["code"] == "invalid_request"
+            and int(response.headers[RECEIPT_CHECKED_AT]) <= read.expires_at)
+
+
+async def result(client: httpx.AsyncClient, read: PendingRead) -> httpx.Response:
     """Across a server handover retry only the read, never the submission."""
     unavailable = None
     while True:
         try:
-            response = await client.get("/api/commands", headers = {"X-Miai-Receipt": receipt})
+            response = await client.get("/api/commands", headers = {"X-Miai-Receipt": read.receipt})
         except httpx.TransportError:
             response = None
-        if response is None or retry_receipt(response):
+        if response is None or retry_receipt(response) or awaiting_admission(response, read):
             now = time.monotonic()
             if unavailable is None:
                 unavailable = now
@@ -111,10 +130,14 @@ async def check_read(response: httpx.Response, pending: PendingReads, key: bytes
     try:
         check(response)
     except PlayerError as error:
-        # A record refusal or an unknown receipt ends polling. Keep the receipt on site errors.
-        unknown = response.status_code == 404 and error.code == "invalid_request"
-        if unknown or error.code in get_args(AnalysisRefusal):
+        # Only a completed receipt lookup can distinguish a durable worker failure from a site error.
+        checked = RECEIPT_CHECKED_AT in response.headers
+        failed = checked and response.status_code == 500 and error.code == "internal_error"
+        unknown = checked and response.status_code == 404 and error.code == "invalid_request"
+        if failed or unknown or error.code in get_args(AnalysisRefusal):
             await run_threaded(pending.release, key, token)
+        if failed:
+            raise PlayerError("log_fetch_failed", "Could not read the game record.") from error
         raise
 
 
@@ -137,46 +160,59 @@ async def solve(challenge: altcha.Challenge) -> altcha.Solution:
     return solution
 
 
-async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str, key: bytes) -> tuple[str, ReadLink | None]:
+async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str,
+                key: bytes) -> tuple[PendingRead, ReadLink | None]:
     """Save the signed receipt before sending. Other windows and later sessions only look up that read."""
     async with pending.database.exclusive("link:" + key.hex()):
         existing = await asyncio.to_thread(pending.lookup, key)
         if existing is not None:
-            return existing["receipt"], None
+            return existing, None
         body = {"link": link}
         offered = await client.post("/api/logs/challenge", json = body)
         check(offered)
         challenge = altcha.Challenge.from_dict(offered.json())
         token = RECEIPT.validate_python(challenge.parameters.data)["receipt"]
+        if challenge.parameters.expires_at is None:
+            raise ValueError("Missing link check expiry.")
+        read = PendingRead(token, challenge.parameters.expires_at)
         solution = await solve(challenge)
         proof = altcha.Payload(challenge, solution).to_base64()
 
-        async def submit() -> tuple[str, ReadLink | None]:
-            await asyncio.to_thread(pending.save, key, token)
+        try:
+            await run_threaded(pending.save, key, read)
+        except asyncio.CancelledError:
+            # The HTTP submission has not started. No other window can use this entry yet.
+            await run_threaded(pending.release, key, token)
+            raise
+
+        async def submit() -> ReadLink | None:
             try:
                 response = await client.post("/api/logs", json = body, headers = {"X-Miai-Proof": proof})
             except httpx.TransportError:
-                return token, None
+                return None
             if retry_receipt(response):
-                return token, None
+                return None
             await check_read(response, pending, key, token)
             if response.status_code != 202:
-                return token, READ_LINK.validate_json(response.content)
+                return READ_LINK.validate_json(response.content)
             if RECEIPT.validate_json(response.content)["receipt"] != token:
                 raise ValueError("The site acknowledged a different read.")
-            return token, None
+            return None
 
-        return await finish_on_cancel(asyncio.create_task(submit()))
+        return read, await finish_on_cancel(asyncio.create_task(submit()))
 
 
-async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins: LogOrigins) -> ReadLink:
+async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins: LogOrigins) -> JSONResponse:
+    url = urlsplit(link)
+    query = urlencode({"paipu": majsoul_paipu(url)})
+    link = url._replace(netloc = url.netloc.rsplit("@", 1)[-1], query = query, fragment = "").geturl()
     key = digest(link)
     try:
         async with httpx.AsyncClient(base_url = ORIGIN) as client:
-            token, answer = await begin(client, pending, link, key)
+            read, answer = await begin(client, pending, link, key)
             if answer is None:
-                response = await result(client, token)
-                await check_read(response, pending, key, token)
+                response = await result(client, read)
+                await check_read(response, pending, key, read.receipt)
                 answer = READ_LINK.validate_json(response.content)
     except PlayerError:
         raise
@@ -186,7 +222,8 @@ async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins
     def keep() -> None:
         logs.put(answer["log"])
         origins.note(answer["log"], MAJSOUL)
-        pending.release(key, token)
 
     await run_threaded(keep)
-    return answer
+    # A failed write to the window must leave this read resumable. Starlette runs
+    # the cleanup only after sending the response body.
+    return JSONResponse(answer, background = BackgroundTask(pending.release, key, read.receipt))

@@ -458,12 +458,13 @@ def test_viewer_reports_only_its_configured_home_services(local_page):
 
 def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submission(local_page, tmp_path, monkeypatch):
     log = json.loads(SAMPLES[0].read_text())
-    link = 'https://game.maj-soul.com/1/?paipu=fixture'
-    share = link + '_a1'
+    link = 'https://game.maj-soul.net/2/?paipu=fixture'
+    share = link + '_a1_2'
+    pasted = '雀魂牌谱 game.maj-soul.net/2/#?paipu=fixture_a1_2&from=unrelated'
     calls = []
     challenge = Mock()
     challenge.Challenge.from_dict.side_effect = [
-        SimpleNamespace(parameters = SimpleNamespace(data = dict(receipt = token))) for token in ('first', 'second')]
+        SimpleNamespace(parameters = SimpleNamespace(data = dict(receipt = token), expires_at = 500)) for token in ('first', 'second')]
     challenge.Payload.return_value.to_base64.return_value = 'test-proof'
     monkeypatch.setattr(majsoul, 'altcha', challenge)
     monkeypatch.setattr(majsoul, 'time', SimpleNamespace(monotonic = Mock(side_effect = [10., 41.])))
@@ -483,13 +484,13 @@ def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submis
 
     monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
     with local_page() as page:
-        assert page.post('/api/logs', json = dict(link = '雀魂牌谱 ' + share)).status_code == 503
+        assert page.post('/api/logs', json = dict(link = pasted)).status_code == 503
     with local_page() as page:
         assert len(calls) == 4  # Opening a viewer does not contact the site.
         assert page.post('/api/logs', json = dict(link = link)).json() == dict(log = log, seat = None)
-        assert page.post('/api/logs', json = dict(link = share)).json() == dict(log = log, seat = 0)
+        assert page.post('/api/logs', json = dict(link = share + '&more=x#ignored')).json() == dict(log = log, seat = 0)
         assert page.app.state.gateway.origins.of(log) == MAJSOUL
-    assert [call[1] for call in calls if call[0] == '/api/logs'] == [share, link]
+    assert [call[1] for call in calls if call[1] is not None] == [share, share, link, link]
     assert [call[2] for call in calls if call[0] == '/api/commands'] == ['first', 'first', 'second', 'first']
     assert len(list((tmp_path / 'library' / 'games').glob('*.json'))) == 1
 
@@ -497,7 +498,8 @@ def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submis
 def test_mahjong_soul_links_share_a_local_game_but_keep_their_own_seat(local_page, tmp_path, monkeypatch):
     log = json.loads(SAMPLES[0].read_text())
     answers = [dict(log = log, seat = seat) for seat in (0, None)]
-    read = AsyncMock(side_effect = [PlayerError('log_fetch_busy', 'Try again.'), *(('saved', answer) for answer in answers)])
+    saved_read = majsoul.PendingRead('saved', 500)
+    read = AsyncMock(side_effect = [PlayerError('log_fetch_busy', 'Try again.'), *((saved_read, answer) for answer in answers)])
     monkeypatch.setattr(majsoul, 'begin', read)
     link = 'https://game.maj-soul.com/1/?paipu=fixture'
     games = tmp_path / 'library' / 'games'

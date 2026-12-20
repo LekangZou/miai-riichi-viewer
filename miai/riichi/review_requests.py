@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 import re
+from urllib.parse import SplitResult, parse_qs
 
 from fastapi import HTTPException
 
@@ -193,8 +194,15 @@ def game_id(log_json: dict) -> str:
     return _digest({"log": log_json.get("log"), "rule": log_json.get("rule"), "name": log_json.get("name")})
 
 
-WEB_ADDRESS = re.compile(r"(?:https?://|(?<![\w./])(?=(?:www\.)?tenhou\.net/|game\.maj-soul\.(?:com|net)/|"
-                         r"game\.mahjongsoul\.com/|mahjongsoul\.game\.yo-star\.com/))[^\s\"'<>，。、；！？（）「」【】]+")
+MAJSOUL_HOSTS = ("game.maj-soul.com", "game.maj-soul.net", "game.mahjongsoul.com", "mahjongsoul.game.yo-star.com")
+SHARE_HOSTS = "|".join(re.escape(host) for host in ("tenhou.net", "www.tenhou.net", *MAJSOUL_HOSTS))
+WEB_ADDRESS = re.compile(rf"(?:https?://|(?<![\w./])(?=(?:{SHARE_HOSTS})/))[^\s\"'<>，。、；！？（）「」【】]+")
+
+
+def majsoul_paipu(url: SplitResult) -> str:
+    """Keep the opaque share value, including the original viewing seat and anonymity flags."""
+    query = parse_qs(url.query or url.fragment.lstrip("?"))
+    return query.get("paipu", [""])[0]
 
 
 def link_in(text: str) -> str:

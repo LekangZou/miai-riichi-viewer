@@ -21,6 +21,7 @@ from contextlib import closing
 import json
 from threading import Event
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -28,10 +29,12 @@ from miai.riichi.broker_game import RIICHI
 from miai.riichi.local.records import LocalSender
 from miai.riichi.messages import Kind, PrepareRun, REVIEW_QUEUE, ReviewRun
 from miai.server.broker.events import JobEvents
-from miai.server.broker.jobs import JobTable
+from miai.server.broker.jobs import JobTable, Stage
 from miai.server.broker.local import LocalClient
 from miai.server.broker.messages import Message, MessagePriority
+from miai.server.broker.schemas import PROBE
 from miai.server.broker.topology import Topology
+from miai.server.broker.worker import PROBE_HANDLER, DurableHandler, Worker, decode_body
 from miai.server.database import Database
 from miai.server.faults import Faults
 
@@ -102,9 +105,34 @@ def test_pending_steps_keep_their_priority_order_and_attempt_across_restarts(del
                 assert envelope.enqueued_at == 1800000000.123456
                 assert delivery.attempt == attempt
                 assert delivery.job_step == steps[id]
-                assert delivery.message(envelope, schemas = schemas).body == body
+                assert decode_body(envelope, delivery.body, schemas = schemas).body == body
                 await delivery.ack()
             assert client.take(queue) is None
+
+    asyncio.run(run())
+
+
+def test_superseded_step_skips_a_broken_body_and_preserves_its_successor(deliveries):
+    async def run():
+        with closing(JobTable(deliveries.path)) as jobs:
+            client = deliveries.opened(jobs)
+            queue = deliveries.queue
+            first = deliveries.stage(jobs, 'one')
+            assert await jobs.outbox.dispatch(client, first)
+            stale = client.take(queue)
+            stale.body = b'{'
+            stage = Stage(queue, Kind.PREPARE)
+            message = Message('one', deliveries.request_id, 1., Kind.PREPARE, deliveries.body, schemas = deliveries.schemas)
+            second = jobs.transfer('analysis', stage, first, stage, message, MessagePriority.NORMAL)
+            assert second is not None and await jobs.outbox.dispatch(client, second)
+
+            handlers = {name: {PROBE: PROBE_HANDLER} for name in client.topology.pools['prepare'].queues}
+            handlers[queue][Kind.PREPARE] = DurableHandler(Mock(), Mock(), Mock(), Mock())
+            worker = Worker(client, 'prepare', 'local', jobs = jobs, faults = client.events.faults, handlers = handlers,
+                            schemas = deliveries.schemas, warm_up = Mock(), identity = 'local', state = {})
+            await worker._delivery(queue, stale)
+            assert stale.settled and jobs.expects('one', queue, Kind.PREPARE, second)
+            assert client.take(queue).job_step == second
 
     asyncio.run(run())
 

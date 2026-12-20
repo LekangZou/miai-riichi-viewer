@@ -30,7 +30,6 @@ from typing import Callable, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from miai.requests.middleware import facts
@@ -46,7 +45,7 @@ from miai.riichi.local.opponents import Bindings, LocalBot, Opponent, selected_o
 from miai.riichi.local.policy import review_policy
 from miai.riichi.messages import REVIEW_MODES, BotMode, EditReview, ReviewRun
 from miai.riichi.modes import BOT_IDS, bot_for, catalog_revision
-from miai.riichi.review_requests import MAJSOUL, refused, review_players
+from miai.riichi.review_requests import MAJSOUL, MAJSOUL_HOSTS, refused, review_players
 from miai.riichi.server.room_routes import check_table_capacity, submit_table
 from miai.riichi.table_commands import TableGateway
 from miai.riichi.wire import EditRequest, OpenedTable, ReviewProgress, ReviewRequest, TableRequest
@@ -60,8 +59,7 @@ from miai.server.protocol import PageRouter
 
 async def read_desktop_link(request: Request, text: str, *, pending: majsoul.PendingReads) -> Response:
     """Read Mahjong Soul links through the site. Keep the game and any subsequent review local."""
-    if urlsplit(text).hostname not in ('game.maj-soul.com', 'game.maj-soul.net', 'game.mahjongsoul.com',
-                                       'mahjongsoul.game.yo-star.com'):
+    if urlsplit(text).hostname not in MAJSOUL_HOSTS:
         return await read_tenhou(request, text)
     state = request.app.state.gateway
     state.request_facts(request).setdefault('refs', {})['site'] = MAJSOUL
@@ -81,7 +79,7 @@ async def read_desktop_link(request: Request, text: str, *, pending: majsoul.Pen
         if closed in done:
             closed.result()
             return Response(status_code = 499)
-        return JSONResponse(reading.result())
+        return reading.result()
     finally:
         closed.cancel()
         if not reading.cancelling():

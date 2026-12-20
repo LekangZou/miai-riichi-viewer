@@ -24,6 +24,7 @@ import hashlib
 import json
 from secrets import token_urlsafe
 import sqlite3
+import time
 from typing_extensions import TypedDict
 
 from fastapi import FastAPI, Header
@@ -35,6 +36,8 @@ from miai.server.broker.outbox import Outbox
 from miai.server.database import Database
 from miai.server.errors import PlayerError, error_envelope
 from miai.server.protocol import PageRouter
+
+RECEIPT_CHECKED_AT = "X-Miai-Receipt-Checked-At"
 
 
 class Receipt(TypedDict):
@@ -58,6 +61,10 @@ def pending(token: str) -> JSONResponse:
 
 def digest(token: str) -> bytes:
     return hashlib.sha256(token.encode()).digest()
+
+
+def receipt_operation(token: str) -> str:
+    return "receipt:" + digest(token).hex()
 
 
 @dataclass(frozen = True)
@@ -144,12 +151,24 @@ class Commands:
             status = 400
         return JSONResponse(error_envelope(failure['code'], failure['message']), status_code = status, headers = headers)
 
+    async def observe(self, token: str) -> JSONResponse:
+        checked = int(time.time())
+        response = await asyncio.to_thread(self.read, token)
+        if response.status_code == 404:
+            # An external client can have a receipt before admission commits. Timestamp
+            # the absence under the same lock as admission, before reading its snapshot.
+            async with self.db.exclusive(receipt_operation(token)):
+                checked = int(time.time())
+                response = await asyncio.to_thread(self.read, token)
+        response.headers[RECEIPT_CHECKED_AT] = str(checked)
+        return response
+
 
 def install_commands(app: FastAPI, commands: Commands) -> None:
     page = PageRouter()
 
     @page.get("/api/commands", response_model = dict, responses = {202: {"model": Receipt}})
     async def result(x_miai_receipt: str = Header()) -> JSONResponse:
-        return await asyncio.to_thread(commands.read, x_miai_receipt)
+        return await commands.observe(x_miai_receipt)
 
     app.include_router(page)

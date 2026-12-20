@@ -235,6 +235,11 @@ class Consumers:
         self.subscriptions.clear()
 
 
+def decode_body(envelope: Envelope, body: bytes, *, schemas: Schemas) -> Message:
+    payload = schemas.definition(envelope.kind).model.model_validate_json(body)
+    return Message(envelope.message_id, envelope.request_id, envelope.enqueued_at, envelope.kind, payload, schemas = schemas)
+
+
 @dataclass
 class Delivery:
     queue: str
@@ -363,7 +368,7 @@ class Worker:
                     await incoming.ack()
                     return
             try:
-                message = incoming.message(delivery.envelope, schemas = self.schemas)
+                message = decode_body(delivery.envelope, incoming.body, schemas = self.schemas)
                 delivery.message = (JobMessage.at_step(message, incoming.job_step, schemas = self.schemas)
                                     if has_job_row(handler) else message)
             except (ValueError, KeyError, TypeError) as error:
