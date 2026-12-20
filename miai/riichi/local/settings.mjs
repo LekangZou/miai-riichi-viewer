@@ -199,7 +199,7 @@ export function serveSettings(data, models, python, program, ready) {
   const updates = createUpdates({
     preference: join(data, 'auto-update.json'), write: writeSettings, failure,
     feed: app.isPackaged && existsSync(updateKey) ? signedFeed({
-      target, publicKey: readFileSync(updateKey), version: app.getVersion(),
+      target, models, publicKey: readFileSync(updateKey), version: app.getVersion(),
     }) : null,
     stage: stageRelease({ program, python, executable: process.execPath, failure }),
     notify(state) {

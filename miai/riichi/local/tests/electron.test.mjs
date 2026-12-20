@@ -19,7 +19,7 @@ import { _electron } from 'playwright-core';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -234,4 +234,50 @@ test('Electron reuses one viewer, isolates windows and drains on quit', { timeou
     await viewer.close();
   }
   assert.ok(existsSync(join(data, 'drained')));
+});
+
+test('Settings recovers the update offer and confirms the combined download', { timeout: 30000 }, async t => {
+  const data = mkdtempSync(join(tmpdir(), 'viewer-offer-'));
+  t.after(() => rmSync(data, { recursive: true }));
+  mkdirSync(join(data, 'models'));
+  writeFileSync(join(data, 'models/release.txt'), '2612');
+  const viewer = await _electron.launch({
+    executablePath: process.env.ELECTRON, cwd: checkout, chromiumSandbox: true,
+    args: ['miai/riichi/local/main.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'],
+  });
+  try {
+    const page = await viewer.firstWindow();
+    await page.waitForSelector('[data-tool=settings]');
+    await viewer.evaluate(({ ipcMain }) => {
+      const offer = { automatic: true, kind: 'models', version: '0.94.build261220', modelVersion: '2612b', percent: 0 };
+      ipcMain.removeHandler('updates:state');
+      ipcMain.handle('updates:state', () => { throw Error('Initial read interrupted'); });
+      ipcMain.removeHandler('updates:check');
+      ipcMain.handle('updates:check', event => {
+        const available = { ...offer, status: 'available' };
+        event.sender.send('updates:changed', available);
+        return available;
+      });
+      ipcMain.removeHandler('updates:download');
+      ipcMain.handle('updates:download', (event, kind) => {
+        const result = { ...offer, status: kind === 'models' ? 'ready' : 'failed' };
+        event.sender.send('updates:changed', result);
+        return result;
+      });
+    });
+    await page.evaluate(() => { document.cookie = 'miai_lang=en;path=/'; });
+    await page.reload();
+    await page.click('[data-tool=settings]');
+    const status = page.locator('#update-status');
+    await status.filter({ hasText: 'Update failed. Try again.' }).waitFor();
+    await page.getByRole('button', { name: 'Check now' }).click();
+    await status.filter({ hasText: 'App 0.94.build261220 · Models 2612b' }).waitFor();
+    const confirm = page.getByRole('button', { name: 'Update both' });
+    assert.equal(await confirm.getAttribute('aria-describedby'), 'update-status');
+    await confirm.press('Enter');
+    await status.filter({ hasText: 'Installs on exit' }).waitFor();
+    assert.ok(await confirm.isDisabled());
+  } finally {
+    await viewer.close();
+  }
 });

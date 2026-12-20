@@ -28,6 +28,7 @@ from fastapi import HTTPException
 
 from riichi_runtime.game.table_rules import tenhou_table
 
+from miai.riichi.messages import ReviewRun
 from miai.riichi.modes import bot_for
 from miai.riichi.frames import ReviewFrame
 from miai.server.database import Database
@@ -140,12 +141,12 @@ def recorded_bot(log_json: dict, mode: str, seat: int) -> str | None:
     return None if mode == "custom" else bot_for(rules.players, mode)
 
 
-def review_id(log_json: dict, seat: int, mode: str, model: str | None) -> str:
-    # Which seats were Miai's follows from where the log came from, so it is no part of the id: the same log asked
-    # again is the same review.
-    values = recorded_bot(log_json, mode, seat)
-    return _digest({"log": log_json.get("log"), "rule": log_json.get("rule"), "name": log_json.get("name"), "seat": seat,
-                    "mode": mode, "values": values, "model": model})
+def review_id(request: ReviewRun, model: str | None) -> str:
+    log = request.log
+    values = recorded_bot(log, request.mode, request.seat)
+    return _digest({"log": log.get("log"), "rule": log.get("rule"), "name": log.get("name"),
+                    "seat": request.seat, "mode": request.mode, "values": values, "model": model,
+                    "miai_seats": request.miai_seats})
 
 
 def simulation_id(review: str, at: int, deal: dict[str, list[int]], belief: str, model: str) -> str:

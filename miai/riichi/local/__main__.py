@@ -54,6 +54,7 @@ from miai.riichi.server.app import PLAYER_PATHS, create_app
 from miai.server.spa import mount_spa
 from miai.riichi.table_worker import table_resources
 from miai.riichi.worker.pools import ReviewModel, analysis_pool, assemble_review_model, preparation_pool
+from miai.riichi.worker.stage_messages import MAIN, EDIT
 from miai.riichi.worker.records import TenhouRecords, fetch_worker
 from miai.riichi.worker.tenhou_mjlog import fetch_mjlog
 from miai.server.broker.client import BrokerUnavailable
@@ -81,6 +82,29 @@ class LocalRuntime:
     topology: Topology
     events: JobEvents
     schemas: Schemas
+
+
+class DesktopClient(LocalClient):
+    # Separate readers, one durable queue. Reopening a profile uses the same
+    # immutable binding even if delivery was interrupted before acknowledgement.
+    external = {queue: 'external/' + queue for queue in (MAIN, EDIT)}
+
+    def notify(self, queue: str) -> None:
+        super().notify(queue)
+        if queue in self.external:
+            super().notify(self.external[queue])
+
+    def next_id(self, conn: sqlite3.Connection, queue: str) -> sqlite3.Row | None:
+        remote = queue in self.external.values()
+        if remote:
+            queue = queue.removeprefix('external/')
+        elif queue not in self.external:
+            return super().next_id(conn, queue)
+        return conn.execute('''SELECT id FROM local_deliveries
+                               WHERE queue = ? AND EXISTS (
+                                   SELECT 1 FROM desktop_opponents
+                                   WHERE seat = 'review/' || message_id AND json_type(binding, '$.endpoint') = 'object'
+                               ) = ? ORDER BY priority DESC, id LIMIT 1''', (queue, remote)).fetchone()
 
 
 class LocalDispatches:
@@ -127,7 +151,7 @@ async def sweep_seats(storage: dict, opponents: TableOpponents, database: Databa
 
 
 @asynccontextmanager
-async def workers(runtime: LocalRuntime, client: LocalClient, rooms: LocalRooms, storage: dict,
+async def workers(runtime: LocalRuntime, client: DesktopClient, rooms: LocalRooms, storage: dict,
                   analysis: ReviewModel, seats: SeatModel, engines: Engines, admission: MiaiSeats) -> AsyncIterator[None]:
     game = runtime.games['riichi']
     tables = LocalRuntime({'riichi': Game(game.settings, None, game.faults)}, runtime.topology, runtime.events, runtime.schemas)
@@ -154,10 +178,13 @@ async def workers(runtime: LocalRuntime, client: LocalClient, rooms: LocalRooms,
 
             map_hands(warm, samples(first_hand = True))
 
-        for pool, warm_up in (('review', warm_review), ('edit', None)):
-            await start(await stack.enter_async_context(analysis_pool(
+        for pool, queue, warm_up in (('review', MAIN, warm_review), ('edit', EDIT, None)):
+            process = await stack.enter_async_context(analysis_pool(
                 runtime, client, worker, pool_name = pool, model = analysis, warm_up = warm_up,
-                make_handlers = partial(DesktopHandlers, engines = engines))))
+                make_handlers = partial(DesktopHandlers, engines = engines)))
+            await start(process)
+            # A bot awaiting a network reply must never own the local model's slot.
+            await process.consumers.subscribe_separately(queue, client.external[queue])
         logs = GameLogs(Path(game.settings["game_log_dir"]))
         sources = stack.enter_context(closing(GameSources(Path(game.settings["database"]), logs)))
         records = TenhouRecords(fetch_tenhou = partial(fetch_mjlog, proxy = None), sources = sources,
@@ -165,7 +192,7 @@ async def workers(runtime: LocalRuntime, client: LocalClient, rooms: LocalRooms,
         records.record_state()
         await start(fetch_worker(runtime, client, worker, records))
         internal = seats.seats['internal']
-        opponents = TableOpponents(internal, engines.bindings, engines.new_id, engines.connections)
+        opponents = TableOpponents(internal, analysis.library, engines.bindings, engines.new_id, engines.connections)
         seats.seats['internal'] = opponents
         stack.callback(seats.seats.__setitem__, 'internal', internal)
         stack.callback(opponents.shutdown)
@@ -194,7 +221,7 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
         jobs = JobTable(config['database'])
         stack.callback(jobs.close)
         runtime = LocalRuntime({'riichi': Game(config, jobs, faults)}, topology, events, RIICHI.schemas)
-        client = LocalClient(jobs.database, topology, events = events, schemas = RIICHI.schemas)
+        client = DesktopClient(jobs.database, topology, events = events, schemas = RIICHI.schemas)
         rooms = LocalRooms(client)
         storage = {origin: MemoryStorage() for origin in ORIGINS}
         # The application owns native handles outside every consumer and Action request.

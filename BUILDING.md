@@ -66,7 +66,7 @@ The Linux port test needs `127.0.0.1:17867` free to seed a temporary profile. It
 
 ## Publishing desktop updates
 
-The Windows and Linux builds update the application and its three bundled models together. Settings checks the signed `updates.json` asset of the [latest stable GitHub release](https://github.com/nanomena/miai-riichi-viewer/releases/latest). After confirmation the app downloads the archive for that exact tag and platform. It verifies the size and SHA-256 before unpacking. A finished download installs when the last window closes and the local server exits. Automatic checks and downloads on launch are opt-in.
+The Windows and Linux builds update the application and its three bundled models together. Settings checks the signed `updates.json` asset of the [latest stable GitHub release](https://github.com/nanomena/miai-riichi-viewer/releases/latest). After confirmation the app downloads the archive for that exact tag and platform. It verifies the size and SHA-256 before unpacking. A finished download installs when the last window closes and the local server exits. Automatic checks and app downloads on launch are opt-in. If the bundled model release or any model digest changes, Settings shows both versions and waits for explicit confirmation before downloading the combined archive.
 
 Keep the application in its own writable directory. The old program remains in a sibling `.miai-*` directory after the swap. If needed, close the app and restore the previous program from that directory. User data stays separate.
 
@@ -77,7 +77,7 @@ x86_64-w64-mingw32-gcc -std=c11 -Os -Wall -Wextra -Werror -municode -static -s \
   -Wl,--no-insert-timestamp miai/riichi/local/update_windows.c -o "$RESOURCES/miai-update.exe"
 ```
 
-Both archives contain a single top-level `Miai Riichi Viewer` directory. Name the files `Miai-Riichi-Viewer-$TAG-win-x64.zip` and `Miai-Riichi-Viewer-$TAG-linux-x64.tar.gz`. Sign the final bytes with the Ed25519 key corresponding to the bundled public key. Keep the private key outside the build and source directories.
+Both archives contain a single top-level `Miai Riichi Viewer` directory. Name the files `Miai-Riichi-Viewer-$TAG-win-x64.zip` and `Miai-Riichi-Viewer-$TAG-linux-x64.tar.gz`. The signer uses `tar` and `unzip` to read `resources/app/models/release.txt` and `sha256.json` from each archive. Sign the final bytes and model metadata with the Ed25519 key corresponding to the bundled public key. Keep the private key outside the build and source directories.
 
 ```sh
 node scripts/sign_updates.mjs "$TAG" "$RELEASE_DIR" < "$SIGNING_KEY"

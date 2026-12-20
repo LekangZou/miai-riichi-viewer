@@ -15,10 +15,11 @@
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
 // Sign the exact archives that ship with this tag. Read the private key from stdin.
+import { execFileSync } from 'node:child_process';
 import { createHash, sign, verify } from 'node:crypto';
 import { createReadStream, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { archiveName } from '../miai/riichi/local/updates.mjs';
+import { archiveName, modelSet } from '../miai/riichi/local/updates.mjs';
 
 const [version, directory] = process.argv.slice(2);
 const archives = {};
@@ -30,7 +31,12 @@ for (const target of ['linux-x64', 'win32-x64']) {
     hash.update(chunk);
     bytes += chunk.length;
   }
-  archives[target] = { bytes, sha256: hash.digest('hex') };
+  const models = modelSet(name => {
+    const member = 'Miai Riichi Viewer/resources/app/models/' + name;
+    const [command, flag] = target === 'linux-x64' ? ['tar', '-xOzf'] : ['unzip', '-p'];
+    return execFileSync(command, [flag, file, member], { encoding: 'utf8' });
+  });
+  archives[target] = { bytes, sha256: hash.digest('hex'), models };
 }
 const payload = JSON.stringify({ version, archives });
 const signature = sign(null, Buffer.from(payload), readFileSync(0));

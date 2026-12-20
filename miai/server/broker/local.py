@@ -61,7 +61,7 @@ class LocalDelivery:
 
 
 class LocalClient:
-    """One reader per queue. A row survives every exit before acknowledgement.
+    """One reader per local delivery source. A row survives every exit before acknowledgement.
 
     The process owns the data directory exclusively. Readers take one message
     at a time so that losing the process cannot strand a prefetch reservation.
@@ -69,8 +69,7 @@ class LocalClient:
 
     def __init__(self, db: Database, topology: Topology, *, events: JobEvents, schemas: Schemas):
         self.db, self.topology, self.events, self.schemas = db, topology, events, schemas
-        self.wake = {name: asyncio.Event() for name in topology.queues}
-        self.readers: set[str] = set()
+        self.readers: dict[str, asyncio.Event] = {}
         with db.write_transaction() as conn:
             conn.execute('''CREATE TABLE IF NOT EXISTS local_deliveries (
                 id INTEGER PRIMARY KEY,
@@ -92,25 +91,34 @@ class LocalClient:
 
     async def publish(self, queue: str, message: Message, *, priority: MessagePriority) -> None:
         fields = publication_fields(self, queue, message)
-        wake = self.wake[queue]
         await asyncio.to_thread(self.enqueue, queue, message.encode(priority = priority))
-        wake.set()
+        self.notify(queue)
         if message.kind != PROBE:
             self.events.record(event = 'queued', job_id = message.message_id, **fields)
 
+    def notify(self, queue: str) -> None:
+        # A later subscription reads the durable backlog before waiting.
+        if queue in self.readers:
+            self.readers[queue].set()
+
+    def next_id(self, conn: sqlite3.Connection, queue: str) -> sqlite3.Row | None:
+        return conn.execute('''SELECT id FROM local_deliveries WHERE queue = ?
+                               ORDER BY priority DESC, id LIMIT 1''', (queue,)).fetchone()
+
     def take(self, queue: str) -> LocalDelivery | None:
         with self.db.write_transaction() as conn:
+            selected = self.next_id(conn, queue)
+            if selected is None:
+                return None
             row = conn.execute('''UPDATE local_deliveries SET deliveries = deliveries + 1
-                                  WHERE id = (SELECT id FROM local_deliveries WHERE queue = ?
-                                              ORDER BY priority DESC, id LIMIT 1) RETURNING *''', (queue,)).fetchone()
-        return None if row is None else LocalDelivery(self.db, row)
+                                  WHERE id = ? RETURNING *''', (selected['id'],)).fetchone()
+        return LocalDelivery(self.db, row)
 
     async def subscribe(self, queue: str, handler: Callable, *, prefetch: int, tag: str,
                         failure: asyncio.Future[Exception]) -> Subscription:
-        wake = self.wake[queue]
         if queue in self.readers:
             raise RuntimeError(f"Local queue {queue} already has a reader.")
-        self.readers.add(queue)
+        wake = self.readers[queue] = asyncio.Event()
         stopping = False
 
         async def consume() -> None:
@@ -128,7 +136,7 @@ class LocalClient:
                 if not failure.done():
                     failure.set_result(error)
             finally:
-                self.readers.remove(queue)
+                del self.readers[queue]
 
         reader = asyncio.create_task(consume(), name = f'{tag}:{queue}')
 

@@ -27,6 +27,7 @@ from fastapi import FastAPI, Request, WebSocket
 from fastapi.responses import HTMLResponse
 import uvicorn
 
+from miai.riichi.local.bot_connection import Connections
 from miai.riichi.local.desktop import DesktopServer, bound_socket, parent_pipes
 
 assert sys.argv[1:4] == ['-m', 'miai.riichi.local.desktop', '--data']
@@ -90,4 +91,4 @@ if __name__ == '__main__':
     config = uvicorn.Config(app, host = '127.0.0.1', port = port, lifespan = 'on', log_level = 'error')
     owner = parent_pipes()
     with bound_socket(owner, port) as listener:
-        DesktopServer(config, owner).run(sockets = [listener])
+        DesktopServer(config, owner, Connections()).run(sockets = [listener])

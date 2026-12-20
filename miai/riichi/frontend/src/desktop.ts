@@ -40,17 +40,17 @@ export type BotSlot = { protocol: 'integrated' } | { protocol: 'mikiri'; model: 
  *  its own), with what it can do. Each analysis and each table picks from the list. */
 export type Comparison = { label: string; mode: BotMode; slot: BotSlot; roles: ModelRole[] };
 
-/** What an update is for: the app itself, or the models alone. */
+/** App updates with unchanged models can run automatically. A combined update requires confirmation. */
 export type UpdateKind = 'app' | 'models';
 /** The app's updates: whether it checks and downloads on its own (off unless turned on; models never do), where the
  *  current check or download stands, and the offered version (never the installed one; empty while checking). `ready`
- *  is downloaded and applies when the app exits; `unavailable` is a build that cannot update (development). With both
- *  offered, the app comes first. */
+ *  is downloaded and applies when the app exits; `unavailable` is a build that cannot update (development). */
 export type UpdateState = {
   automatic: boolean;
   status: 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'failed' | 'unavailable';
   kind: UpdateKind;
   version: string;
+  modelVersion: string;
   percent: number;
 };
 

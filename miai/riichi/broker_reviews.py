@@ -168,7 +168,7 @@ class BrokerReviews:
                      pace: float) -> dict:
         if type(body.log.get('events')) is list:
             check_analysis_size(len(body.log['events']))
-        id = review_id(body.log, body.seat, body.mode, model)
+        id = review_id(body, model)
         return await self.publish(id, 'riichi.prepare.v4', Kind.PREPARE, PrepareRun(target = queue, request = body), asker = asker,
             request_id = request_id, now = now,
             mode = body.mode, source = body.source, client = body.client, seat = body.seat,
@@ -184,7 +184,7 @@ class BrokerReviews:
 
     async def edit(self, body: EditReview, model: str, *, asker: Asker, history_belief: str, request_id: str, now: float) -> dict:
         check_analysis_size(len(body.events))
-        id = edit_id(body.events, body.names, body.seat, body.east, body.mode, model, history_belief = history_belief)
+        id = edit_id(body, model, history_belief = history_belief)
         return await self.publish(id, 'riichi.prepare.interactive.v5', Kind.PREPARE, PrepareRun(target = 'riichi.prepared.edit.v4', request = body),
             asker = asker, request_id = request_id, now = now,
             mode = body.mode, source = EDITED, client = body.client, seat = body.seat,

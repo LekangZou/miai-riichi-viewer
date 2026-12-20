@@ -55,7 +55,8 @@ function updateText(t: RiichiStrings, update: UpdateState | null): string {
     case 'checking': return t.updateChecking;
     case 'failed': return t.updateFailed;
     case 'current': return t.updateCurrent;
-    case 'available': return update.kind === 'app' ? t.version(update.version) : t.updateModelsVersion(update.version);
+    case 'available': return update.kind === 'app'
+      ? t.version(update.version) : t.updateModelsVersion(update.version, update.modelVersion);
     case 'downloading': return t.updateDownloading(Math.round(update.percent));
     case 'ready': return t.updateReady;
     case 'unavailable': return t.updateUnavailable;
@@ -80,8 +81,10 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
   const { builtBy } = useStrings(chromeStrings);
   const { language, choose } = useLanguage();
   const { info, update } = props;
-  // A build that cannot update shows so and offers nothing to press; nothing is pressable before the app has said.
   const updating = update !== null && update.status !== 'unavailable';
+  const offered = props.updateError === null && update?.status === 'available';
+  const canCheck = update === null ? props.updateError !== null
+    : updating && !['checking', 'downloading', 'ready'].includes(update.status);
   const size = (bytes: DesktopSettings['usage']['models'] | undefined) => {
     if (bytes === undefined) return '—';
     return bytes === 'unavailable' ? t.sizeUnavailable : sizeText(bytes);
@@ -141,13 +144,14 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
               <span className="hand-sort-switch" aria-hidden="true" />
             </label>
           </Row>
-          <Row name={t.updateStatus}><span role="status">{props.updateError ?? updateText(t, update)}</span></Row>
+          <Row name={offered ? t.updateAvailable : t.updateStatus}>
+            <span role="status" id="update-status">{props.updateError ?? updateText(t, update)}</span>
+          </Row>
           <div className="settings-actions">
-            <button type="button" className="secondary-button" onClick={props.onCheckUpdates}
-              disabled={!updating || ['checking', 'downloading', 'ready'].includes(update.status)}>
+            <button type="button" className="secondary-button" onClick={props.onCheckUpdates} disabled={!canCheck}>
               {t.checkUpdates}
             </button>
-            <button type="button" className="secondary-button" disabled={update?.status !== 'available'}
+            <button type="button" className="secondary-button" disabled={!offered} aria-describedby="update-status"
               onClick={() => props.onDownloadUpdate(update!.kind)}>
               {update?.kind === 'models' ? t.downloadModels : t.downloadUpdate}
             </button>
@@ -192,13 +196,22 @@ function SettingsPage(props: { bridge: DesktopBridge; navigate: (path: string) =
   // The pushed state is the truth; the first read only fills in until the first push.
   React.useEffect(() => {
     let live = true;
-    const stop = bridge.onUpdates(next => { if (live) setUpdate(next); });
-    void bridge.updates().then(read => { if (live) setUpdate(old => old ?? read); }, () => { if (live) setUpdateRefused(true); });
+    let pushed = false;
+    const stop = bridge.onUpdates(next => {
+      if (!live) return;
+      pushed = true;
+      setUpdate(next);
+      setUpdateRefused(false);
+    });
+    void bridge.updates().then(
+      read => { if (live && !pushed) setUpdate(read); },
+      () => { if (live && !pushed) setUpdateRefused(true); },
+    );
     return () => { live = false; stop(); };
   }, [bridge]);
   const ask = (request: () => Promise<UpdateState>) => {
     setUpdateRefused(false);
-    void request().catch(() => setUpdateRefused(true));
+    void request().then(read => setUpdate(old => old ?? read), () => setUpdateRefused(true));
   };
   return (
     <SettingsView info={info} bridge={bridge}

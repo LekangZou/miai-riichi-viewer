@@ -90,7 +90,7 @@ async def submit_review(body: ReviewRequest, request: Request, model_for: Analys
         asked = ReviewRun(log = body.log, seat = body.seat, mode = body.mode, client = client,
                           source = await asyncio.to_thread(state.origins.of, body.log), miai_seats = [])
         model = await asyncio.to_thread(model_for, asked, descriptor)
-        id = review_id(body.log, body.seat, body.mode, model)
+        id = review_id(asked, model)
         noted.setdefault("refs", {}).update(review = id, job = id)
         return await state.reviews.review(asked, MAIN, model, asker = state.asker(request, game_id(body.log), Ask.REVIEW),
             request_id = noted["request_id"], now = state.clock(), pace = descriptor["queues"][MAIN]["pace"])
@@ -116,7 +116,7 @@ async def submit_edit_review(body: EditRequest, request: Request, model_for: Ana
         results = body.results, edited = EditOrigin(review = body.source, focus = body.focus, edited = []),
         client = client, miai_seats = seats)
     model = await asyncio.to_thread(model_for, asked, descriptor)
-    id = edit_id(events, body.names, body.seat, body.east, body.mode, model, history_belief = belief)
+    id = edit_id(asked, model, history_belief = belief)
     noted.setdefault("refs", {}).update(review = id, job = id)
     try:
         return await state.reviews.edit(asked, model, history_belief = belief, asker = state.asker(request, id, Ask.EDIT),

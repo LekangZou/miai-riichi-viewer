@@ -147,10 +147,10 @@ class DesktopReviews(BrokerReviews):
     def bind_review(self, engine: LocalBot | Opponent, request: ReviewRun | EditReview, pool: dict, players: int) -> str:
         model = engine.fingerprint(pool["models"][str(players)][engine.model]) if isinstance(engine, LocalBot) else engine.fingerprint()
         if isinstance(request, EditReview):
-            id = edit_id(request.events, request.names, request.seat, request.east, request.mode, model,
+            id = edit_id(request, model,
                          history_belief = pool['queues']['riichi.prepared.edit.v4']['history_belief'])
         else:
-            id = review_id(request.log, request.seat, request.mode, model)
+            id = review_id(request, model)
         self.engines.bindings.assign('review/' + id, engine)
         return model
 

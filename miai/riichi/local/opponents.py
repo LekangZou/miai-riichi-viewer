@@ -180,7 +180,8 @@ class DesktopTables(TableService):
 class TableOpponents:
     """Only internal table calls may reach user bots. The public Action client stays integrated."""
 
-    def __init__(self, integrated, bindings: Bindings, new_id: Callable[[], str], connections: Connections) -> None:
+    def __init__(self, integrated, library, bindings: Bindings, new_id: Callable[[], str], connections: Connections) -> None:
+        self.library = library
         self.integrated, self.bindings, self.new_id = integrated, bindings, new_id
         self.connections = connections
         self.bots: dict[str, BotSeat] = {}
@@ -195,7 +196,9 @@ class TableOpponents:
         # take this interval for abandonment, even with two deliveries of the same start.
         with self.lock:
             if seat_id not in self.bots:
-                owner = self.integrated.seats[events[0]['num_players']]
+                players = events[0]['num_players']
+                # Use the same local rules projector as BotCodec, independent of the external model ID.
+                owner = self.integrated.seats[players, self.library.bots(players)[0]]
                 session = BotSession(opponent.endpoint, opponent.profile, self.new_id, self.connections)
                 self.bots[seat_id] = BotSeat(owner, session)
             bot = self.bots[seat_id]

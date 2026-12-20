@@ -35,9 +35,8 @@ PREPARE_QUEUES = (GENERAL, INTERACTIVE)
 def content_id(body: PrepareRun, model: str, *, history_belief: str) -> str:
     request = body.request
     if isinstance(request, EditReview):
-        return edit_id(request.events, request.names, request.seat, request.east, request.mode, model,
-                       history_belief = history_belief)
-    return review_id(request.log, request.seat, request.mode, model)
+        return edit_id(request, model, history_belief = history_belief)
+    return review_id(request, model)
 
 
 class PrepareInputs:

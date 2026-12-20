@@ -18,6 +18,8 @@
 // confirm the offered item, never supply a download address or a local path.
 import { createHash, verify } from 'node:crypto';
 import { createWriteStream, existsSync, readFileSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { pipeline } from 'node:stream/promises';
 
 export function buildNumber(version) {
@@ -48,7 +50,15 @@ async function get(url, signal) {
   return response;
 }
 
-export function signedFeed({ target, publicKey, version }) {
+export function modelSet(read) {
+  return { version: read('release.txt'), sha256: JSON.parse(read('sha256.json')) };
+}
+
+export function installedModels(directory) {
+  return modelSet(name => readFileSync(join(directory, name), 'utf8'));
+}
+
+export function signedFeed({ target, publicKey, version, models }) {
   return async signal => {
     const response = await get(releases + '/latest/download/updates.json', signal);
     const { payload, signature } = await response.json();
@@ -65,7 +75,8 @@ export function signedFeed({ target, publicKey, version }) {
     // Pin the asset to the signed tag even if Latest changes before the click.
     const name = archiveName(release.version, target);
     const url = releases + '/download/' + release.version + '/' + name;
-    return { kind: 'app', version: release.version, archive, url };
+    const kind = isDeepStrictEqual(archive.models, installedModels(models)) ? 'app' : 'models';
+    return { kind, version: release.version, archive, url };
   };
 }
 
@@ -88,7 +99,7 @@ export async function downloadArchive({ url, archive }, path, signal, progress) 
 /** One owner for all windows. Only an opted-in launch schedules an automatic check. */
 export function createUpdates({ preference, write, feed, stage, notify, failure }) {
   const automatic = feed !== null && existsSync(preference) && readFileSync(preference, 'utf8') === 'true';
-  const empty = { kind: 'app', version: '', percent: 0 };
+  const empty = { kind: 'app', version: '', modelVersion: '', percent: 0 };
   let state = { ...empty, automatic, status: feed === null ? 'unavailable' : 'idle' };
   if (feed && existsSync(failure)) {
     console.error('Last desktop installation failed', readFileSync(failure, 'utf8'));
@@ -136,7 +147,7 @@ export function createUpdates({ preference, write, feed, stage, notify, failure 
       offer = await feed(signal);
       signal.throwIfAborted();
       if (!offer) return publish({ status: 'current' });
-      publish({ status: 'available', kind: offer.kind, version: offer.version });
+      publish({ status: 'available', kind: offer.kind, version: offer.version, modelVersion: offer.archive.models.version });
       if (background && state.automatic && offer.kind === 'app') await prepare(signal);
     });
   }

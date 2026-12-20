@@ -189,15 +189,23 @@ class Consumers:
         if self.subscriptions:
             raise RuntimeError("A pool's consumers may be opened once.")
         for name in self.settings.queues:
-            subscription = await self.client.subscribe(name, partial(self._delivery, name),
-                prefetch = self.settings.prefetch, tag = self.tag, failure = self.failure)
-            self.subscriptions.append(subscription)
+            await self._subscribe(name, name, self.slots[name])
 
-    async def _delivery(self, queue: str, incoming: aio_pika.abc.AbstractIncomingMessage) -> None:
+    async def subscribe_separately(self, queue: str, source: str) -> None:
+        """Drain an independent source through the same handlers and failure monitor."""
+        await self._subscribe(queue, source, asyncio.Semaphore(self.settings.slots))
+
+    async def _subscribe(self, queue: str, source: str, slots: asyncio.Semaphore) -> None:
+        subscription = await self.client.subscribe(source, partial(self._delivery, queue, source, slots),
+            prefetch = self.settings.prefetch, tag = self.tag, failure = self.failure)
+        self.subscriptions.append(subscription)
+
+    async def _delivery(self, queue: str, source: str, slots: asyncio.Semaphore,
+                        incoming: aio_pika.abc.AbstractIncomingMessage) -> None:
         task = asyncio.current_task()
-        self.tasks[task] = queue
+        self.tasks[task] = source
         try:
-            async with self.slots[queue]:
+            async with slots:
                 await self.handler(queue, incoming)
         except Exception as error:
             if not self.failure.done():
