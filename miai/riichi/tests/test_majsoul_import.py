@@ -303,6 +303,31 @@ def test_disconnect_processed_just_before_proof_completes_does_not_submit(local,
     assert paths == ['/api/logs/challenge']
 
 
+def test_disconnect_after_save_before_submission_does_not_charge(local, monkeypatch):
+    async def run():
+        close, paths = asyncio.Event(), []
+        threaded = majsoul.run_threaded
+
+        async def disconnect_after_save(operation, *args):
+            result = await threaded(operation, *args)
+            if operation == local['pending'].save:
+                close.set()
+            return result
+
+        def site(request):
+            paths.append(request.url.path)
+            return httpx.Response(200, json = {} if request.url.path == '/api/logs/challenge' else RECORD)
+
+        monkeypatch.setattr(majsoul, 'run_threaded', disconnect_after_save)
+        monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
+        await disconnected_page(local, close)
+        assert paths == ['/api/logs/challenge']
+        assert local['pending'].lookup(digest(LINK)) is None
+        assert await delivered(local) == RECORD
+        assert paths.count('/api/logs') == 1
+    asyncio.run(run())
+
+
 def test_cancellation_during_submission_keeps_the_receipt_before_detaching(local, monkeypatch):
     async def run():
         posted = asyncio.Event()

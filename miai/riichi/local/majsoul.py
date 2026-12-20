@@ -184,7 +184,13 @@ async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str,
             await run_threaded(pending.release, key, token)
             raise
 
+        reader = asyncio.current_task()
+
         async def submit() -> ReadLink | None:
+            # The disconnect can be processed between scheduling this task and starting the POST.
+            if reader.cancelling():
+                await run_threaded(pending.release, key, token)
+                raise asyncio.CancelledError
             try:
                 response = await client.post("/api/logs", json = body, headers = {"X-Miai-Proof": proof})
             except httpx.TransportError:
