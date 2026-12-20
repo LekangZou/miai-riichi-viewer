@@ -14,7 +14,7 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Keep ownership of a running thread until its work has settled."""
+"""Keep ownership of accepted work until it has settled."""
 
 from __future__ import annotations
 
@@ -27,7 +27,11 @@ T = TypeVar("T")
 async def run_threaded(fn: Callable[..., T], /, *args: Any) -> T:
     """Finish accepted thread work before propagating cancellation to its caller."""
 
-    worker = asyncio.create_task(asyncio.to_thread(fn, *args))
+    return await finish_on_cancel(asyncio.create_task(asyncio.to_thread(fn, *args)))
+
+
+async def finish_on_cancel(worker: asyncio.Task[T]) -> T:
+    """Keep the operation alive through disconnect and shutdown, then propagate cancellation."""
     try:
         return await asyncio.shield(worker)
     except asyncio.CancelledError:

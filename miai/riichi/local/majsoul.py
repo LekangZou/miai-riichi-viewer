@@ -34,7 +34,7 @@ from miai.riichi.worker.records import READ_LINK
 from miai.server.broker.commands import Receipt, digest
 from miai.server.database import Database
 from miai.server.errors import AnalysisRefusal, PlayerError
-from miai.server.thread_work import run_threaded
+from miai.server.thread_work import finish_on_cancel, run_threaded
 from miai.server.wire import ErrorEnvelope
 
 ORIGIN = "https://riichi.miai.moe"
@@ -166,12 +166,7 @@ async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str, key
                 raise ValueError("The site acknowledged a different read.")
             return token, None
 
-        sending = asyncio.create_task(submit())
-        try:
-            return await asyncio.shield(sending)
-        except asyncio.CancelledError:
-            await sending
-            raise
+        return await finish_on_cancel(asyncio.create_task(submit()))
 
 
 async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins: LogOrigins) -> ReadLink:

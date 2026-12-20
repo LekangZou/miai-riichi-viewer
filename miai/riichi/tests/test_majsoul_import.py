@@ -269,20 +269,27 @@ def test_cancellation_during_submission_keeps_the_receipt_before_detaching(local
     async def run():
         posted = asyncio.Event()
         respond = asyncio.Event()
+        accepted = asyncio.Event()
         async def site(request):
             if request.url.path == '/api/logs/challenge':
                 return httpx.Response(200, json = {})
             assert request.url.path == '/api/logs'
             posted.set()
             await respond.wait()
+            accepted.set()
             return httpx.Response(202, json = RECEIPT)
         monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
         task = asyncio.create_task(majsoul.read_link(LINK, **local))
         await asyncio.wait_for(posted.wait(), 3)
+        # Window disconnect, followed by shutdown while the HTTP request is in flight.
         task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        await asyncio.sleep(0)
         respond.set()
         with pytest.raises(asyncio.CancelledError):
             await task
+        assert accepted.is_set()
     asyncio.run(run())
     assert local['pending'].lookup(digest(LINK)) == RECEIPT
 
