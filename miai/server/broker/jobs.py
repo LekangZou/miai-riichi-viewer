@@ -28,7 +28,8 @@ from typing import Literal
 from miai.server.broker.limits import QueueFull
 from miai.server.database import Database
 from miai.server.broker.outbox import Outbox
-from miai.server.broker.messages import JobMessage, Message, MessagePriority, Schemas
+from miai.server.broker.messages import JobMessage, Message, MessagePriority
+from miai.server.broker.schemas import Schemas
 
 
 @dataclass(frozen = True)

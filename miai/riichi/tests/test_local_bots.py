@@ -33,7 +33,7 @@ from websockets.sync.server import serve
 from miai.riichi.local.bot_connection import BotError, Connections, Endpoint, HELLO, discover, exchange
 from miai.riichi.local.bots import BotSession
 from miai.riichi.local.opponents import selected_opponent
-from miai.server.broker.messages import PROBE
+from miai.server.broker.schemas import PROBE
 from miai.server.broker.watchdog import WATCHDOG_EXIT, Watchdog
 
 

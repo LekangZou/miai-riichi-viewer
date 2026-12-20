@@ -30,7 +30,8 @@ import time
 from typing import Any, Callable, Mapping
 
 from miai.server.broker.commands import Commands, digest
-from miai.server.broker.messages import KindSchema, Message, MessagePriority, NO_SOURCE, Schemas
+from miai.server.broker.messages import Message, MessagePriority
+from miai.server.broker.schemas import KindSchema, NO_SOURCE, Schemas
 from miai.server.seats.messages import Resume
 from miai.server.errors import PlayerError
 from miai.server.database import Database

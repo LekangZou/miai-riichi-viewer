@@ -33,7 +33,8 @@ from miai.riichi.tenhou import LOG_ID, TenhouLink
 from miai.riichi.wire import ReadLink
 from miai.riichi.worker.tenhou_mjlog import read_mjlog
 from miai.server.broker.commands import CommandError, Commands
-from miai.server.broker.messages import PROBE, Message
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import PROBE
 from miai.server.broker.worker import CommandHandler, Handler, PROBE_HANDLER, Worker
 from miai.server.errors import PlayerError
 from miai.server.slots import SlotCounters

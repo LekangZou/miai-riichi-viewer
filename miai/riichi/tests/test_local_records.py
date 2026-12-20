@@ -102,3 +102,41 @@ def test_disk_full_does_not_stop_the_viewer_or_replace_old_diagnostics(tmp_path,
     sender.drain(tmp_path, max_bytes = 4096, free_disk_bytes = 0)
     assert sender.records.empty() and 'Could not append local request diagnostics' in caplog.text
     assert not list(tmp_path.rglob('*.jsonl'))
+
+
+def test_socket_capture_only_records_the_local_route_and_counts():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    async def run(accepted):
+        rows = []
+        sender = SimpleNamespace(clock = lambda: 1800000000, request_id = lambda: "fixed", send = rows.append)
+        scope = dict(type = "websocket", path = "/ws/rooms/private-room", state = {})
+
+        async def app(scope, receive, send):
+            scope["route"] = SimpleNamespace(path = "/ws/rooms/{code}")
+            noted = scope["state"]["request_log"]
+            noted.update(player_token = "private-token", seat = 2)
+            if not accepted:
+                noted["error_code"] = "invalid_request"
+                await send(dict(type = "websocket.close", code = 1008))
+                return
+            await receive()
+            noted["accepted"] = True
+            await send(dict(type = "websocket.send", text = "private-hand"))
+            await receive()
+
+        receive = AsyncMock(side_effect = [dict(type = "websocket.receive", text = "private-hello"),
+                                           dict(type = "websocket.disconnect", code = 1001)])
+        middleware = RequestLogMiddleware(app, service = "riichi", sender = sender)
+        await middleware(scope, receive, AsyncMock())
+        assert all(row["route"] == "/ws/rooms/{code}" and "seat" not in row for row in rows)
+        assert "private-" not in json.dumps(rows)
+        return rows
+
+    opened, closed = asyncio.run(run(True))
+    assert (opened["event"], closed["event"]) == ("open", "close")
+    assert (closed["closed_by"], closed["close_code"], closed["messages_in"], closed["messages_out"]) == ("client", 1001, 1, 1)
+    refused, closed = asyncio.run(run(False))
+    assert (refused["event"], closed["event"]) == ("refused", "close")
+    assert (closed["closed_by"], closed["close_code"], closed["error_code"]) == ("server", 1008, "invalid_request")

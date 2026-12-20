@@ -38,7 +38,8 @@ from miai.riichi.reviews import Reviewer, SimulationJob, review_payload
 from miai.riichi.pool_descriptor import review_paces
 from miai.server.broker.jobs import JobTable, Stage
 from miai.riichi.messages import REVIEW_QUEUE, SIMULATION_QUEUE, Kind, PreparedRun, SimulationRun
-from miai.server.broker.messages import PROBE, Message
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import PROBE
 from miai.server.broker.worker import Completed, DurableHandler, Handler, PROBE_HANDLER, StagedHandler, Transfer, body_evidence
 from miai.server.errors import PlayerError
 from miai.server.faults import Faults

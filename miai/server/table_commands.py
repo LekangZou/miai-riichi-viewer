@@ -25,7 +25,8 @@ import time
 from starlette.responses import Response
 
 from miai.server.broker.client import BrokerUnavailable, Publisher
-from miai.server.broker.messages import Body, Message, Schemas
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import Body, Schemas
 from miai.server.room_store import RoomStore
 
 

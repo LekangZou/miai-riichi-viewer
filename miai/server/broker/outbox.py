@@ -27,7 +27,8 @@ from typing import AsyncIterator
 
 from miai.server.broker.client import BrokerUnavailable, InvalidPublication, Publisher
 from miai.server.broker.limits import QueueFull
-from miai.server.broker.messages import Message, MessagePriority, Schemas
+from miai.server.broker.messages import Message, MessagePriority
+from miai.server.broker.schemas import Schemas
 from miai.server.database import Database
 from miai.server.faults import place_of
 

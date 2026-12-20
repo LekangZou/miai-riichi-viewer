@@ -22,7 +22,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Callable, Generic, Protocol, TypeVar
 
-from miai.server.broker.messages import Message, PROBE
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import PROBE
 from miai.server.broker.worker import PROBE_HANDLER
 from miai.server.faults import Faults, place_here
 from miai.server.seats.admission import CacheEntry, SeatStorageFull

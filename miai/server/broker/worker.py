@@ -33,7 +33,8 @@ from miai.server.broker.client import BrokerUnavailable, Incoming, Subscription,
 from miai.server.broker.commands import CommandError, Commands
 from miai.server.broker.jobs import Claim, JobTable, Stage
 from miai.server.broker.limits import QueueFull
-from miai.server.broker.messages import Envelope, JobMessage, Message, MessagePriority, PROBE, Schemas
+from miai.server.broker.messages import Envelope, JobMessage, Message, MessagePriority
+from miai.server.broker.schemas import PROBE, Schemas
 from miai.server.broker.watchdog import Watchdog
 from miai.server.errors import PlayerError
 from miai.server.faults import Faults, place_here, place_of

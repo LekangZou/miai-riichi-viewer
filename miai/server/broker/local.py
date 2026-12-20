@@ -26,7 +26,8 @@ from typing import Awaitable, Callable
 
 from miai.server.broker.client import Incoming, Subscription, publication_fields
 from miai.server.broker.events import JobEvents
-from miai.server.broker.messages import Envelope, JobMessage, Message, MessagePriority, PROBE, Schemas
+from miai.server.broker.messages import Envelope, JobMessage, Message, MessagePriority
+from miai.server.broker.schemas import PROBE, Schemas
 from miai.server.broker.outbox import Outbox
 from miai.server.broker.timestamps import enqueue_seconds, timestamp_microseconds
 from miai.server.broker.topology import Topology

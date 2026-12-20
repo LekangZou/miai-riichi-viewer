@@ -22,7 +22,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from miai.server.broker.messages import Body, KindSchema, NO_SOURCE, Schemas
+from miai.server.broker.schemas import Body, KindSchema, NO_SOURCE, Schemas
 
 
 class Resume(Body):

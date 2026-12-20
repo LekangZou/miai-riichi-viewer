@@ -23,7 +23,8 @@ from dataclasses import dataclass
 import sqlite3
 from typing import TYPE_CHECKING, Awaitable, Callable, Protocol
 
-from miai.server.broker.messages import Envelope, Message, MessagePriority, PROBE, Schemas
+from miai.server.broker.messages import Envelope, Message, MessagePriority
+from miai.server.broker.schemas import PROBE, Schemas
 from miai.server.broker.events import JobEvents
 from miai.server.broker.topology import Topology
 

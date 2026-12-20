@@ -39,7 +39,8 @@ from miai.riichi import reviews
 from miai.server.broker.commands import Commands
 from miai.server.broker.jobs import Stage
 from miai.riichi.messages import CheckedPosition, EditReview, Kind, PrepareCheck, PrepareRun
-from miai.server.broker.messages import PROBE, Message
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import PROBE
 from miai.server.broker.worker import CommandHandler, Handler, PROBE_HANDLER, StagedHandler, Transfer, body_evidence
 from miai.server.errors import PlayerError
 from miai.server.faults import place_of

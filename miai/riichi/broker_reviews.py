@@ -27,7 +27,8 @@ from miai.riichi.review_store import REVIEW_ID, ReviewStore, shown
 from miai.server.broker.jobs import JobTable
 from miai.server.broker.client import Publisher
 from miai.server.broker.liveness import pool_descriptor
-from miai.server.broker.messages import Body, Message, Schemas
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import Body, Schemas
 from miai.riichi.messages import REVIEW_QUEUE, SIMULATION_QUEUE, EditReview, Kind, PrepareRun, ReviewRun, SimulationRun
 from miai.server.broker.limits import QueueFull
 import asyncio

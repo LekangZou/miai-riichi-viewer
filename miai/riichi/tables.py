@@ -1510,11 +1510,6 @@ class TableService(ClockedTables):
         self.sessions.pop(code, None)
         self._commit_locks.pop(code, None)
 
-    async def stall(self, code: str, kind: str, error: Exception) -> None:
-        await self.discard(code)
-        self.stalls.note(code, kind, error, self._room_evidence)
-        await self._retry(code)
-
     def _remove_ended(self, room: RoomRow, line: dict | None, *, check_book: bool) -> bool:
         # The delivery lock and closed row fence this append. A crash before deletion leaves
         # the row for another sweep, which reconciles the log before appending.

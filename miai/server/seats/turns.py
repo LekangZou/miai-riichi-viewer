@@ -29,7 +29,8 @@ from typing import Awaitable, Callable, Iterator
 
 from miai.server.broker.client import Publisher
 from miai.server.broker.commands import Commands
-from miai.server.broker.messages import Body, Message, MessagePriority
+from miai.server.broker.messages import Message, MessagePriority
+from miai.server.broker.schemas import Body
 from miai.server.broker.worker import CallbackHandler, WakeupHandler
 from miai.server.database import Database
 from miai.server.seats.identity import seat_request_id

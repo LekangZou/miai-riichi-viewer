@@ -20,24 +20,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, InitVar
 from enum import Enum
-import inspect
 import math
-import re
-from typing import Callable, Iterable, Mapping
 
-from pydantic import BaseModel, ConfigDict
-from miai.requests.record import DELIVERY_STAGES
-
-REQUEST_ID = re.compile(r"\d{10}\.\d{3}-[0-9a-f]{32}")
-PROBE = 'probe'
-
-
-class Body(BaseModel):
-    model_config = ConfigDict(extra = "ignore", strict = True, frozen = True)
-
-
-class Probe(Body):
-    pass
+from miai.server.broker.schemas import Body, REQUEST_ID, Schemas
 
 
 class MessagePriority(Enum):
@@ -45,53 +30,6 @@ class MessagePriority(Enum):
 
     NORMAL = 0
     HIGH = 5
-
-
-class SourceAbsent(Enum):
-    VALUE = 'absent'
-
-
-NO_SOURCE = SourceAbsent.VALUE
-
-
-@dataclass(frozen = True)
-class KindSchema:
-    model: type[Body]
-    stage: str
-    source: Callable[[Body], str | None] | SourceAbsent
-
-
-class Schemas:
-    def __init__(self, declarations: Mapping[str, KindSchema]) -> None:
-        self.declarations = dict(declarations)
-        for kind, schema in self.declarations.items():
-            if type(kind) is not str or not kind or kind == PROBE:
-                raise ValueError('Game schemas require unique nonempty kind values, excluding the broker probe.')
-            model, stage, source = schema.model, schema.stage, schema.source
-            if (not isinstance(model, type) or not issubclass(model, Body) or type(stage) is not str or not stage
-                    or source is not NO_SOURCE and not callable(source)):
-                raise ValueError('A kind requires a strict body model, a stage and a source reader.')
-            if stage not in DELIVERY_STAGES:
-                # Every job event names its stage, which the request record accepts only from its own list.
-                raise ValueError(f'Kind {kind} names stage {stage!r}, which job records do not know.')
-            if source is not NO_SOURCE:
-                inspect.signature(source).bind(None)
-        self.table = {PROBE: KindSchema(Probe, 'probe', NO_SOURCE), **self.declarations}
-
-    def definition(self, kind: str) -> KindSchema:
-        if not isinstance(kind, str) or kind not in self.table:
-            raise ValueError('A broker message needs a declared kind.')
-        return self.table[kind]
-
-    @classmethod
-    def combine(cls, tables: Iterable[Schemas]) -> Schemas:
-        declarations = {}
-        for table in tables:
-            duplicate = declarations.keys() & table.declarations.keys()
-            if duplicate:
-                raise ValueError(f'Duplicate broker kind values across games: {sorted(duplicate)}')
-            declarations.update(table.declarations)
-        return cls(declarations)
 
 
 @dataclass(frozen = True)

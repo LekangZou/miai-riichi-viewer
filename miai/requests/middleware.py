@@ -18,11 +18,9 @@
 
 from __future__ import annotations
 
-import time
-
+from miai.requests.capture import RequestCapture, identify_response
 from miai.requests.identity import facts, scope_facts
 from miai.requests.record import SCHEMA
-from miai.requests.sender import RequestLogSender
 
 REQUEST_CAP = 1024 * 1024
 RESPONSE_CAP = 65536
@@ -33,10 +31,7 @@ def route_name(scope: dict) -> str:
     return route.path if route is not None else "<unmatched>"
 
 
-class RequestLogMiddleware:
-    def __init__(self, app, *, service: str, sender: RequestLogSender, monotonic = time.monotonic) -> None:
-        self.app, self.service, self.sender, self.monotonic = app, service, sender, monotonic
-
+class RequestLogMiddleware(RequestCapture):
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] not in ("http", "websocket"):
             await self.app(scope, receive, send)
@@ -45,7 +40,13 @@ class RequestLogMiddleware:
         request_id = noted["request_id"] = self.sender.request_id()
         started = self.monotonic()
         if scope["type"] == "websocket":
-            await self._websocket(scope, receive, send, noted, request_id, started)
+            def fields() -> dict:
+                values = dict(route = route_name(scope))
+                if "error_code" in noted:
+                    values["error_code"] = noted["error_code"]
+                return values
+
+            await self.record_socket(scope, receive, send, noted, request_id, started, fields)
             return
         action = scope["method"] == "POST" and scope["path"] in self.sender.query_routes
         status = None
@@ -66,8 +67,7 @@ class RequestLogMiddleware:
             nonlocal status, response_bytes
             if message["type"] == "http.response.start":
                 status = message["status"]
-                message = dict(message, headers = [(key, value) for key, value in message.get("headers", [])
-                                                   if key.lower() != b"x-request-id"] + [(b"x-request-id", request_id.encode("ascii"))])
+                message = identify_response(message, request_id)
             elif action and message["type"] == "http.response.body":
                 body = message.get("body", b"")
                 response_bytes += len(body)
@@ -88,42 +88,3 @@ class RequestLogMiddleware:
                 self.sender.send(record, bytes(request_body), bytes(response_body))
             else:
                 self.sender.send(record)
-
-    async def _websocket(self, scope, receive, send, noted, request_id, started) -> None:
-        counts = dict(messages_in = 0, messages_out = 0)
-        close_code, closed_by, opened = 1006, "server", False
-
-        def emit(event):
-            record = dict(v = SCHEMA, t = round(self.sender.clock(), 3), kind = "ws", service = self.service,
-                          request_id = request_id, method = "WS", route = route_name(scope), event = event,
-                          duration_s = round(self.monotonic() - started, 6), close_code = close_code, closed_by = closed_by, **counts)
-            if "error_code" in noted:
-                record["error_code"] = noted["error_code"]
-            self.sender.send(record)
-
-        async def receiving():
-            nonlocal close_code, closed_by
-            message = await receive()
-            if message["type"] == "websocket.receive":
-                counts["messages_in"] += 1
-            elif message["type"] == "websocket.disconnect":
-                close_code, closed_by = message.get("code", 1000), "client"
-            return message
-
-        async def sending(message):
-            nonlocal close_code, closed_by, opened
-            if noted.get("accepted") and not opened:
-                opened = True
-                emit("open")
-            if message["type"] == "websocket.send":
-                counts["messages_out"] += 1
-            elif message["type"] == "websocket.close":
-                close_code, closed_by = message.get("code", 1000), "server"
-            await send(message)
-
-        try:
-            await self.app(scope, receiving, sending)
-        finally:
-            if not opened:
-                emit("refused")
-            emit("close")
