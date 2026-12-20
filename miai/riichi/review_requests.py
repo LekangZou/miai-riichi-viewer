@@ -194,7 +194,8 @@ def game_id(log_json: dict) -> str:
     return _digest({"log": log_json.get("log"), "rule": log_json.get("rule"), "name": log_json.get("name")})
 
 
-MAJSOUL_HOSTS = ("game.maj-soul.com", "game.maj-soul.net", "game.mahjongsoul.com", "mahjongsoul.game.yo-star.com")
+MAJSOUL_SHARE_HOST = "game.maj-soul.com"
+MAJSOUL_HOSTS = (MAJSOUL_SHARE_HOST, "game.maj-soul.net", "game.mahjongsoul.com", "mahjongsoul.game.yo-star.com")
 SHARE_HOSTS = "|".join(re.escape(host) for host in ("tenhou.net", "www.tenhou.net", *MAJSOUL_HOSTS))
 WEB_ADDRESS = re.compile(rf"(?:https?://|(?<![\w./])(?=(?:{SHARE_HOSTS})/))[^\s\"'<>，。、；！？（）「」【】]+")
 

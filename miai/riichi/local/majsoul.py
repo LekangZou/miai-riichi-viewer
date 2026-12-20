@@ -32,7 +32,7 @@ from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter, ValidationError
 
 from miai.riichi.game_logs import GameLogs, READ_LINK
-from miai.riichi.review_requests import MAJSOUL, LogOrigins, majsoul_paipu
+from miai.riichi.review_requests import MAJSOUL, MAJSOUL_SHARE_HOST, LogOrigins, majsoul_paipu
 from miai.riichi.wire import ReadLink
 from miai.server.broker.commands import RECEIPT_CHECKED_AT, Receipt, digest
 from miai.server.database import Database
@@ -225,9 +225,9 @@ async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str,
 
 
 async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins: LogOrigins) -> JSONResponse:
-    url = urlsplit(link)
-    query = urlencode({"paipu": majsoul_paipu(url)})
-    link = url._replace(netloc = url.netloc.rsplit("@", 1)[-1], query = query, fragment = "").geturl()
+    # Each regional client shares the same opaque paipu, including the viewing seat.
+    query = urlencode({"paipu": majsoul_paipu(urlsplit(link))})
+    link = f"https://{MAJSOUL_SHARE_HOST}/1/?{query}"
     key = digest(link)
     try:
         async with httpx.AsyncClient(base_url = ORIGIN) as client:

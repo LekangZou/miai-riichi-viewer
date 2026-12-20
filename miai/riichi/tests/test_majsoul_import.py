@@ -491,9 +491,10 @@ def test_cancelled_local_writes_do_not_charge_again(local, monkeypatch, step):
 
 
 @pytest.mark.parametrize('host', MAJSOUL_HOSTS)
-def test_share_details_stay_local_and_do_not_split_an_unfinished_read(local, monkeypatch, host):
+@pytest.mark.parametrize('retry', ['same-host-root', 'canonical'])
+def test_share_details_stay_local_and_do_not_split_an_unfinished_read(local, monkeypatch, host, retry):
     value = 'fixture_a1234_2'
-    share = f'https://{host}/1/?paipu={value}'
+    share = f'https://game.maj-soul.com/1/?paipu={value}'
     paths = []
 
     def site(request):
@@ -507,11 +508,11 @@ def test_share_details_stay_local_and_do_not_split_an_unfinished_read(local, mon
         return httpx.Response(500, json = error_envelope('internal_error', 'Site unavailable'))
 
     async def run():
-        first = f'https://private@{host}/1/?ref=local&paipu={value}&paipu=other#fragment'
+        first = f'http://private@{host}:8080/other/path/?ref=local&paipu={value}&paipu=other#fragment'
         with pytest.raises(PlayerError):
             await majsoul.read_link(first, **local)
         assert local['pending'].lookup(digest(share)) == READ
-        second = f'https://{host}/1/#?paipu=fixture%5Fa1234_2&tracking=local'
+        second = f'https://{host}/#?paipu=fixture%5Fa1234_2&tracking=local' if retry == 'same-host-root' else share
         reply = await majsoul.read_link(second, **local)
         assert json.loads(reply.body) == RECORD
         await reply({'type': 'http'}, AsyncMock(), AsyncMock())
