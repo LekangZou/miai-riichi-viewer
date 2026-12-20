@@ -250,14 +250,6 @@ class JobTable:
             WHERE id = ?""", (worker, now, row['id']))
         return Claim('RUN', dict(self.record(row), worker = worker, started_at = now if row['started_at'] is None else row['started_at']))
 
-    def advance(self, id: str, source: Stage, destination: Stage) -> bool:
-        """Record forward progress only; a rebuild never moves the stage backwards."""
-        with self.connection() as database:
-            changed = database.execute("""UPDATE jobs SET queue = ?, kind = ?, stage_failures = 0,
-                started_at = NULL, worker = NULL WHERE id = ? AND queue = ? AND kind = ?
-                AND state = 'queued'""", (destination.queue, destination.kind, id, source.queue, source.kind)).rowcount
-        return changed == 1
-
     def stage_failure(self, message: JobMessage, stage: Stage, *, timeout: float = 5.) -> bool:
         with self.connection(timeout = timeout) as database:
             changed = database.execute("""UPDATE jobs SET stage_failures = stage_failures + 1
