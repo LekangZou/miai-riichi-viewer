@@ -255,12 +255,37 @@ def test_malformed_acknowledgement_neither_resubmits_nor_replaces_the_receipt(re
     assert local['pending'].lookup(digest(LINK)) == READ
 
 
-@pytest.mark.parametrize(('status', 'code'), [(403, 'human_check_failed'), (429, 'link_limit'), (503, 'log_fetch_busy')])
+@pytest.mark.parametrize(('status', 'code'), [(429, 'link_limit'), (503, 'log_fetch_busy')])
 def test_explicit_refusal_does_not_leave_an_unissued_receipt(read, local, status, code):
     with pytest.raises(PlayerError) as refusal:
         read(httpx.Response(status, json = error_envelope(code, 'Refused')))
     assert refusal.value.code == code
     assert local['pending'].lookup(digest(LINK)) is None
+
+
+def rejected_proof():
+    return httpx.Response(403, json = error_envelope('human_check_failed', 'Refused'))
+
+
+def test_a_replayed_proof_can_already_have_a_receipt(read, local):
+    assert read(rejected_proof(), unknown(499), httpx.Response(202, json = RECEIPT),
+                httpx.Response(200, json = RECORD)) == RECORD
+    assert local['pending'].lookup(digest(LINK)) is None
+
+
+def test_a_rejected_proof_reports_the_refusal_when_the_receipt_remains_unknown(read, local):
+    with pytest.raises(PlayerError) as refusal:
+        read(rejected_proof(), unknown(501))
+    assert refusal.value.code == 'human_check_failed'
+    assert local['pending'].lookup(digest(LINK)) is None
+
+
+def test_a_rejected_proof_keeps_its_receipt_when_the_lookup_cannot_finish(read, local, monkeypatch):
+    monkeypatch.setattr(majsoul, 'time', SimpleNamespace(monotonic = Mock(side_effect = [10., 40.])))
+    with pytest.raises(PlayerError) as refusal:
+        read(rejected_proof(), unknown(500), httpx.ConnectError('offline'))
+    assert refusal.value.code == 'log_fetch_busy'
+    assert local['pending'].lookup(digest(LINK)) == READ
 
 
 def test_no_submission_without_durable_receipt(local, monkeypatch):

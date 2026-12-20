@@ -33,7 +33,6 @@ from pydantic import TypeAdapter, ValidationError
 
 from miai.riichi.game_logs import GameLogs, READ_LINK
 from miai.riichi.review_requests import MAJSOUL, MAJSOUL_SHARE_HOST, LogOrigins, majsoul_paipu
-from miai.riichi.wire import ReadLink
 from miai.server.broker.commands import RECEIPT_CHECKED_AT, Receipt, digest
 from miai.server.database import Database
 from miai.server.errors import AnalysisRefusal, PlayerError
@@ -136,12 +135,14 @@ def retry_receipt(response: httpx.Response) -> bool:
     return False
 
 
+def unknown_receipt(response: httpx.Response) -> bool:
+    return response.status_code == 404 and ERROR.validate_json(response.content)["detail"]["code"] == "invalid_request"
+
+
 def awaiting_admission(response: httpx.Response, read: PendingRead) -> bool:
     # A lost POST can commit after an early lookup. Only the site's clock, observed
     # while admission was excluded, can establish that this receipt can no longer arrive.
-    return (response.status_code == 404
-            and ERROR.validate_json(response.content)["detail"]["code"] == "invalid_request"
-            and int(response.headers[RECEIPT_CHECKED_AT]) <= read.expires_at)
+    return unknown_receipt(response) and int(response.headers[RECEIPT_CHECKED_AT]) <= read.expires_at
 
 
 async def result(client: httpx.AsyncClient, read: PendingRead) -> httpx.Response:
@@ -201,7 +202,7 @@ async def solve(challenge: altcha.Challenge) -> altcha.Solution:
 
 
 async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str,
-                key: bytes) -> tuple[PendingRead, ReadLink | None]:
+                key: bytes) -> tuple[PendingRead, httpx.Response | None]:
     """Save the signed receipt before sending. Other windows and later sessions only look up that read."""
     async with pending.database.exclusive("link:" + key.hex()):
         existing = await asyncio.to_thread(pending.lookup, key)
@@ -226,7 +227,7 @@ async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str,
             await run_threaded(pending.release, key, token)
             raise
 
-        async def submit() -> ReadLink | None:
+        async def submit() -> httpx.Response | None:
             try:
                 response = await post(client, "/api/logs", body, {"X-Miai-Proof": proof}, reader)
             except PlayerError:
@@ -237,9 +238,13 @@ async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str,
                 return None
             if retry_receipt(response):
                 return None
+            # The proof may have been consumed by another delivery of this POST.
+            # Reconcile after releasing the local lock so a disconnect can stop polling.
+            if response.status_code == 403:
+                return response
             await check_read(response, pending, key, token)
             if response.status_code != 202:
-                return READ_LINK.validate_json(response.content)
+                return response
             if RECEIPT.validate_json(response.content)["receipt"] != token:
                 raise ValueError("The site acknowledged a different read.")
             return None
@@ -254,11 +259,14 @@ async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins
     key = digest(link)
     try:
         async with httpx.AsyncClient(base_url = ORIGIN) as client:
-            read, answer = await begin(client, pending, link, key)
-            if answer is None:
-                response = await result(client, read)
+            read, response = await begin(client, pending, link, key)
+            if response is None or response.status_code == 403:
+                observed = await result(client, read)
+                # Preserve the proof refusal only if the site established that no read was admitted.
+                if response is None or not unknown_receipt(observed):
+                    response = observed
                 await check_read(response, pending, key, read.receipt)
-                answer = READ_LINK.validate_json(response.content)
+            answer = READ_LINK.validate_json(response.content)
     except PlayerError:
         raise
     except (httpx.HTTPError, KeyError, AttributeError, TypeError, ValueError) as error:
