@@ -217,12 +217,18 @@ async def disconnected_page(local, close):
 
 
 def test_disconnecting_during_proof_stops_waiting_without_submitting(local, monkeypatch):
-    release = Event()
+    release, stopped = Event(), Event()
     async def run():
         loop, close = asyncio.get_running_loop(), asyncio.Event()
-        def solve(challenge):
+        def solve(challenge, derive):
+            derive(challenge.parameters, b'', b'')
             loop.call_soon_threadsafe(close.set)
             assert release.wait(5)
+            try:
+                derive(challenge.parameters, b'', b'')
+            except asyncio.CancelledError:
+                stopped.set()
+                raise
             return Mock()
         def site(request):
             assert request.url.path == '/api/logs/challenge'
@@ -234,6 +240,8 @@ def test_disconnecting_during_proof_stops_waiting_without_submitting(local, monk
         finally:
             release.set()
     asyncio.run(run())
+    assert stopped.is_set()
+    majsoul.altcha.derive_key_pbkdf2.assert_called_once()
     majsoul.altcha.Payload.assert_not_called()
     assert local['pending'].lookup(digest(LINK)) is None
 

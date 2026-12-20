@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import asyncio
+from threading import Event
 import time
 from typing import get_args
 
@@ -117,6 +118,25 @@ async def check_read(response: httpx.Response, pending: PendingReads, key: bytes
         raise
 
 
+async def solve(challenge: altcha.Challenge) -> altcha.Solution:
+    """Cancel at the next ALTCHA derivation when the window stops reading."""
+    stopped = Event()
+
+    def derive(parameters: altcha.ChallengeParameters, salt: bytes, password: bytes) -> bytes:
+        if stopped.is_set():
+            raise asyncio.CancelledError
+        return altcha.derive_key_pbkdf2(parameters, salt, password)
+
+    try:
+        solution = await asyncio.to_thread(altcha.solve_challenge, challenge, derive)
+    except asyncio.CancelledError:
+        stopped.set()
+        raise
+    if solution is None:
+        raise PlayerError("human_check_failed", "The link check did not complete.")
+    return solution
+
+
 async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str, key: bytes) -> tuple[str, ReadLink | None]:
     """Save the signed receipt before sending. Other windows and later sessions only look up that read."""
     async with pending.database.exclusive("link:" + key.hex()):
@@ -128,9 +148,7 @@ async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str, key
         check(offered)
         challenge = altcha.Challenge.from_dict(offered.json())
         token = RECEIPT.validate_python(challenge.parameters.data)["receipt"]
-        solution = await asyncio.to_thread(altcha.solve_challenge, challenge)
-        if solution is None:
-            raise PlayerError("human_check_failed", "The link check did not complete.")
+        solution = await solve(challenge)
         proof = altcha.Payload(challenge, solution).to_base64()
 
         async def submit() -> tuple[str, ReadLink | None]:
