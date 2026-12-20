@@ -17,6 +17,7 @@
 // The packaged runtime is replaceable. Every installation for this user shares one library.
 import { app, BrowserWindow, dialog, Menu, net, protocol, screen, shell as systemShell } from 'electron';
 import about from './about.json' with { type: 'json' };
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdirSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -75,7 +76,33 @@ async function start() {
 
 // Keep the installed HTTP origin for cookies and storage. Only files in the
 // built frontend can be served locally. No request supplies a filesystem path.
-function serveFrontend(address, ready) {
+function serveFrontend(address, ready, shutdown) {
+  // Chromium aborts the renderer request without signalling the protocol handler.
+  // Tie its loopback fetch to the owning window and the lifetime of this read.
+  const reads = new Map();
+  app.on('web-contents-created', (_event, contents) => {
+    let active;
+    function close() {
+      if (!active) return;
+      reads.get(active).abort();
+      reads.delete(active);
+      active = undefined;
+    }
+    contents.ipc.handle('viewer:open-read', () => {
+      close();
+      active = randomUUID();
+      reads.set(active, new AbortController());
+      return active;
+    });
+    contents.ipc.on('viewer:close-read', (_event, id) => {
+      if (id === active) close();
+    });
+    contents.on('did-start-navigation', details => {
+      if (details.isMainFrame && !details.isSameDocument) close();
+    });
+    contents.on('render-process-gone', close);
+    contents.once('destroyed', close);
+  });
   const origin = new URL(address).origin;
   const root = new URL('../frontend/dist/', import.meta.url);
   const assets = new Map();
@@ -98,16 +125,24 @@ function serveFrontend(address, ready) {
       return net.fetch(entry);
     }
     if (!await ready || request.signal.aborted) return Response.error();
-    return net.fetch(request, { bypassCustomProtocolHandlers: true });
+    const id = request.headers.get('x-miai-local-read');
+    let signal = request.signal;
+    if (id !== null) {
+      const read = reads.get(id);
+      if (!read) return Response.error();
+      request.headers.delete('x-miai-local-read');
+      signal = AbortSignal.any([signal, read.signal, shutdown]);
+    }
+    return net.fetch(request, { bypassCustomProtocolHandlers: true, signal });
   });
 }
 
-function prepareDesktop(address, ready) {
+function prepareDesktop(address, ready, shutdown) {
   const local = url => new URL(url).origin === new URL(address).origin;
   Menu.setApplicationMenu(mac ? Menu.buildFromTemplate([
     { role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' },
   ]) : null);
-  serveFrontend(address, ready);
+  serveFrontend(address, ready, shutdown);
   const updates = serveSettings(data, models, python, paths.program, ready);
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
   const unit = Math.floor(Math.min(80, width / 16, height / 9));
@@ -174,7 +209,7 @@ async function showHome(window, address, server) {
 async function launch(server, address) {
   try {
     const ready = server.ready();
-    const { window, updates } = prepareDesktop(address, ready);
+    const { window, updates } = prepareDesktop(address, ready, server.shutdown);
     await Promise.all([showHome(window, address, server), ready]);
     if (!server.stopping) void updates.start();
     await server.finished;

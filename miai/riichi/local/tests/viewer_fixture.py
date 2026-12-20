@@ -17,6 +17,7 @@
 # Reserved.
 """A tiny viewer process for the Node and Electron lifecycle tests."""
 
+import asyncio
 from contextlib import asynccontextmanager
 import json
 from pathlib import Path
@@ -78,9 +79,15 @@ async def services() -> dict:
 
 
 @app.post('/api/logs')
-async def logs(body: dict) -> dict:
+async def logs(request: Request, body: dict) -> dict:
+    assert 'x-miai-local-read' not in request.headers
     with (data / 'links').open('a') as output:
         print(body['link'], file = output)
+    while (data / 'hold-link').exists():
+        if await request.is_disconnected():
+            (data / 'cancelled').touch()
+            break
+        await asyncio.sleep(.01)
     answer = json.loads((data / 'link-answer.json').read_bytes())
     if answer is None:
         raise player_http_error(502, 'log_fetch_failed', 'Cannot read this game.')

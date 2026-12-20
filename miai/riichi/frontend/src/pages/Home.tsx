@@ -23,7 +23,7 @@ import {
   useErrorText,
   useStrings,
 } from '@miai/ui';
-import { askReview, createRoom, readLink, tableRequest } from '../api';
+import { askReview, createRoom, tableRequest } from '../api';
 import type { GameLength } from '../api';
 import { leaveTables, liveSessions } from './LiveRoom';
 import { useRequestCheck } from '../requestCheck';
@@ -37,9 +37,10 @@ import type { LibraryEntry } from '../library';
 import { strings } from '../i18n';
 import { reviewerLabels } from '../reviewerLabels';
 import { editorPath, readReviewLog } from '../recordLink';
+import { useRecordInput } from '../useRecordInput';
 import { playMemory } from '../board/playMemory';
-import { canReadLink, logPlayers, modeAcross, modesFor, pastedKind, pastedLog, pastedReview, stillTyped } from '../review/review';
-import type { Players, ReviewMode, TenhouLog } from '../review/review';
+import { logPlayers, modeAcross, modesFor, stillTyped } from '../review/review';
+import type { Players, ReviewMode } from '../review/review';
 import PlayerSwitch from './PlayerSwitch';
 
 /** The home page of the desktop app and of the local viewer in a browser. */
@@ -55,9 +56,6 @@ export default function Home(props: HomeProps): JSX.Element {
   const t = useStrings(strings);
   const { library } = useStrings(reviewerLabels);
   const errorText = useErrorText();
-  const [text, setText] = React.useState('');
-  const [linkLog, setLinkLog] = React.useState<TenhouLog | null>(null);
-  const [seat, setSeat] = React.useState<number | null>(null);
   // Selections belong to a table size, even when both catalogs use the same names.
   const [selections, setSelections] = React.useState<Record<Players, readonly string[]>>({
     3: [modesFor(3)[2]], 4: [modesFor(4)[2]],
@@ -76,27 +74,10 @@ export default function Home(props: HomeProps): JSX.Element {
     window.addEventListener('focus', read);
     return () => { live = false; window.removeEventListener('focus', read); };
   }, []);
-  const [busy, setBusy] = React.useState<'link' | 'review' | null>(null);
-  // The last request's error, shown beside the button that sent it.
-  const [error, setError] = React.useState<{ at: 'link' | 'review'; text: string } | null>(null);
   const check = useRequestCheck();
-  const [tab, setTab] = React.useState(props.tab);
-  // Whether the log field was left: past that, text that reads as nothing is called wrong even if unfinished.
-  const [left, setLeft] = React.useState(false);
-  // Set by a paste, for the change it makes: a pasted link is read at once, a typed one by its button.
-  const pasting = React.useRef(false);
-  // Counts link reads and edits, so only the newest read's answer, for the text still there, is shown.
-  const asked = React.useRef(0);
-  const importing = React.useRef<AbortController | null>(null);
   const reviewing = React.useRef<AbortController | null>(null);
   React.useEffect(() => () => {
-    importing.current?.abort();
     reviewing.current?.abort();
-  }, []);
-  React.useEffect(() => {
-    const follow = () => setTab(window.location.pathname === '/play' ? 'play' : 'review');
-    window.addEventListener('popstate', follow);
-    return () => window.removeEventListener('popstate', follow);
   }, []);
   const seatLabel = React.useId();
   // The Play tab starts from the last table's settings.
@@ -142,11 +123,9 @@ export default function Home(props: HomeProps): JSX.Element {
     }
   }
 
-  const pasted = pastedLog(text);
-  const log = pasted ?? linkLog;
-  const kind = pastedKind(text);
+  const { tab, onTab, text, kind, log, seat, setSeat, busy, setBusy, error, setError,
+          left, setLeft, onPaste, onChange, canRead, read, openGame } = useRecordInput(props.tab, check, services, onPlayers, readReviewLog);
   const majsoulDisabled = services?.majsoul_links === false;
-  const linkReady = canReadLink(kind, services) || (kind === 'majsoul' && services === null);
   const unread = kind === 'neither' && text.trim() !== '' && (left || !stillTyped(text))
     ? (text.trim().startsWith('{') ? t.notALog : t.notALink)
     : kind === 'majsoul' && majsoulDisabled ? t.majsoulLogOnly : null;
@@ -182,108 +161,13 @@ export default function Home(props: HomeProps): JSX.Element {
     return typeof name === 'string' && name.length ? name : `${t.player} ${i + 1}`;
   }) : null;
 
-  // The tab is in the address too (App reads `/play` as the Play tab), without a step of its own in the history.
-  function onTab(next: 'play' | 'review'): void {
-    importing.current?.abort();
-    if (importing.current) setBusy(null);
-    setTab(next);
-    window.history.replaceState(window.history.state, '', `${next === 'play' ? '/play' : '/'}${window.location.search}`);
-  }
-
-  function onText(value: string): void {
-    const fromPaste = pasting.current;
-    pasting.current = false;
-    setText(value);
-    setLinkLog(null);
-    setError(null);
-    setLeft(false);
-    importing.current?.abort();
-    asked.current += 1;
-    if (busy === 'link') setBusy(null);
-    const next = pastedLog(value);
-    if (next === null) setSeat(null);
-    else {
-      const count = logPlayers(next);
-      onPlayers(count);
-      if (seat !== null && seat >= count) setSeat(null);
-    }
-    if (fromPaste) {
-      const source = pastedKind(value);
-      if (source === 'review') void onOpenReview(value);
-      if (busy !== 'review' && (source === 'link' || source === 'majsoul')) void onReadLink(value);
-    }
-  }
-
-  async function onOpenReview(link: string): Promise<void> {
-    const path = pastedReview(link)!;
-    importing.current?.abort();
-    const request = new AbortController();
-    importing.current = request;
-    setBusy('link');
-    setError(null);
-    // The game and seat the review is of fill the form; the models chosen here analyse it once asked.
-    try {
-      const record = await readReviewLog(path, request.signal);
-      if (!request.signal.aborted) {
-        setLinkLog(record.log);
-        onPlayers(logPlayers(record.log));
-        setSeat(record.seat);
-      }
-    } catch {
-      if (!request.signal.aborted) setError({ at: 'link', text: t.reviewImportFailed });
-    } finally {
-      if (!request.signal.aborted) setBusy(null);
-      if (importing.current === request) importing.current = null;
-    }
-  }
-
-  function onPaste(): void {
-    pasting.current = true;
-    // A paste that changes nothing makes no change event: the flag goes with the paste either way.
-    window.setTimeout(() => { pasting.current = false; }, 0);
-  }
-
-  async function onReadLink(link: string): Promise<void> {
-    const reading = ++asked.current;
-    setBusy('link');
-    setError(null);
-    try {
-      if (pastedKind(link) === 'majsoul') {
-        const configured = services ?? await check.configuration();
-        if (reading !== asked.current || !configured.majsoul_links) return;
-      }
-      const answer = await readLink(link.trim(), check.headers);
-      if (reading !== asked.current) return;
-      // The server declares the log it read as an open object; it is the tenhou.net/6 log the link names.
-      const record = answer.log as TenhouLog;
-      setLinkLog(record);
-      onPlayers(logPlayers(record));
-      setSeat(answer.seat);
-    } catch (e) {
-      if (reading !== asked.current) return;
-      setError({ at: 'link', text: errorText(e) });
-    } finally {
-      if (reading === asked.current) setBusy(null);
-    }
-  }
-
   // A game opened from the desktop library: its history entry names it (Library.tsx), and it loads as pasted JSON
   // does, its size setting the seats. Back and Forward to this entry mount the page again and load it again.
   React.useEffect(() => {
     if (!desktop) return;
     const libraryGame = (window.history.state as { libraryGame?: Pick<LibraryEntry, 'id'> } | null)?.libraryGame;
     if (libraryGame === undefined) return;
-    const reading = ++asked.current;
-    setBusy('link');
-    desktop.gameLog(libraryGame.id).then(record => {
-      if (reading !== asked.current) return;
-      onText(JSON.stringify(record));
-      setBusy(null);
-    }, () => {
-      if (reading !== asked.current) return;
-      setError({ at: 'link', text: t.libraryLoadFailed });
-      setBusy(null);
-    });
+    void openGame(desktop.gameLog(libraryGame.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per mount, that is per history entry; a language change must not reload it
   }, []);
 
@@ -352,14 +236,13 @@ export default function Home(props: HomeProps): JSX.Element {
         <label className="field">
           <span>{t.gameLog}</span>
           <textarea rows={2} value={text} spellCheck={false} placeholder={majsoulDisabled ? t.tenhouReviewHint : t.reviewHint}
-            onPaste={onPaste} onChange={e => onText(e.target.value)} onBlur={() => setLeft(true)} />
+            onPaste={onPaste} onChange={e => onChange(e.target.value)} onBlur={() => setLeft(true)} />
         </label>
         {/* Always in its place: usable only for a link not read yet. The check opens under it when needed. */}
         <div className="log-actions">
           {desktop && <a className="secondary-button" href="/library" onClick={e => { e.preventDefault(); props.navigate('/library'); }}>{library}</a>}
           <ActionWithError error={error?.at === 'link' ? error.text : unread}>
-            <button type="button" className="secondary-button" disabled={kind === 'review' ? busy !== null || linkLog !== null : !linkReady || linkLog !== null || busy !== null}
-              onClick={() => (kind === 'review' ? onOpenReview(text) : onReadLink(text))}>
+            <button type="button" className="secondary-button" disabled={!canRead} onClick={read}>
               {busy === 'link' ? t.readingLink : t.readLink}
             </button>
           </ActionWithError>

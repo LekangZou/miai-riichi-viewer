@@ -20,10 +20,11 @@ other processes wrote."""
 from __future__ import annotations
 
 import asyncio
+from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass
 import json
 import time
-from typing import Awaitable, Callable
+from typing import TYPE_CHECKING, Awaitable, Callable
 import urllib.parse
 
 from fastapi import FastAPI, Request, Response
@@ -50,9 +51,16 @@ from miai.server.errors import PlayerError, service_unavailable_response
 from miai.server.protocol import PageRouter
 from miai.server.faults import Faults
 
+if TYPE_CHECKING:
+    from miai.riichi.backend import Backend
+    from miai.riichi.table_commands import TableGateway
+
 MAIN, FETCH = "riichi.prepared.v4", "riichi.fetch.v2"
 EDIT = "riichi.prepared.edit.v4"
 INTERACTIVE = 'riichi.prepare.interactive.v5'
+
+
+BranchDeal = Callable[[list[dict], int, str], dict[str, list[int]]]
 
 
 @dataclass
@@ -66,11 +74,26 @@ class GatewayState:
     logs: GameLogs
     faults: Faults
     request_facts: Callable[[Request], dict]
-    branch_deal: Callable[[list[dict], int, str], dict[str, list[int]]]
+    branch_deal: BranchDeal
     clock: Callable[[], float] = time.time
 
     def asker(self, request: Request, game: str, ask: Ask) -> Asker:
         return Asker(self.admission.address(request), game, ask, self.request_facts(request))
+
+
+async def open_gateway(connections: AsyncExitStack, app: FastAPI, backend: Backend, *, tables: TableGateway | None,
+                       counters: LinkCounters, branch_deal: BranchDeal) -> Publisher:
+    """Open the shared publisher before table subscriptions and keep it until they have closed."""
+    reviews = await connections.enter_async_context(backend.connected())
+    publisher = reviews.publisher
+    app.state.reviews = reviews
+    app.state.gateway = GatewayState(reviews, Commands(backend.jobs.database), publisher, backend.admission,
+                                     counters, LogOrigins(backend.jobs.database), backend.logs, backend.faults,
+                                     backend.request_facts, branch_deal)
+    if tables is not None and tables.commands.client is None:
+        tables.commands.connect(publisher)
+        connections.callback(tables.commands.disconnect, publisher)
+    return publisher
 
 
 AnalysisModel = Callable[[ReviewRun | EditReview, dict], str | None]

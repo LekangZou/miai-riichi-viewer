@@ -20,20 +20,49 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import get_args
 
 import altcha
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
+from miai.riichi.game_logs import GameLogs
+from miai.riichi.review_requests import MAJSOUL, LogOrigins
 from miai.riichi.wire import ReadLink
 from miai.riichi.worker.records import READ_LINK
-from miai.server.broker.commands import Receipt
-from miai.server.errors import PlayerError
+from miai.server.broker.commands import Receipt, digest
+from miai.server.database import Database
+from miai.server.errors import AnalysisRefusal, PlayerError
+from miai.server.inference import run_threaded
 from miai.server.wire import ErrorEnvelope
 
 ORIGIN = "https://riichi.miai.moe"
 ERROR = TypeAdapter(ErrorEnvelope)
 RECEIPT = TypeAdapter(Receipt)
+
+
+class PendingReads:
+    """The private site receipt for an unfinished import, keyed by the entire share including its seat."""
+
+    def __init__(self, database: Database) -> None:
+        self.database = database
+        with database.connection() as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS desktop_link_receipts (
+                link_digest BLOB PRIMARY KEY, receipt TEXT NOT NULL)""")
+
+    def lookup(self, key: bytes) -> Receipt | None:
+        with self.database.connection() as conn:
+            row = conn.execute("SELECT receipt FROM desktop_link_receipts WHERE link_digest = ?", (key,)).fetchone()
+            return None if row is None else Receipt(receipt = row[0])
+
+    def save(self, key: bytes, receipt: str) -> None:
+        with self.database.write_transaction() as conn:
+            conn.execute("INSERT INTO desktop_link_receipts VALUES (?, ?)", (key, receipt))
+
+    def release(self, key: bytes, receipt: str) -> None:
+        # Another window might already have finished this read and started a new one.
+        with self.database.write_transaction() as conn:
+            conn.execute("DELETE FROM desktop_link_receipts WHERE link_digest = ? AND receipt = ?", (key, receipt))
 
 
 def check(response: httpx.Response) -> None:
@@ -55,7 +84,7 @@ def retry_receipt(response: httpx.Response) -> bool:
     return False
 
 
-async def result(client: httpx.AsyncClient, receipt: str) -> ReadLink:
+async def result(client: httpx.AsyncClient, receipt: str) -> httpx.Response:
     """Across a server handover retry only the read, never the submission."""
     unavailable = None
     while True:
@@ -71,30 +100,71 @@ async def result(client: httpx.AsyncClient, receipt: str) -> ReadLink:
                 raise PlayerError("log_fetch_busy", "The game record service is unavailable.")
             await asyncio.sleep(1)
             continue
-        check(response)
         if response.status_code != 202:
-            return READ_LINK.validate_json(response.content)
+            return response
         unavailable = None
         await asyncio.sleep(.1)
 
 
-async def read_link(link: str) -> ReadLink:
-    body = {"link": link}
-    try:
-        async with httpx.AsyncClient(base_url = ORIGIN) as client:
-            offered = await client.post("/api/logs/challenge", json = body)
-            check(offered)
-            challenge = altcha.Challenge.from_dict(offered.json())
-            solution = await asyncio.to_thread(altcha.solve_challenge, challenge)
-            if solution is None:
-                raise PlayerError("human_check_failed", "The link check did not complete.")
-            proof = altcha.Payload(challenge, solution).to_base64()
+async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str, key: bytes) -> Receipt | ReadLink:
+    """Serialize submission across windows. Once the POST starts, save its receipt even if the window closes."""
+    async with pending.database.exclusive("link:" + key.hex()):
+        existing = await asyncio.to_thread(pending.lookup, key)
+        if existing is not None:
+            return existing
+        body = {"link": link}
+        offered = await client.post("/api/logs/challenge", json = body)
+        check(offered)
+        challenge = altcha.Challenge.from_dict(offered.json())
+        solution = await asyncio.to_thread(altcha.solve_challenge, challenge)
+        if solution is None:
+            raise PlayerError("human_check_failed", "The link check did not complete.")
+        proof = altcha.Payload(challenge, solution).to_base64()
+
+        async def submit() -> Receipt | ReadLink:
             response = await client.post("/api/logs", json = body, headers = {"X-Miai-Proof": proof})
             check(response)
-            if response.status_code == 202:
-                return await result(client, RECEIPT.validate_json(response.content)["receipt"])
-            return READ_LINK.validate_json(response.content)
+            if response.status_code != 202:
+                return READ_LINK.validate_json(response.content)
+            accepted = RECEIPT.validate_json(response.content)
+            await asyncio.to_thread(pending.save, key, accepted["receipt"])
+            return accepted
+
+        sending = asyncio.create_task(submit())
+        try:
+            return await asyncio.shield(sending)
+        except asyncio.CancelledError:
+            await sending
+            raise
+
+
+async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins: LogOrigins) -> ReadLink:
+    key = digest(link)
+    try:
+        async with httpx.AsyncClient(base_url = ORIGIN) as client:
+            started = await begin(client, pending, link, key)
+            if "receipt" in started:
+                response = await result(client, started["receipt"])
+                try:
+                    check(response)
+                except PlayerError as error:
+                    # A generic site error does not establish the outcome of this particular command.
+                    if error.code in get_args(AnalysisRefusal):
+                        await run_threaded(pending.release, key, started["receipt"])
+                    raise
+                answer = READ_LINK.validate_json(response.content)
+            else:
+                answer = started
     except PlayerError:
         raise
     except (httpx.HTTPError, KeyError, AttributeError, TypeError, ValueError) as error:
         raise PlayerError("log_fetch_failed", "Could not read the game record.") from error
+
+    def keep() -> None:
+        logs.put(answer["log"])
+        origins.note(answer["log"], MAJSOUL)
+        if "receipt" in started:
+            pending.release(key, started["receipt"])
+
+    await run_threaded(keep)
+    return answer

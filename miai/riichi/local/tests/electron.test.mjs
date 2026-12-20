@@ -23,6 +23,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { checkout } from '../viewer.mjs';
 
@@ -120,6 +121,67 @@ test('a Mahjong Soul link fills the local form and only selects a seat the link 
     await panel.locator('button[title="Four"]').waitFor();
     assert.deepEqual(readFileSync(join(data, 'links'), 'utf8').trim().split('\n'), [link + '_a1', link, link]);
   } finally {
+    await viewer.close();
+  }
+});
+
+test('switching tabs and replacing a link cancel the read without losing the next seat', { timeout: 30000 }, async t => {
+  const data = mkdtempSync(join(tmpdir(), 'viewer-read-'));
+  t.after(() => rmSync(data, { recursive: true }));
+  const hold = join(data, 'hold-link');
+  const cancelled = join(data, 'cancelled');
+  const link = 'https://game.maj-soul.com/1/?paipu=fixture';
+  const log = { name: ['East', 'South', 'West'], log: [Array(14).fill([])] };
+  writeFileSync(join(data, 'link-answer.json'), JSON.stringify({ log, seat: 1 }));
+  const viewer = await _electron.launch({
+    executablePath: process.env.ELECTRON, cwd: checkout, chromiumSandbox: true,
+    args: ['miai/riichi/local/main.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'],
+  });
+  async function observed(file) {
+    const until = Date.now() + 4000;
+    while (!existsSync(file) && Date.now() < until) await delay(10);
+    assert.ok(existsSync(file), file);
+  }
+  try {
+    const page = await viewer.firstWindow();
+    const input = page.locator('textarea');
+    const reader = page.locator('.log-actions button');
+    await page.locator('section:not([hidden]) .model-pair').waitFor();
+    writeFileSync(hold, '');
+    await input.fill(link);
+    await reader.click();
+    await observed(join(data, 'links'));
+    await page.locator('.home-tabs button').last().click();
+    await observed(cancelled);
+    await page.locator('.home-tabs button').first().click();
+    assert.equal(await input.inputValue(), link);
+    assert.ok(await reader.isEnabled());
+    rmSync(cancelled);
+    rmSync(join(data, 'links'));
+    await reader.click();
+    await observed(join(data, 'links'));
+    await input.fill(link + '_a2');
+    await observed(cancelled);
+    assert.equal(await page.getByRole('alert').count(), 0);
+    rmSync(hold);
+    await reader.click();
+    await page.locator('button[title="South"][aria-pressed=true]').waitFor();
+    assert.equal(await input.inputValue(), link + '_a2');
+
+    writeFileSync(hold, '');
+    for (const action of ['reload', 'quit']) {
+      rmSync(cancelled);
+      rmSync(join(data, 'links'));
+      await input.fill(link);
+      await reader.click();
+      await observed(join(data, 'links'));
+      if (action === 'reload') await page.reload();
+      else await viewer.evaluate(({ app }) => app.quit());
+      await observed(cancelled);
+    }
+    await observed(join(data, 'drained'));
+  } finally {
+    rmSync(hold, { force: true });
     await viewer.close();
   }
 });

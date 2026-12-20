@@ -16,14 +16,22 @@
 // Reserved.
 import { ServerError, createApi } from '@miai/ui';
 import type { RequestHeaders } from '@miai/ui';
+import { desktop } from './desktop';
 import type { BotMode, EditRequest, Paths, RoomMode, TableRequest } from './generated/contract';
 import type { Belief, MjaiEvent, Players, ReviewMode, TenhouLog } from './review/review';
 
 /** Every route this game's pages call, typed by the contract its servers keep (miai/riichi/contract.json). */
 const api = createApi<Paths>();
 
-export function readLink(link: string, headers: RequestHeaders) {
-  return api('POST /api/logs', { body: { link }, headers });
+export async function readLink(link: string, headers: RequestHeaders, signal: AbortSignal) {
+  const read = await desktop?.openRead();
+  try {
+    signal.throwIfAborted();
+    const prepare = read ? async () => ({ ...await headers(), 'x-miai-local-read': read.id }) : headers;
+    return await api('POST /api/logs', { body: { link }, headers: prepare, signal });
+  } finally {
+    read?.close();
+  }
 }
 
 export function askReview(log: TenhouLog, seat: number, mode: ReviewMode, headers: RequestHeaders, signal: AbortSignal) {

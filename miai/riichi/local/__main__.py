@@ -40,6 +40,7 @@ from miai.riichi.local.analysis import (DesktopBackend, DesktopHandlers, Desktop
 from miai.riichi.local.bot_connection import Connections
 from miai.riichi.broker_game import RIICHI
 from miai.riichi.game_logs import GameLogs, GameSources
+from miai.riichi.local.majsoul import PendingReads
 from miai.riichi.local.opponents import Bindings, DesktopTables, TableOpponents
 from miai.riichi.local.packages import installed
 from miai.riichi.local.records import LocalSender, logging_to
@@ -53,7 +54,7 @@ from miai.riichi.seat_identity import room_seat_ids_in
 from miai.riichi.table_commands import TableGateway, table_bots
 from miai.riichi.server.app import PLAYER_PATHS, create_app
 from miai.server.spa import mount_spa
-from miai.riichi.table_worker import table_resources
+from miai.riichi.table_worker import TableCommandHandler, table_resources
 from miai.riichi.worker.pools import ReviewModel, analysis_pool, assemble_review_model, preparation_pool
 from miai.riichi.worker.records import TenhouRecords, fetch_worker
 from miai.riichi.worker.tenhou_mjlog import fetch_mjlog
@@ -167,7 +168,7 @@ async def workers(runtime: Runtime, client: LocalClient, rooms: LocalRooms, stor
                 tables, client, worker, pool_name = pool, model = seats)))
         await start(await stack.enter_async_context(table_resources(
             tables, client, worker, identity = running_commit(), seats = admission,
-            bus = rooms, make_service = tables_factory)))
+            bus = rooms, make_service = tables_factory, make_handler = TableCommandHandler)))
         database = stack.enter_context(closing(Database(Path(game.settings["database"]))))
         collector = group.create_task(sweep_seats(storage, opponents, database))
         stack.callback(collector.cancel)
@@ -224,8 +225,9 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
                                  admission = LocalAdmission(), engines = engines)
         tables = TableGateway.from_settings(config, table_bots(config), admission)
         stack.callback(tables.store.close)
+        read_link = partial(read_desktop_link, pending = PendingReads(jobs.database))
         server = create_app(request_log = sender, request_store = RequestStore(config['requests_dir']), backend = backend,
-                            tables = tables, room_bus = rooms, read_link = read_desktop_link)
+                            tables = tables, room_bus = rooms, read_link = read_link)
         install_model_routes(server.app, tables, engines)
         server.app.mount('/media/riichi', StaticFiles(directory = frontend / 'media' / 'riichi'))
         mount_spa(server.app, frontend_dist = str(frontend), routes = [*PLAYER_PATHS, '/settings', '/library'])

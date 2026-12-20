@@ -27,11 +27,11 @@ export function startViewer(python, data, models, port) {
     env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
   });
   const control = child.stdout;
-  let stopping = false;
+  const shutdown = new AbortController();
   const finished = new Promise((resolve, reject) => {
     child.once('error', reject);
     child.once('close', (code, signal) => {
-      if (stopping && code === 0) resolve();
+      if (shutdown.signal.aborted && code === 0) resolve();
       else reject(new Error(`Viewer server (--port ${port}) exited (${signal ?? code}). See its startup log.`));
     });
   });
@@ -60,10 +60,11 @@ export function startViewer(python, data, models, port) {
       return address;
     },
     finished,
-    get stopping() { return stopping; },
+    shutdown: shutdown.signal,
+    get stopping() { return shutdown.signal.aborted; },
     stop() {
-      if (!stopping) {
-        stopping = true;
+      if (!shutdown.signal.aborted) {
+        shutdown.abort();
         child.stdin.end();
       }
       return finished;

@@ -58,21 +58,35 @@ from miai.server.errors import PlayerError
 from miai.server.protocol import PageRouter
 
 
-async def read_desktop_link(request: Request, text: str) -> Response:
+async def read_desktop_link(request: Request, text: str, *, pending: majsoul.PendingReads) -> Response:
     """Read Mahjong Soul links through the site. Keep the game and any subsequent review local."""
     if urlsplit(text).hostname not in ('game.maj-soul.com', 'game.maj-soul.net', 'game.mahjongsoul.com',
                                        'mahjongsoul.game.yo-star.com'):
         return await read_tenhou(request, text)
     state = request.app.state.gateway
     state.request_facts(request).setdefault('refs', {})['site'] = MAJSOUL
-    answer = await majsoul.read_link(text)
+    reading = asyncio.create_task(majsoul.read_link(text, pending = pending, logs = state.logs, origins = state.origins))
 
-    def keep() -> None:
-        state.logs.put(answer['log'])
-        state.origins.note(answer['log'], MAJSOUL)
+    # FastAPI has consumed the link body. Stop waiting for a challenge or a result when its window goes away.
+    async def disconnected() -> None:
+        while True:
+            if (await request.receive())['type'] == 'http.disconnect':
+                # Cancel before a concurrently finishing proof can submit in the next event loop turn.
+                reading.cancel()
+                return
 
-    await asyncio.to_thread(keep)
-    return JSONResponse(answer)
+    closed = asyncio.create_task(disconnected())
+    try:
+        done, _ = await asyncio.wait((reading, closed), return_when = asyncio.FIRST_COMPLETED)
+        if closed in done:
+            closed.result()
+            return Response(status_code = 499)
+        return JSONResponse(reading.result())
+    finally:
+        closed.cancel()
+        if not reading.cancelling():
+            reading.cancel()
+        await asyncio.gather(closed, reading, return_exceptions = True)
 
 
 @dataclass(frozen = True)

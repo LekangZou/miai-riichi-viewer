@@ -19,6 +19,7 @@
 import asyncio
 from contextlib import closing, contextmanager, ExitStack
 from dataclasses import replace
+from functools import partial
 import hashlib
 from itertools import count
 import json
@@ -28,9 +29,10 @@ import sqlite3
 from threading import Barrier
 import time
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 
 from miai.riichi.tests.table_fakes import fixed_branch_deal
@@ -453,11 +455,45 @@ def test_viewer_reports_only_its_configured_home_services(local_page):
             site_key = None, majsoul_links = True, tenhou_dispatch = False, health = False)
 
 
+def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submission(local_page, tmp_path, monkeypatch):
+    log = json.loads(SAMPLES[0].read_text())
+    link = 'https://game.maj-soul.com/1/?paipu=fixture'
+    share = link + '_a1'
+    calls = []
+    challenge = Mock()
+    challenge.Payload.return_value.to_base64.return_value = 'test-proof'
+    monkeypatch.setattr(majsoul, 'altcha', challenge)
+    monkeypatch.setattr(majsoul, 'time', SimpleNamespace(monotonic = Mock(side_effect = [10., 41.])))
+
+    def site(request):
+        body = json.loads(request.content) if request.method == 'POST' else {}
+        calls.append((request.url.path, body.get('link'), request.headers.get('x-miai-receipt')))
+        if request.url.path == '/api/logs/challenge':
+            return httpx.Response(200, json = {})
+        if request.url.path == '/api/logs':
+            return httpx.Response(202, json = dict(receipt = 'first' if body['link'] == share else 'second'))
+        if len(calls) <= 4:
+            raise httpx.ReadTimeout('offline')
+        return httpx.Response(200, json = dict(log = log, seat = 0 if request.headers['x-miai-receipt'] == 'first' else None))
+
+    monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
+    with local_page() as page:
+        assert page.post('/api/logs', json = dict(link = '雀魂牌谱 ' + share)).status_code == 503
+    with local_page() as page:
+        assert len(calls) == 4  # Opening a viewer does not contact the site.
+        assert page.post('/api/logs', json = dict(link = link)).json() == dict(log = log, seat = None)
+        assert page.post('/api/logs', json = dict(link = share)).json() == dict(log = log, seat = 0)
+        assert page.app.state.gateway.origins.of(log) == MAJSOUL
+    assert [call[1] for call in calls if call[0] == '/api/logs'] == [share, link]
+    assert [call[2] for call in calls if call[0] == '/api/commands'] == ['first', 'first', 'second', 'first']
+    assert len(list((tmp_path / 'library' / 'games').glob('*.json'))) == 1
+
+
 def test_mahjong_soul_links_share_a_local_game_but_keep_their_own_seat(local_page, tmp_path, monkeypatch):
     log = json.loads(SAMPLES[0].read_text())
     answers = [dict(log = log, seat = seat) for seat in (0, None)]
     read = AsyncMock(side_effect = [PlayerError('log_fetch_busy', 'Try again.'), *answers])
-    monkeypatch.setattr(majsoul, 'read_link', read)
+    monkeypatch.setattr(majsoul, 'begin', read)
     link = 'https://game.maj-soul.com/1/?paipu=fixture'
     games = tmp_path / 'library' / 'games'
     with local_page() as page:
@@ -467,7 +503,7 @@ def test_mahjong_soul_links_share_a_local_game_but_keep_their_own_seat(local_pag
         for text, expected in zip(('雀魂牌谱 ' + link + '_a1', link), answers, strict = True):
             result = page.post('/api/logs', json = dict(link = text))
             assert result.status_code == 200 and result.json() == expected
-        assert [call.args for call in read.await_args_list] == [(link,), (link + '_a1',), (link,)]
+        assert [call.args[2] for call in read.await_args_list] == [link, link + '_a1', link]
         assert page.app.state.gateway.origins.of(log) == MAJSOUL
     saved = games / f'{game_id(log)}.json'
     assert list(games.glob('*.json')) == [saved]

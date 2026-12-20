@@ -36,6 +36,10 @@ if (process.isMainFrame) {
         return () => ipcRenderer.removeListener('viewer:maximized', changed);
       },
     },
+    async openRead() {
+      const id = await ipcRenderer.invoke('viewer:open-read');
+      return { id, close: () => ipcRenderer.send('viewer:close-read', id) };
+    },
     library: () => ipcRenderer.invoke('library:list'),
     importGames: () => ipcRenderer.invoke('library:import'),
     gameLog: id => ipcRenderer.invoke('library:log', id),

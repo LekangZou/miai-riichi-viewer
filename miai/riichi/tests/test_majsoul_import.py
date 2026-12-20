@@ -17,15 +17,22 @@
 """Desktop Mahjong Soul imports against a scripted site, with no network or challenge computation."""
 
 import asyncio
+from contextlib import closing
 from functools import partial
 import json
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
 
+from miai.riichi.game_logs import GameLogs
 from miai.riichi.local import majsoul
+from miai.riichi.local.analysis import read_desktop_link
+from miai.riichi.review_requests import LogOrigins
+from miai.server.broker.commands import digest
+from miai.server.database import Database
 from miai.server.errors import PlayerError, error_envelope
 
 LINK = 'https://game.maj-soul.com/1/?paipu=fixture'
@@ -34,10 +41,17 @@ RECEIPT = dict(receipt = 'pending')
 
 
 @pytest.fixture
-def read(monkeypatch):
+def local(monkeypatch, tmp_path):
     challenge = Mock()
     challenge.Payload.return_value.to_base64.return_value = 'test-proof'
     monkeypatch.setattr(majsoul, 'altcha', challenge)
+    with closing(Database(tmp_path / 'viewer.sqlite')) as database:
+        yield dict(pending = majsoul.PendingReads(database), logs = GameLogs(tmp_path / 'games'),
+                   origins = LogOrigins(database))
+
+
+@pytest.fixture
+def read(monkeypatch, local):
     monkeypatch.setattr(majsoul.asyncio, 'sleep', AsyncMock())
     client = httpx.AsyncClient
 
@@ -63,7 +77,7 @@ def read(monkeypatch):
 
         monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(client, transport = httpx.MockTransport(send)))
         try:
-            return asyncio.run(majsoul.read_link(LINK))
+            return asyncio.run(majsoul.read_link(LINK, **local))
         finally:
             assert calls == [('POST', majsoul.ORIGIN + '/api/logs/challenge'), ('POST', majsoul.ORIGIN + '/api/logs')] + [
                 ('GET', majsoul.ORIGIN + '/api/commands')] * (len(responses) - 1)
@@ -86,10 +100,19 @@ def test_proxy_failure_after_acceptance_retries_the_receipt(read, status):
     assert answer == RECORD
 
 
-def test_malformed_service_reply_is_not_a_proxy_outage(read):
+def test_malformed_service_reply_is_not_a_proxy_outage(read, local):
     with pytest.raises(PlayerError) as refusal:
         read(httpx.Response(202, json = RECEIPT), httpx.Response(503, headers = {'X-Miai-Protocol': 'fixture'}))
     assert refusal.value.code == 'log_fetch_failed'
+    assert local['pending'].lookup(digest(LINK)) == RECEIPT
+
+
+@pytest.mark.parametrize(('status', 'code'), [(500, 'internal_error'), (503, 'service_unavailable')])
+def test_a_site_error_is_not_a_final_record_refusal(read, local, status, code):
+    with pytest.raises(PlayerError) as refusal:
+        read(httpx.Response(202, json = RECEIPT), httpx.Response(status, json = error_envelope(code, 'Unavailable')))
+    assert refusal.value.code == code
+    assert local['pending'].lookup(digest(LINK)) == RECEIPT
 
 
 def test_pending_response_resets_the_outage_window(read, monkeypatch):
@@ -100,12 +123,13 @@ def test_pending_response_resets_the_outage_window(read, monkeypatch):
     assert answer == RECORD
 
 
-def test_continuous_outage_ends_with_busy_after_thirty_seconds(read, monkeypatch):
+def test_continuous_outage_ends_with_busy_after_thirty_seconds(read, local, monkeypatch):
     monkeypatch.setattr(majsoul, 'time', SimpleNamespace(monotonic = Mock(side_effect = [10., 39., 40.])))
     with pytest.raises(PlayerError) as refusal:
         read(httpx.Response(202, json = RECEIPT), httpx.ConnectError('offline'), httpx.ReadTimeout('offline'),
              httpx.ReadTimeout('offline'))
     assert refusal.value.code == 'log_fetch_busy'
+    assert local['pending'].lookup(digest(LINK)) == RECEIPT
 
 
 def test_immediate_result_keeps_dealer_viewpoint(read):
@@ -125,7 +149,133 @@ def test_uncertain_or_malformed_response_never_resubmits(read, response):
 
 @pytest.mark.parametrize(('status', 'code'), [(404, 'log_not_found'), (429, 'link_limit'), (502, 'log_fetch_failed'),
                                               (503, 'log_fetch_quota'), (503, 'log_fetch_busy')])
-def test_business_refusals_keep_their_code_and_end_polling(read, status, code):
+def test_business_refusals_keep_their_code_and_end_polling(read, local, status, code):
     with pytest.raises(PlayerError) as refusal:
         read(httpx.Response(202, json = RECEIPT), httpx.Response(status, json = error_envelope(code, 'Refused')))
     assert (refusal.value.code, refusal.value.message) == (code, 'Refused')
+    assert local['pending'].lookup(digest(LINK)) is None
+
+
+def test_a_failed_library_write_keeps_the_original_receipt(read, local, monkeypatch):
+    with monkeypatch.context() as failed:
+        failed.setattr(local['origins'], 'note', Mock(side_effect = OSError('disk full')))
+        with pytest.raises(OSError):
+            read(httpx.Response(202, json = RECEIPT), httpx.Response(200, json = RECORD))
+    assert local['pending'].lookup(digest(LINK)) == RECEIPT
+
+
+async def disconnected_page(local, close):
+    async def receive():
+        await close.wait()
+        return {'type': 'http.disconnect'}
+    gateway = SimpleNamespace(request_facts = lambda request: {}, logs = local['logs'], origins = local['origins'])
+    request = SimpleNamespace(app = SimpleNamespace(state = SimpleNamespace(gateway = gateway)), receive = receive)
+    response = await asyncio.wait_for(read_desktop_link(request, LINK, pending = local['pending']), 3)
+    assert response.status_code == 499
+
+
+def test_disconnecting_during_proof_stops_waiting_without_submitting(local, monkeypatch):
+    release = Event()
+    async def run():
+        loop, close = asyncio.get_running_loop(), asyncio.Event()
+        def solve(challenge):
+            loop.call_soon_threadsafe(close.set)
+            assert release.wait(5)
+            return Mock()
+        def site(request):
+            assert request.url.path == '/api/logs/challenge'
+            return httpx.Response(200, json = {})
+        majsoul.altcha.solve_challenge.side_effect = solve
+        monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
+        try:
+            await disconnected_page(local, close)
+        finally:
+            release.set()
+    asyncio.run(run())
+    majsoul.altcha.Payload.assert_not_called()
+    assert local['pending'].lookup(digest(LINK)) is None
+
+
+def test_disconnect_processed_just_before_proof_completes_does_not_submit(local, monkeypatch):
+    close = asyncio.Event()
+    threaded = asyncio.to_thread
+    paths = []
+    async def finish(fn, *args):
+        if fn is majsoul.altcha.solve_challenge:
+            close.set()
+            await asyncio.sleep(0)
+            return Mock()
+        return await threaded(fn, *args)
+    def site(request):
+        paths.append(request.url.path)
+        return httpx.Response(200, json = {})
+    monkeypatch.setattr(majsoul.asyncio, 'to_thread', finish)
+    monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
+    asyncio.run(disconnected_page(local, close))
+    assert paths == ['/api/logs/challenge']
+
+
+def test_cancellation_during_submission_keeps_the_receipt_before_detaching(local, monkeypatch):
+    async def run():
+        posted = asyncio.Event()
+        respond = asyncio.Event()
+        async def site(request):
+            if request.url.path == '/api/logs/challenge':
+                return httpx.Response(200, json = {})
+            assert request.url.path == '/api/logs'
+            posted.set()
+            await respond.wait()
+            return httpx.Response(202, json = RECEIPT)
+        monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
+        task = asyncio.create_task(majsoul.read_link(LINK, **local))
+        await asyncio.wait_for(posted.wait(), 3)
+        task.cancel()
+        respond.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    asyncio.run(run())
+    assert local['pending'].lookup(digest(LINK)) == RECEIPT
+
+
+def test_disconnecting_during_polling_leaves_only_the_receipt_to_resume(local, monkeypatch):
+    local['pending'].save(digest(LINK), RECEIPT['receipt'])
+    async def run():
+        close = asyncio.Event()
+        def site(request):
+            assert request.method == 'GET' and request.headers['x-miai-receipt'] == RECEIPT['receipt']
+            if not close.is_set():
+                close.set()
+                return httpx.Response(202, json = RECEIPT)
+            return httpx.Response(200, json = RECORD)
+        monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
+        await disconnected_page(local, close)
+        assert local['pending'].lookup(digest(LINK)) == RECEIPT
+        assert await majsoul.read_link(LINK, **local) == RECORD
+        assert local['pending'].lookup(digest(LINK)) is None
+    asyncio.run(run())
+
+
+def test_two_windows_join_one_submission_and_a_late_reply_cannot_clear_a_newer_read(local, monkeypatch):
+    async def run():
+        arrived = asyncio.Event()
+        release = asyncio.Event()
+        async def site(request):
+            if request.url.path == '/api/logs/challenge':
+                return httpx.Response(200, json = {})
+            if request.url.path == '/api/logs':
+                return httpx.Response(202, json = RECEIPT)
+            assert request.headers['x-miai-receipt'] == RECEIPT['receipt']
+            if not arrived.is_set():
+                arrived.set()
+                await release.wait()
+            return httpx.Response(200, json = RECORD)
+        monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
+        first = asyncio.create_task(majsoul.read_link(LINK, **local))
+        await asyncio.wait_for(arrived.wait(), 3)
+        assert await asyncio.wait_for(majsoul.read_link(LINK, **local), 3) == RECORD
+        local['pending'].save(digest(LINK), 'next')
+        release.set()
+        assert await first == RECORD
+        assert local['pending'].lookup(digest(LINK)) == dict(receipt = 'next')
+        majsoul.altcha.solve_challenge.assert_called_once()
+    asyncio.run(run())

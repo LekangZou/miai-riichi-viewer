@@ -110,6 +110,7 @@ async def table_resources(
     seats: MiaiSeats,
     bus: RoomBus,
     make_service: Callable[..., TableService],
+    make_handler: Callable[[TableService], TableCommandHandler],
 ) -> AsyncIterator[TableWorkerProcess]:
     game = runtime.games["riichi"]
     if game.jobs is not None:
@@ -136,7 +137,7 @@ async def table_resources(
         worker = TableWorker(),
         seats = seats,
     )
-    handler = TableCommandHandler(service)
+    handler = make_handler(service)
     worker = Worker(
         client,
         POOL,

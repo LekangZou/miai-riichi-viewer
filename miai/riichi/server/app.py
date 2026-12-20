@@ -29,24 +29,21 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from miai.requests.sender import RequestLogSender
 from miai.requests.store import RequestStore
-from miai.riichi.action_inputs import MJAI_HISTORY
 from miai.riichi.backend import Backend
 from miai.riichi.branch_deals import draw_deal, system_shuffle
 
-from miai.riichi.analysis_routes import GatewayState, install_analysis, install_capabilities
-from miai.riichi.review_requests import LinkCounters, LogOrigins
+from miai.riichi.analysis_routes import install_analysis, install_capabilities, open_gateway
+from miai.riichi.review_requests import LinkCounters
 from miai.riichi.server.review_logs import install_review_logs
 from miai.riichi.server.room_routes import PLAYER_PATHS, TableGatewayAdapter, install_room_routes
-from miai.riichi.server.action_docs import ACTION_API_DESCRIPTION, EXAMPLE_INPUTS
-from miai.riichi.server.action_options import add_options_route
+from miai.riichi.server.action_options import install_actions
 from miai.riichi.table_commands import TableGateway
-from miai.server.action_follow import FollowStats
 from miai.server.broker.commands import Commands, install_commands
 from miai.server.errors import (
     install_error_handlers,
     page_fault_recorder,
 )
-from miai.server.inference import ActionQueryService, BATCH_SECONDS, build_action_router
+from miai.server.inference import BATCH_SECONDS
 from miai.server.lifecycle import GameServer
 from miai.server.page_problems import SOURCE_MAPS, SourceMaps, build_page_problem_router
 from miai.server.protocol import PageProtocol, PageRouter, identity_for
@@ -97,29 +94,8 @@ def create_app(
 
     app.state.faults = faults
     app.state.backend = backend
-    action_follow = FollowStats(request_store, "riichi", MJAI_HISTORY)
-    action_queries = ActionQueryService(
-        backend.seats,
-        follow_stats = action_follow,
-        max_pending = backend.seats.batch_limit,
-        batch_seconds = action_batch_seconds,
-    )
-    app.state.action_queries = action_queries
-    action_router = build_action_router(
-        action_queries,
-        request_log = request_log,
-        follow_stats = action_follow,
-        description = ACTION_API_DESCRIPTION,
-        example_inputs = EXAMPLE_INPUTS,
-    )
-    add_options_route(
-        action_router,
-        action_queries,
-        backend.seats,
-        check = admission.check_options,
-        example_inputs = EXAMPLE_INPUTS,
-    )
-    app.include_router(action_router)
+    install_actions(app, backend, request_log = request_log, request_store = request_store,
+                    batch_seconds = action_batch_seconds)
     install_analysis(app, read_link = read_link)
 
     page = PageRouter()
@@ -142,13 +118,8 @@ def create_app(
         @asynccontextmanager
         async def started(self) -> AsyncIterator[None]:
             async with AsyncExitStack() as connections:
-                app.state.reviews = await connections.enter_async_context(backend.connected())
-                app.state.gateway = GatewayState(app.state.reviews, Commands(backend.jobs.database),
-                    app.state.reviews.publisher, admission, LinkCounters(), LogOrigins(backend.jobs.database),
-                    backend.logs, faults, backend.request_facts, partial(draw_deal, shuffle = system_shuffle))
-                if tables is not None and tables.commands.client is None:
-                    tables.commands.connect(app.state.reviews.publisher)
-                    connections.callback(tables.commands.disconnect, app.state.reviews.publisher)
+                await open_gateway(connections, app, backend, tables = tables, counters = LinkCounters(),
+                                   branch_deal = partial(draw_deal, shuffle = system_shuffle))
                 if kit is not None:
                     await connections.enter_async_context(kit.started())
                 yield
