@@ -22,7 +22,7 @@ from dataclasses import replace
 import json
 from threading import Event
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -32,6 +32,7 @@ from miai.riichi.broker_reviews import BrokerReviews
 from miai.riichi.local.records import LocalSender
 from miai.riichi.messages import Kind, PrepareRun, REVIEW_QUEUE, ReviewRun
 from miai.riichi.review_store import review_stores
+from miai.riichi.worker.process import PoolProcess
 from miai.server.broker.events import JobEvents
 from miai.server.broker.jobs import JobTable, Stage
 from miai.server.broker.local import LocalClient
@@ -41,6 +42,38 @@ from miai.server.broker.topology import Topology
 from miai.server.broker.worker import PROBE_HANDLER, Consumers, DurableHandler, Worker, decode_body
 from miai.server.database import Database
 from miai.server.faults import Faults
+
+
+def test_failed_pool_releases_borrowed_resources_after_the_last_delivery():
+    async def run():
+        started, cancelled, finish = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        delivery = asyncio.create_task(finish.wait())
+        worker = SimpleNamespace(consumers = SimpleNamespace(tasks = {delivery: "work"}),
+                                 start = AsyncMock(), stop = AsyncMock())
+        failure = ConnectionError("consumer failed")
+
+        async def maintain():
+            started.set()
+            try:
+                await finish.wait()
+            finally:
+                cancelled.set()
+
+        async def serve():
+            async with PoolProcess(worker, maintain).resources() as process:
+                await process.start()
+                await started.wait()
+                raise failure
+
+        serving = asyncio.create_task(serve())
+        await asyncio.wait_for(cancelled.wait(), 5.)
+        assert not serving.done() and not delivery.done()
+        finish.set()
+        with pytest.raises(ConnectionError) as raised:
+            await serving
+        assert raised.value is failure and delivery.result()
+        worker.stop.assert_not_awaited()
+    asyncio.run(run())
 
 
 @pytest.mark.parametrize("shared", [False, True])

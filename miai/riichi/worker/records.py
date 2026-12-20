@@ -20,36 +20,29 @@ from __future__ import annotations
 
 from collections import Counter
 from functools import partial
-import threading
 import time
 from typing import Callable, cast
 
 from miai.riichi.game_logs import GameLogs, GameSources, SITE_TITLES
 from miai.riichi.messages import Kind, LogsFetch
-from miai.riichi.review_requests import LogOrigins, TENHOU, refused
+from miai.riichi.review_requests import TENHOU
 from miai.riichi.tenhou import LOG_ID, TenhouLink
+from miai.riichi.worker.record_reads import RecordReads
 from miai.riichi.worker.tenhou_mjlog import read_mjlog
-from miai.server.broker.commands import CommandError, Commands
 from miai.server.broker.messages import Message
 from miai.server.broker.schemas import PROBE
 from miai.server.broker.worker import CommandHandler, Handler, PROBE_HANDLER, Worker
 from miai.server.errors import PlayerError
-from miai.server.slots import SlotCounters
 
 FETCH = "riichi.fetch.v2"
 
 
-class TenhouRecords:
+class TenhouRecords(RecordReads):
     def __init__(self, *, fetch_tenhou: Callable[[TenhouLink], bytes], sources: GameSources,
                  logs: GameLogs, state: dict) -> None:
-        self.fetch_tenhou, self.sources, self.logs, self.state = fetch_tenhou, sources, logs, state
+        super().__init__(sources, logs)
+        self.fetch_tenhou, self.state = fetch_tenhou, state
         self.counts = {TENHOU: Counter()}
-        self.lock = threading.Lock()
-        self.commands = Commands(sources.database)
-        self.origins = LogOrigins(sources.database)
-        self.read = Counter()
-        self.refused = Counter()
-        self.slots = SlotCounters()
 
     def note(self, site: str, cause: str | None) -> None:
         with self.lock:
@@ -57,9 +50,8 @@ class TenhouRecords:
             self.slots.note(site + "." + ("ok" if cause is None else cause), at = time.time())
 
     def snapshot(self) -> dict:
-        return dict(read = dict(self.read), refused = [
-            dict(code = code, site = site, count = count) for (code, site), count in self.refused.most_common()],
-            health = {site: dict(counts) for site, counts in self.counts.items()}, slots = self.slots.snapshot())
+        return dict(self.read_snapshot(), health = {site: dict(counts) for site, counts in self.counts.items()},
+                    slots = self.slots.snapshot())
 
     def record_state(self) -> None:
         with self.lock:
@@ -76,15 +68,8 @@ class TenhouRecords:
         return record
 
     def fetch(self, message: Message, canonical: str) -> dict:
-        body = cast(LogsFetch, message.body)
         try:
-            return self.logs.keep_fetched_link(self.read_game(message), body.source, self.origins,
-                                               read = self.read, lock = self.lock)
-        except PlayerError as error:
-            with self.lock:
-                self.refused[(error.code, body.source)] += 1
-            response = refused(error)
-            raise CommandError(error, response.status_code, response.headers) from error
+            return self.keep_read(message)
         finally:
             self.record_state()
 

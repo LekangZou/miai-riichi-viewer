@@ -107,13 +107,8 @@ async def analysis_pool(runtime: Runtime, client: Transport, worker_id: str, *, 
             store.repair(game.jobs, pool.queues)
         worker = Worker(client, pool_name, worker_id, jobs = game.jobs, faults = game.faults,
             handlers = callbacks, warm_up = warmed, identity = pool_identity(model.hashes), state = state, schemas = runtime.schemas)
-        process = PoolProcess(worker, partial(sweep_forever, store, game.jobs, game.faults))
-        try:
+        async with PoolProcess(worker, partial(sweep_forever, store, game.jobs, game.faults)).resources() as process:
             yield process
-        finally:
-            await process.stop_maintenance()
-            if process.consumers.tasks:
-                await asyncio.gather(*process.consumers.tasks, return_exceptions = True)
 
 
 async def sweep_forever(store: ReviewStore, jobs, faults) -> None:

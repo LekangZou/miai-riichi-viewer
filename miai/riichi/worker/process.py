@@ -19,7 +19,8 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Awaitable, Callable
+from contextlib import asynccontextmanager
+from typing import AsyncIterator, Awaitable, Callable
 
 from miai.server.broker.worker import Worker
 
@@ -30,6 +31,16 @@ class PoolProcess:
     def __init__(self, worker: Worker, maintenance: Callable[[], Awaitable[None]]) -> None:
         self.worker, self.maintenance, self.consumers = worker, maintenance, worker.consumers
         self.background: asyncio.Task | None = None
+
+    @asynccontextmanager
+    async def resources(self) -> AsyncIterator[PoolProcess]:
+        """Keep borrowed resources alive through deliveries left by a failed consumer."""
+        try:
+            yield self
+        finally:
+            await self.stop_maintenance()
+            if self.consumers.tasks:
+                await asyncio.gather(*self.consumers.tasks, return_exceptions = True)
 
     async def start(self) -> None:
         await self.worker.start()
