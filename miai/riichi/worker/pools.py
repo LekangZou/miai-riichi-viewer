@@ -24,16 +24,21 @@ from dataclasses import dataclass
 from functools import partial
 import logging
 import os
-from pathlib import Path
 import time
-from typing import AsyncIterator, Callable
+from typing import TYPE_CHECKING, AsyncIterator, Callable
 
-from miai.riichi.review_store import ReviewStore
+from miai.riichi.review_store import ReviewStore, review_archive
 from miai.riichi.worker.process import PoolProcess
 from miai.server.broker.client import Transport
 from miai.server.broker.runtime import Runtime
 from miai.server.broker.worker import Worker
 from miai.server.faults import place_of
+
+if TYPE_CHECKING:
+    from miai.riichi.prepare_inputs import PrepareInputs
+    from miai.riichi.worker.prepared_store import PreparedStore
+    from miai.server.broker.jobs import JobTable
+    from miai.server.broker.schemas import Schemas
 
 SWEEP_INTERVAL_SECONDS = 6 * 3600
 
@@ -63,25 +68,29 @@ def assemble_review_model(models: dict, stack: ExitStack) -> ReviewModel:
         Simulator(models), partial(warm_up, models), stack.pop_all().close)
 
 
+def preparation_stores(archive: ReviewStore, jobs: JobTable, schemas: Schemas) -> tuple[PreparedStore, PrepareInputs]:
+    from miai.riichi.artifact_contract import frame_contracts
+    from miai.riichi.prepare_inputs import PrepareInputs
+    from miai.riichi.worker.prepared_store import PreparedStore
+
+    frames = PreparedStore(archive, jobs, identities = frame_contracts())
+    return frames, PrepareInputs(archive, jobs, schemas = schemas)
+
+
 @asynccontextmanager
 async def analysis_pool(runtime: Runtime, client: Transport, worker_id: str, *, pool_name: str,
                         model: ReviewModel, warm_up: Callable[[Callable], None] | None, make_handlers: Callable) -> AsyncIterator[PoolProcess]:
     """Borrow the model until consumers drain. A shared process warms it once across its pools."""
     from riichi_runtime.game.mjai_history import OwnDraws
     from riichi_runtime.game.review import review_workers
-    from miai.riichi.artifact_contract import contract_fields, frame_contracts, pool_identity
+    from miai.riichi.artifact_contract import contract_fields, pool_identity
     from miai.riichi.pool_descriptor import stage_models
-    from miai.riichi.prepare_inputs import PrepareInputs
-    from miai.riichi.worker.prepared_store import PreparedStore
 
     game = runtime.games["riichi"]
     config, pool = game.settings, runtime.topology.pools[pool_name]
     with review_workers(pool.threads) as map_hands:
-        keep = config["review_keep_days"]
-        store = ReviewStore(Path(config["review_dir"]), keep_days = keep, index_days = keep)
-        contracts = frame_contracts()
-        frames = PreparedStore(store, game.jobs, identities = contracts)
-        inputs = PrepareInputs(store, game.jobs, schemas = runtime.schemas)
+        store = review_archive(config)
+        frames, inputs = preparation_stores(store, game.jobs, runtime.schemas)
         handlers = make_handlers(models = stage_models(game.jobs, model.hashes), library = model.library,
             forward = partial(model.forward, map_hands = map_hands),
             reviewer = model.reviewer, simulator = model.simulator, store = store, jobs = game.jobs,
@@ -91,7 +100,7 @@ async def analysis_pool(runtime: Runtime, client: Transport, worker_id: str, *, 
             queues, callbacks = {EDIT: handlers.state}, {EDIT: handlers.edit_handlers()}
         else:
             queues, callbacks = handlers.review_state(), handlers.review_handlers()
-        state = dict(contract_fields(contracts), pid = os.getpid(), models = model.hashes, queues = queues)
+        state = dict(contract_fields(frames.identities), pid = os.getpid(), models = model.hashes, queues = queues)
         def warmed() -> None:
             if warm_up is not None:
                 warm_up(map_hands)
@@ -126,20 +135,16 @@ async def sweep_forever(store: ReviewStore, jobs, faults) -> None:
 async def preparation_pool(runtime: Runtime, client: Transport, worker_id: str, *, make_handlers: Callable) -> AsyncIterator[Worker]:
     from riichi_runtime.game.review import prepare_review
     from miai.riichi.worker.warmup import samples
-    from miai.riichi.prepare_inputs import PrepareInputs
-    from miai.riichi.worker.prepared_store import PreparedStore
     from miai.riichi.pool_descriptor import prepare_descriptor
     from miai.riichi.model_packages import library_path
 
     game = runtime.games['riichi']
     config = game.settings
     descriptor = prepare_descriptor(runtime.topology)
-    archive = ReviewStore(Path(config['review_dir']), keep_days = config['review_keep_days'], index_days = config['review_keep_days'])
+    archive = review_archive(config)
     from mikiri import MikiriLibrary
-    from miai.riichi.artifact_contract import frame_contracts
     library = MikiriLibrary(library_path(config))
-    frames = PreparedStore(archive, game.jobs, identities = frame_contracts())
-    inputs = PrepareInputs(archive, game.jobs, schemas = runtime.schemas)
+    frames, inputs = preparation_stores(archive, game.jobs, runtime.schemas)
     handlers = make_handlers(library = library, frames = frames, inputs = inputs, faults = game.faults)
     def warm() -> None:
         for players, parsed in samples(first_hand = True):
