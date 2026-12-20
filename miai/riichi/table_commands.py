@@ -40,7 +40,7 @@ from miai.riichi.messages import (
 )
 from miai.riichi.miai_seats import MiaiSeats, promised_table_seats
 from miai.server.bot import BotIdentity
-from miai.server.broker.client import BrokerClient
+from miai.server.broker.client import Publisher
 from miai.server.broker.commands import Submission
 from miai.server.errors import PlayerError
 from miai.server.room_store import RoomRow, RoomStore
@@ -51,7 +51,7 @@ log = logging.getLogger("miai.riichi.table_commands")
 
 
 class TableCommands(TableCommandsBase):
-    def __init__(self, client: BrokerClient | None = None, *, queue: str = TABLE_QUEUE) -> None:
+    def __init__(self, client: Publisher | None = None, *, queue: str = TABLE_QUEUE) -> None:
         super().__init__(client, queue = queue, kind = Kind.TABLE, schemas = SCHEMAS)
 
 

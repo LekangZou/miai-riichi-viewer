@@ -43,10 +43,10 @@ from typing import Optional
 from miai.requests.fields import fault_function
 from miai.requests.record import SCHEMA
 from miai.requests.sender import RequestLogSender
+from miai.server.revision import ROOT
 from miai.server.slots import SlotCounters
 
 log = logging.getLogger("miai.server.faults")
-ROOT = Path(__file__).resolve().parents[2]  # the miai.moe checkout
 
 
 def _place(frames: list[traceback.FrameSummary]) -> str:

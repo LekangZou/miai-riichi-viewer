@@ -145,7 +145,7 @@ T = TypeVar("T")
 
 
 class TableWorker:
-    """One rules thread; model decisions await AMQP on the event loop."""
+    """One rules thread. Model decisions resume through queued callbacks."""
 
     def __init__(self) -> None:
         self._executor = ThreadPoolExecutor(max_workers = 1, thread_name_prefix = "riichi-tables")

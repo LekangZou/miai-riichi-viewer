@@ -19,7 +19,7 @@ import { _electron } from 'playwright-core';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -74,6 +74,54 @@ test('the visible home accepts input before warm-up and keeps it when models arr
     await viewer.close();
   }
   assert.ok(existsSync(join(data, 'drained')));
+});
+
+test('a Mahjong Soul link fills the local form and only selects a seat the link names', { timeout: 30000 }, async t => {
+  const data = mkdtempSync(join(tmpdir(), 'viewer-logs-'));
+  t.after(() => rmSync(data, { recursive: true }));
+  const hold = join(data, 'hold');
+  writeFileSync(hold, '');
+  const viewer = await _electron.launch({
+    executablePath: process.env.ELECTRON, cwd: checkout, chromiumSandbox: true,
+    args: ['miai/riichi/local/main.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'],
+  });
+  try {
+    const page = await viewer.firstWindow();
+    const panel = page.locator('section:not([hidden])');
+    const input = panel.locator('textarea');
+    const reader = panel.locator('.log-actions button');
+    const link = 'https://game.maj-soul.com/1/?paipu=fixture';
+    const log = { name: ['East', 'South', 'West'], log: [Array(14).fill([])] };
+    const answer = join(data, 'link-answer.json');
+    writeFileSync(answer, JSON.stringify({ log, seat: 0 }));
+    // Paste while the local server is still warming up. The form should finish this read once it is ready.
+    await input.focus();
+    await viewer.evaluate(({ clipboard }, text) => clipboard.writeText(text), link + '_a1');
+    await page.keyboard.press('Control+v');
+    assert.equal(await input.inputValue(), link + '_a1');
+    rmSync(hold);
+    await panel.locator('button[title="East"][aria-pressed=true]').waitFor();
+    assert.equal(await panel.locator('.choices-tag').count(), 3);
+    assert.ok(await reader.isDisabled());
+    await panel.locator('.model-pair').click();
+    assert.ok(await panel.locator('.primary-button').isEnabled());
+    writeFileSync(answer, 'null');
+    await input.fill(link);
+    await reader.click();
+    await panel.getByRole('alert').waitFor();
+    assert.equal(await input.inputValue(), link);
+    writeFileSync(answer, JSON.stringify({ log, seat: null }));
+    await reader.click();
+    await panel.locator('button[title="East"]').waitFor();
+    assert.equal(await panel.getByRole('alert').count(), 0);
+    assert.equal(await panel.locator('.choices button[aria-pressed=true]').count(), 0);
+    assert.ok(await panel.locator('.primary-button').isDisabled());
+    await input.fill(JSON.stringify({ name: ['One', 'Two', 'Three', 'Four'], log: [[]] }));
+    await panel.locator('button[title="Four"]').waitFor();
+    assert.deepEqual(readFileSync(join(data, 'links'), 'utf8').trim().split('\n'), [link + '_a1', link, link]);
+  } finally {
+    await viewer.close();
+  }
 });
 
 test('Electron reuses one viewer, isolates windows and drains on quit', { timeout: 30000 }, async t => {

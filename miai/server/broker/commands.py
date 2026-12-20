@@ -29,7 +29,7 @@ from typing_extensions import TypedDict
 from fastapi import FastAPI, Header
 from fastapi.responses import JSONResponse
 
-from miai.server.broker.client import BrokerClient
+from miai.server.broker.client import Publisher
 from miai.server.broker.messages import Message, MessagePriority
 from miai.server.broker.outbox import Outbox
 from miai.server.database import Database
@@ -106,16 +106,16 @@ class Commands:
         with self.db.write_transaction() as conn:
             return self.accept_in(conn, queue, message)
 
-    async def submit(self, client: BrokerClient, queue: str, message: Message) -> None:
+    async def submit(self, client: Publisher, queue: str, message: Message) -> None:
         row = await asyncio.to_thread(self.outbox.stage, "edge", queue, message,
                                       priority = MessagePriority.NORMAL, due_at = 0.)
         await self.outbox.dispatch(client, row)
 
-    async def send(self, client: BrokerClient, submission: Submission) -> JSONResponse:
+    async def send(self, client: Publisher, submission: Submission) -> JSONResponse:
         await self.outbox.dispatch(client, submission.row)
         return pending(submission.token)
 
-    async def accept(self, client: BrokerClient, queue: str, message: Message) -> JSONResponse:
+    async def accept(self, client: Publisher, queue: str, message: Message) -> JSONResponse:
         return await self.send(client, await asyncio.to_thread(self.stage, queue, message))
 
     def read(self, token: str) -> JSONResponse:

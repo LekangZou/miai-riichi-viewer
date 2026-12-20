@@ -21,8 +21,7 @@ A game's log is its tenhou.net/6 log, named by ``review_requests.game_id`` (the 
 review of it takes) and served as its rounds a line each (``round_links``): the same game obtained twice is one log,
 written once. Whatever keeps a game titles it, as Tenhou's editor titles a log, in two lines: where it was played
 (``TABLE_TITLE``, ``SITE_TITLES``), then what finds it again (a table's game its address here, ``LOG_ADDRESS``; a
-site's game that site's id for it). A game read from a link is read from the record its site sent (a Mahjong Soul ``fetchGameRecord`` answer,
-a Tenhou mjlog), and that record is kept for good too, whether or not it reads as a game we play: ``game_sources`` in
+site's game that site's id for it). A host that fetches original records keeps them in its archive. ``game_sources`` in
 Riichi's database lists, by the site's own game id, the games whose record is kept, so a link read again is read from
 what is kept and the site is not asked again.
 
@@ -50,8 +49,9 @@ from miai.riichi.review_requests import MAJSOUL, TENHOU, game_id
 from miai.server.database import Database
 
 LOG_ID = re.compile(r"[0-9a-f]{20}")
-# The sites whose games are read from links, with the kind of record each sends.
-RECORDS = {MAJSOUL: "bin", TENHOU: "mjlog"}
+# The archive's site constraint is independent of the record formats a host fetches.
+SOURCE_SITES = (MAJSOUL, TENHOU)
+RECORDS = {TENHOU: "mjlog"}
 VIEWER = "https://tenhou.net/6/#json="
 # A kept game's title names where it was played: a live table here, or the site a link's game was read from.
 TABLE_TITLE = "Miai Live Table"
@@ -119,8 +119,9 @@ class GameLogs:
 
 
 class GameSources:
-    """Sole owner of ``game_sources`` in Riichi's database: the Mahjong Soul and Tenhou games whose record, as the site
-    sent it, is kept (``records/<digest>.<kind>.gz`` beside the logs)."""
+    """Own the game_sources index and original records beside the logs."""
+
+    formats = RECORDS
 
     def __init__(self, database: Path, logs: GameLogs) -> None:
         self.database = Database(database)
@@ -129,7 +130,7 @@ class GameSources:
         with self.database.connection() as connection:
             connection.executescript(f"""
                 CREATE TABLE IF NOT EXISTS game_sources (
-                    site TEXT NOT NULL CHECK (site IN ({", ".join(f"'{site}'" for site in RECORDS)})),
+                    site TEXT NOT NULL CHECK (site IN ({", ".join(f"'{site}'" for site in SOURCE_SITES)})),
                     game TEXT NOT NULL,
                     kept_at REAL NOT NULL,
                     PRIMARY KEY (site, game)
@@ -141,7 +142,7 @@ class GameSources:
 
     def record_path(self, site: str, game: str) -> Path:
         digest = hashlib.sha256(f"{site}\0{game}".encode("utf-8")).hexdigest()[:40]
-        return self.records / f"{digest}.{RECORDS[site]}.gz"
+        return self.records / f"{digest}.{self.formats[site]}.gz"
 
     def record(self, site: str, game: str) -> bytes | None:
         """The record a site sent for its game, if it was read before."""

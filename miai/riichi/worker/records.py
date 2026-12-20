@@ -28,7 +28,7 @@ from pydantic import TypeAdapter
 
 from miai.riichi.game_logs import GameLogs, GameSources, SITE_TITLES
 from miai.riichi.messages import Kind, LogsFetch
-from miai.riichi.review_requests import LogOrigins, MAJSOUL, TENHOU, refused
+from miai.riichi.review_requests import LogOrigins, TENHOU, refused
 from miai.riichi.tenhou import LOG_ID, TenhouLink
 from miai.riichi.wire import ReadLink
 from miai.riichi.worker.tenhou_mjlog import read_mjlog
@@ -46,7 +46,7 @@ class TenhouRecords:
     def __init__(self, *, fetch_tenhou: Callable[[TenhouLink], bytes], sources: GameSources,
                  logs: GameLogs, state: dict) -> None:
         self.fetch_tenhou, self.sources, self.logs, self.state = fetch_tenhou, sources, logs, state
-        self.counts = {TENHOU: Counter(), MAJSOUL: Counter()}
+        self.counts = {TENHOU: Counter()}
         self.lock = threading.Lock()
         self.commands = Commands(sources.database)
         self.origins = LogOrigins(sources.database)
@@ -60,14 +60,9 @@ class TenhouRecords:
             self.slots.note(site + "." + ("ok" if cause is None else cause), at = time.time())
 
     def snapshot(self) -> dict:
-        return self.fetch_state(probe_slots = {}, majsoul = None, kept = {})
-
-    def fetch_state(self, *, probe_slots: dict, majsoul: dict | None, kept: dict) -> dict:
-        """The durable fetch pool record shared by both launchers."""
         return dict(read = dict(self.read), refused = [
             dict(code = code, site = site, count = count) for (code, site), count in self.refused.most_common()],
-            health = {site: dict(counts) for site, counts in self.counts.items()}, slots = self.slots.snapshot(),
-            probe_slots = probe_slots, majsoul = majsoul, kept = kept)
+            health = {site: dict(counts) for site, counts in self.counts.items()}, slots = self.slots.snapshot())
 
     def record_state(self) -> None:
         with self.lock:

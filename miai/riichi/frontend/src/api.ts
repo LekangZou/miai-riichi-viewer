@@ -16,7 +16,7 @@
 // Reserved.
 import { ServerError, createApi } from '@miai/ui';
 import type { RequestHeaders } from '@miai/ui';
-import type { BotMode, DispatchRequest, EditRequest, Paths, RoomMode, TableRequest } from './generated/contract';
+import type { BotMode, EditRequest, Paths, RoomMode, TableRequest } from './generated/contract';
 import type { Belief, MjaiEvent, Players, ReviewMode, TenhouLog } from './review/review';
 
 /** Every route this game's pages call, typed by the contract its servers keep (miai/riichi/contract.json). */
@@ -114,33 +114,7 @@ export function findTable(code: string) {
   return api('GET /api/rooms/{code}', { params: { code } });
 }
 
-/** How soon Miai's seats answer in the room: `fast` at the site's tables' pace, `slow` as people take their time,
- *  `normal` halfway between. */
-export type DispatchSpeed = DispatchRequest['speed'];
-
-/** Miai sent into a Tenhou private room (L1000–L7999): where it stands. `waiting` counts down to `leaves_at` (epoch
- *  ms), after which an unfilled room is left; `finished` names each game Miai sat in, in the order their tables
- *  formed (one, unless others waiting in the room split the seats): its Tenhou log and the seat that was not Miai's,
- *  null when more than one was not. */
-export function dispatchToTenhou(body: DispatchRequest, headers: RequestHeaders) {
-  return api('POST /api/tenhou/dispatches', { body, headers });
-}
-
-export function getDispatch(id: string) {
-  return api('GET /api/tenhou/dispatches/{id}', { params: { id } });
-}
-
-/** An evaluation's figures (`/vs/<name>`, `/understand`). */
-export function getEvaluation(name: string) {
-  return api('GET /api/evaluations/{name}', { params: { name } });
-}
-
 /** The services the site offers, and what its check needs. */
 export function getHumanCheck() {
   return api('GET /api/human-check', {});
-}
-
-/** The operator's `/stats` figures. */
-export function getStats() {
-  return api('GET /api/stats', {});
 }

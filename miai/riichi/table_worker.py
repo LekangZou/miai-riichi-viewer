@@ -43,7 +43,7 @@ from miai.riichi.review_requests import STATUS
 from miai.riichi.seat_tasks import SEAT_QUEUE, SeatTasks
 from miai.riichi.table_commands import TABLE_QUEUE, table_bots
 from miai.riichi.tables import TableCreation, TableService, TableWorker
-from miai.server.broker.client import BrokerClient
+from miai.server.broker.client import Transport
 from miai.server.broker.commands import CommandError
 from miai.server.broker.messages import Message
 from miai.server.errors import PlayerError
@@ -103,7 +103,7 @@ class TableCommandHandler(TableHandler[TableService]):
 @asynccontextmanager
 async def table_resources(
     runtime: Runtime,
-    client: BrokerClient,
+    client: Transport,
     worker_id: str,
     *,
     identity: str,

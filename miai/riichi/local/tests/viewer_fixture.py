@@ -28,6 +28,8 @@ from fastapi.responses import HTMLResponse
 import uvicorn
 
 from miai.riichi.local.desktop import DesktopServer, bound_socket, parent_pipes
+from miai.server.errors import player_http_error
+from miai.server.protocol import PageProtocol, identity_for
 
 assert sys.argv[1:4] == ['-m', 'miai.riichi.local.desktop', '--data']
 data = Path(sys.argv[4])
@@ -61,6 +63,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan = lifespan)
+app.add_middleware(PageProtocol, protocol = identity_for('riichi'))
 
 
 @app.get('/')
@@ -71,7 +74,17 @@ async def home():
 
 @app.get('/api/human-check')
 async def services() -> dict:
-    return dict(site_key = None, majsoul_links = False, tenhou_dispatch = False, health = False)
+    return dict(site_key = None, majsoul_links = True, tenhou_dispatch = False, health = False)
+
+
+@app.post('/api/logs')
+async def logs(body: dict) -> dict:
+    with (data / 'links').open('a') as output:
+        print(body['link'], file = output)
+    answer = json.loads((data / 'link-answer.json').read_bytes())
+    if answer is None:
+        raise player_http_error(502, 'log_fetch_failed', 'Cannot read this game.')
+    return answer
 
 
 @app.post('/probe')

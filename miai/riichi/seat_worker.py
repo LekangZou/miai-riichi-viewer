@@ -33,7 +33,7 @@ from miai.server.seats.identity import seat_request_id
 from miai.server.seats.admission import CachePriority, SeatAdmission
 from miai.riichi.miai_seats import seat_budget
 from miai.server.seats.handler import CompiledSeatHandler, SeatErrors
-from miai.server.broker.client import BrokerClient
+from miai.server.broker.client import Transport
 from miai.server.broker.runtime import Runtime
 from miai.server.seats.turns import Decisions
 from miai.server.broker.worker import Worker
@@ -144,7 +144,7 @@ def assemble_seat_model(config: dict, models: dict, storage: dict, stack: ExitSt
 
 
 @asynccontextmanager
-async def seat_pool(runtime: Runtime, client: BrokerClient, worker_id: str, *, pool_name: str,
+async def seat_pool(runtime: Runtime, client: Transport, worker_id: str, *, pool_name: str,
                     model: SeatModel) -> AsyncIterator[Worker]:
     from miai.riichi.artifact_contract import pool_identity
 

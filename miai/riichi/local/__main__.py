@@ -14,7 +14,7 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Serve one private Riichi data directory on loopback, without RabbitMQ."""
+"""Serve one private Riichi data directory on loopback."""
 
 from __future__ import annotations
 
@@ -35,7 +35,8 @@ from miai.server.file_io import file_lock as lock_descriptor
 from miai.requests.middleware import facts
 from miai.requests.store import RequestStore
 from miai.riichi.admission import LocalAdmission
-from miai.riichi.local.analysis import DesktopBackend, DesktopHandlers, DesktopPrepare, Engines, install_model_routes
+from miai.riichi.local.analysis import (DesktopBackend, DesktopHandlers, DesktopPrepare, Engines, install_model_routes,
+                                        read_desktop_link)
 from miai.riichi.local.bot_connection import Connections
 from miai.riichi.broker_game import RIICHI
 from miai.riichi.game_logs import GameLogs, GameSources
@@ -60,8 +61,7 @@ from miai.server.broker.client import BrokerUnavailable
 from miai.server.broker.events import JobEvents
 from miai.server.broker.jobs import JobTable
 from miai.server.broker.local import LocalClient
-from miai.server.broker.messages import Schemas
-from miai.server.broker.runtime import Game
+from miai.server.broker.runtime import Game, Runtime
 from miai.server.broker.topology import Topology
 from miai.server.broker.worker import ConsumerProcess
 from miai.server.faults import Faults
@@ -73,14 +73,6 @@ from miai.server.room_store import RoomStore
 from miai.server.seats.admission import GC_SECONDS, ORIGINS
 from miai.server.database import Database
 from miai.server.seats.gc import collect_seats
-
-
-@dataclass(frozen = True)
-class LocalRuntime:
-    games: dict[str, Game]
-    topology: Topology
-    events: JobEvents
-    schemas: Schemas
 
 
 class LocalDispatches:
@@ -127,10 +119,10 @@ async def sweep_seats(storage: dict, opponents: TableOpponents, database: Databa
 
 
 @asynccontextmanager
-async def workers(runtime: LocalRuntime, client: LocalClient, rooms: LocalRooms, storage: dict,
+async def workers(runtime: Runtime, client: LocalClient, rooms: LocalRooms, storage: dict,
                   analysis: ReviewModel, seats: SeatModel, engines: Engines, admission: MiaiSeats) -> AsyncIterator[None]:
     game = runtime.games['riichi']
-    tables = LocalRuntime({'riichi': Game(game.settings, None, game.faults)}, runtime.topology, runtime.events, runtime.schemas)
+    tables = Runtime({'riichi': Game(game.settings, None, game.faults)}, runtime.topology, runtime.events, runtime.schemas)
     worker = runtime.events.sender.boot
     async with asyncio.TaskGroup() as group, AsyncExitStack() as stack:
         async def failed(process: ConsumerProcess) -> None:
@@ -193,7 +185,7 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
     with ExitStack() as stack:
         jobs = JobTable(config['database'])
         stack.callback(jobs.close)
-        runtime = LocalRuntime({'riichi': Game(config, jobs, faults)}, topology, events, RIICHI.schemas)
+        runtime = Runtime({'riichi': Game(config, jobs, faults)}, topology, events, RIICHI.schemas)
         client = LocalClient(jobs.database, topology, events = events, schemas = RIICHI.schemas)
         rooms = LocalRooms(client)
         storage = {origin: MemoryStorage() for origin in ORIGINS}
@@ -228,12 +220,12 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
         seats = SeatQueries(database = config['database'], seat_dir = config['seat_dir'],
                             open_handler = action_handler, batch_limit = 64)
         backend = DesktopBackend(jobs, review_stores(config), LocalPools(jobs, client), topology, faults, connect,
-                                 facts, sender.boot, events, seats, GameLogs(config['game_log_dir']), majsoul_links = False,
+                                 facts, sender.boot, events, seats, GameLogs(config['game_log_dir']), majsoul_links = True,
                                  admission = LocalAdmission(), engines = engines)
         tables = TableGateway.from_settings(config, table_bots(config), admission)
         stack.callback(tables.store.close)
         server = create_app(request_log = sender, request_store = RequestStore(config['requests_dir']), backend = backend,
-                            tables = tables, room_bus = rooms, frontend_dist = None)
+                            tables = tables, room_bus = rooms, read_link = read_desktop_link)
         install_model_routes(server.app, tables, engines)
         server.app.mount('/media/riichi', StaticFiles(directory = frontend / 'media' / 'riichi'))
         mount_spa(server.app, frontend_dist = str(frontend), routes = [*PLAYER_PATHS, '/settings', '/library'])

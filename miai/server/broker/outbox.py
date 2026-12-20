@@ -14,7 +14,7 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Transactional handoff from one producer to RabbitMQ, including delayed work."""
+"""Transactional queue handoff, including delayed work."""
 
 from __future__ import annotations
 

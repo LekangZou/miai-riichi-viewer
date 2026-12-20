@@ -32,6 +32,13 @@ ELECTRON="$PWD/node_modules/electron/dist/electron" PYTHONPATH="$PWD" \
 
 The tests exercise local play, resume, editing, review, simulation and take-over with constructed model outputs. They use the native rule and projection libraries. The tests run without an account or a message broker.
 
+After changing a page route or socket declaration, regenerate the desktop contract from the assembled app and then run the test again to check the generated files.
+
+```sh
+MIAI_UPDATE_CONTRACTS=1 python -m pytest -q miai/riichi/tests/test_local_viewer.py::test_desktop_contract
+python -m pytest -q miai/riichi/tests/test_local_viewer.py::test_desktop_contract
+```
+
 The window drag test needs room to move the 1280-pixel-wide window. The Xvfb command above provides a 1920×1080 display. On Ubuntu 24.04, the CI runner uses an AppArmor profile for the Electron and portable test executables so Chromium can create its sandbox with user namespaces.
 
 The [Linux viewer check](.github/workflows/ci.yml) runs these steps on each pull request and on pushes to `main`. Add desktop tests as `miai/riichi/local/tests/*.test.mjs`. The suite runs one file at a time under Xvfb so tests can reuse local ports.
@@ -48,6 +55,12 @@ npm start -- --python="$(command -v python)" --data="$DATA" --port=8030
 
 For later starts repeat only the last command with the same data directory and port.
 
+## Check a packaged runtime
+
+Create a clean Python environment for each target platform from the release's `requirements.txt`. Use its interpreter to import `miai.riichi.local.__main__` and run the viewer without a network connection. Verify that the library, local play and reviews still work. Check that the environment contains the HTTP client, its certificate bundle and the challenge client.
+
+The local runner keeps pending operations in SQLite. Reopen a disposable profile with an unfinished operation from the previous release and verify that it finishes with the same receipt. Run the link tests with a mock HTTP transport before testing an online import.
+
 ## Desktop startup
 
 After acquiring the profile lock, Electron starts Python. The child reports its reserved port before importing the game. Electron uses that route to keep the installed origin, serves the built entry and assets from disk and shows the window once the home page has rendered. The player can type, switch tabs and open the import dialog while the engine starts. The model list fills in without reloading the page.
@@ -56,7 +69,13 @@ Python checks every package before loading the distinct models in parallel. Bots
 
 To measure a build, use a separate test profile. Time a fresh profile and a reopen separately, keeping the same runtime, frontend and models for both builds. Record elapsed time from process launch to the private readiness message, visible home page and a successful interaction, such as opening the import dialog. Check that closing the last window releases the listener. Test a failed digest in a disposable copy and confirm that the error dialog appears. The fixture-based tests above exercise the lifecycle without measuring real model startup.
 
+## Local diagnostics
+
+The desktop writes request timings, route templates, socket activity, job events and fault identifiers to daily files under `logs/requests` in the user data directory. Game links, game records and authentication headers do not enter these files. The local Action API keeps a digest of each player key and the fields needed to compare an answer with the next play. It skips those fields when free space falls below `requests.free_disk_bytes`. The writer stops appending at `requests.max_bytes`. Updates leave existing files in place.
+
 ## Portable builds
+
+Prepare a clean Python environment from `requirements.txt` for each target. The desktop imports `altcha` and `httpx` during startup, including offline launches. Test the packaged interpreter with a separate offline profile before publishing. The Electron lifecycle fixture uses its own server and does not verify the bundled Python dependencies.
 
 The same Electron entry point starts both builds. In a portable build, place the installed `models/` directory under `resources/app/` next to `miai/`, and the Python environment under `resources/python/`. Keep the generated frontend in `miai/riichi/frontend/dist/`. The app reads the bundled models directly. Game records, settings and logs stay in the user data directory across upgrades. No source patch is needed.
 

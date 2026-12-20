@@ -25,18 +25,15 @@ from dataclasses import dataclass, field
 from functools import partial
 import inspect
 from typing import ContextManager
-import signal
 import sqlite3
 import time
 from typing import Awaitable, Callable, Protocol, TypeVar
 
-import aio_pika
-
-from miai.server.broker.client import BrokerClient, BrokerUnavailable, Subscription, Transport
+from miai.server.broker.client import BrokerUnavailable, Incoming, Subscription, Transport
 from miai.server.broker.commands import CommandError, Commands
 from miai.server.broker.jobs import Claim, JobTable, Stage
 from miai.server.broker.limits import QueueFull
-from miai.server.broker.messages import Envelope, JobMessage, Message, PROBE, MessagePriority, Schemas
+from miai.server.broker.messages import Envelope, JobMessage, Message, MessagePriority, PROBE, Schemas
 from miai.server.broker.watchdog import Watchdog
 from miai.server.errors import PlayerError
 from miai.server.faults import Faults, place_here, place_of
@@ -47,6 +44,7 @@ class Forwarded:
     """The next delivery supplies the outcome under this command's identity."""
 
     queue: str
+    reason: str
 
 
 @dataclass(frozen = True)
@@ -73,6 +71,22 @@ class CommandHandler(EventHandler):
 
     def operation_key(self, message: Message) -> str:
         return message.message_id
+
+
+@dataclass(frozen = True)
+class ForwardingHandler(CommandHandler):
+    """Pass the same command to another queue without completing its caller's receipt."""
+
+    @staticmethod
+    def step(queue: str, message: Message) -> str:
+        return f"forward:{queue}:{message.message_id}"
+
+    def forward(self, producer: str, source: str, answer: Forwarded, message: Message, priority: MessagePriority) -> int:
+        # The source owns the command lock through this commit. The step survives
+        # confirmation, when the outbox row is gone and the answer may still be pending.
+        with self.commands.db.write_transaction() as conn:
+            self.commands.finish_in(conn, self.step(source, message), dict(destination = answer.queue, reason = answer.reason))
+            return self.commands.outbox.stage_in(conn, producer, answer.queue, message, priority = priority, due_at = 0.)
 
 
 @dataclass(frozen = True)
@@ -139,7 +153,7 @@ def probe(message: Message, id: str) -> dict:
 
 
 PROBE_HANDLER = EventHandler(probe)
-DeliveryHandler = Callable[[str, aio_pika.abc.AbstractIncomingMessage], Awaitable[None]]
+DeliveryHandler = Callable[[str, Incoming], Awaitable[None]]
 T = TypeVar('T')
 
 
@@ -151,7 +165,7 @@ class HandlerFailure(Exception):
         super().__init__(str(error))
 
 
-INFRASTRUCTURE = (sqlite3.Error, OSError, aio_pika.exceptions.AMQPException, BrokerUnavailable, QueueFull)
+INFRASTRUCTURE = (sqlite3.Error, OSError, BrokerUnavailable, QueueFull)
 STORAGE_ERRORS = (sqlite3.OperationalError, OSError)
 
 
@@ -193,7 +207,7 @@ class Consumers:
                 prefetch = self.settings.prefetch, tag = self.tag, failure = self.failure)
             self.subscriptions.append(subscription)
 
-    async def _delivery(self, queue: str, incoming: aio_pika.abc.AbstractIncomingMessage) -> None:
+    async def _delivery(self, queue: str, incoming: Incoming) -> None:
         task = asyncio.current_task()
         self.tasks[task] = queue
         try:
@@ -223,7 +237,7 @@ class Consumers:
 @dataclass
 class Delivery:
     queue: str
-    incoming: aio_pika.abc.AbstractIncomingMessage
+    incoming: Incoming
     envelope: Envelope
     handler: Handler
     attempt: int
@@ -264,6 +278,8 @@ class Worker:
                     self.dispatchers['table'] = handler.commands.outbox
                 elif isinstance(handler, CallbackHandler):
                     self.dispatchers['seat'] = handler.commands.outbox
+                elif isinstance(handler, ForwardingHandler):
+                    self.dispatchers[pool] = handler.commands.outbox
                 elif has_job_row(handler):
                     self.dispatchers[pool] = jobs.outbox
         self.senders: list[asyncio.Task] = []
@@ -291,7 +307,7 @@ class Worker:
         if not self.jobs.pool_state(self.pool, self.worker, self.snapshot()):
             raise RuntimeError('A registered worker has no pool row.')
 
-    async def reject_invalid(self, queue: str, incoming: aio_pika.abc.AbstractIncomingMessage) -> None:
+    async def reject_invalid(self, queue: str, incoming: Incoming) -> None:
         # An unreadable command can still name an authenticated move. Only its
         # room store can match it and let the player retry the same decision.
         if incoming.message_id is not None:
@@ -302,15 +318,15 @@ class Worker:
                     except (BrokerUnavailable, QueueFull, *STORAGE_ERRORS):
                         await self.requeue(incoming)
                         return
-        await incoming.reject(requeue = False)
+        await incoming.reject()
 
-    async def decode(self, queue: str, incoming: aio_pika.abc.AbstractIncomingMessage) -> Delivery | None:
+    async def decode(self, queue: str, incoming: Incoming) -> Delivery | None:
         try:
-            envelope = Envelope.decode(incoming, schemas = self.schemas)
+            envelope = incoming.envelope(schemas = self.schemas)
             handler = self.handlers[queue][envelope.kind]
-            if has_job_row(handler):
-                JobMessage.step(incoming)
-            attempt = incoming.headers.get('x-delivery-count', 0)
+            if has_job_row(handler) and type(incoming.job_step) is not int:
+                raise ValueError('A job delivery requires its committed step number.')
+            attempt = incoming.attempt
             if type(attempt) is not int or attempt < 0:
                 raise ValueError('The broker delivery count must be nonnegative.')
         except (ValueError, KeyError, TypeError) as error:
@@ -326,15 +342,15 @@ class Worker:
         if has_job_row(handler) and row is None:
             self.events.faults.record('broker_job_missing', 'Durable broker work has no job row.', evidence = delivery.evidence(), place = place_here())
             self.record_state()
-            await incoming.reject(requeue = False)
+            await incoming.reject()
             return None
         return delivery
 
     def current_step(self, delivery: Delivery) -> bool:
         return self.jobs.expects(delivery.envelope.message_id, delivery.queue, delivery.envelope.kind,
-                                 JobMessage.step(delivery.incoming))
+                                 delivery.incoming.job_step)
 
-    async def _delivery(self, queue: str, incoming: aio_pika.abc.AbstractIncomingMessage) -> None:
+    async def _delivery(self, queue: str, incoming: Incoming) -> None:
         delivery = await self.decode(queue, incoming)
         if delivery is None:
             return
@@ -346,8 +362,9 @@ class Worker:
                     await incoming.ack()
                     return
             try:
-                decoder = JobMessage if has_job_row(handler) else Message
-                delivery.message = decoder.decode(incoming, schemas = self.schemas)
+                message = incoming.message(delivery.envelope, schemas = self.schemas)
+                delivery.message = (JobMessage.at_step(message, incoming.job_step, schemas = self.schemas)
+                                    if has_job_row(handler) else message)
             except (ValueError, KeyError, TypeError) as error:
                 await self.settle_invalid(delivery, error)
                 return
@@ -357,6 +374,12 @@ class Worker:
             try:
                 # Check the receipt inside the operation lock. A seat can have many distinct commands.
                 await delivery.locks.enter_async_context(handler.commands.db.exclusive(handler.operation_key(delivery.message)))
+                if isinstance(handler, ForwardingHandler):
+                    step = handler.step(queue, delivery.message)
+                    if await asyncio.to_thread(handler.commands.result, step) is not None:
+                        # Even at the wire limit, only the destination can answer now.
+                        await incoming.ack()
+                        return
                 await self.process(delivery)
             except STORAGE_ERRORS as error:
                 # A write may have committed before a later read or notification failed.
@@ -367,11 +390,11 @@ class Worker:
                 await self.requeue(delivery.incoming)
 
     @staticmethod
-    async def requeue(incoming: aio_pika.abc.AbstractIncomingMessage) -> None:
+    async def requeue(incoming: Incoming) -> None:
         # A full destination can otherwise spend the entire wire delivery budget
         # in a tight loop before a single slot has had time to become available.
         await asyncio.sleep(.5)
-        await incoming.nack(requeue = True)
+        await incoming.requeue()
 
     async def process(self, delivery: Delivery) -> None:
         queue = delivery.queue
@@ -408,6 +431,13 @@ class Worker:
             claim = self.jobs.claim(message.message_id, self.worker, now = self.clock(), output = output is not None,
                 attempt = delivery.attempt, application_limit = settings.application_limit,
                 wire_limit = settings.wire_limit, error = settings.fault_code)
+            if claim.action == 'DEFER':
+                # A foreground job arrived after publication. Commit a new step before ACKing the
+                # old one, leaving the runner free and preserving the stage's failure count.
+                stage = Stage(delivery.queue, message.kind)
+                self.jobs.transfer(self.pool, stage, delivery.incoming.job_step, stage,
+                                   message, delivery.incoming.priority)
+                return Claim('ACK', claim.row), None, None
             if claim.action == 'FAIL':
                 evidence = dict(delivery.evidence(), stage_failures = claim.row['stage_failures'],
                     attempt = delivery.attempt, input = handler.evidence(message))
@@ -535,7 +565,7 @@ class Worker:
     def commit_step(self, delivery: Delivery, destination: Stage, message: Message) -> int | None:
         with delivery.handler.locked():
             return self.jobs.transfer(self.pool, Stage(delivery.queue, delivery.message.kind),
-                JobMessage.step(delivery.incoming), destination, message, MessagePriority.of(delivery.incoming))
+                delivery.incoming.job_step, destination, message, delivery.incoming.priority)
 
     async def transfer(self, delivery: Delivery, answer: Transfer) -> tuple[dict, dict | None]:
         if (not isinstance(delivery.handler, StagedHandler) or answer.destination not in delivery.handler.destinations
@@ -551,8 +581,18 @@ class Worker:
 
     async def settle(self, delivery: Delivery, answer: dict | Transfer | Forwarded) -> None:
         if isinstance(answer, Forwarded):
+            if isinstance(delivery.handler, ForwardingHandler):
+                row = await asyncio.to_thread(delivery.handler.forward, self.pool, delivery.queue, answer,
+                                              delivery.message, delivery.incoming.priority)
+                await delivery.locks.aclose()
+                if self.jobs is not None:
+                    self.record_state()
+                if not await delivery.handler.commands.outbox.dispatch(self.client, row):
+                    # The committed outbox owns the retry. No transfer has been confirmed yet.
+                    await delivery.incoming.ack()
+                    return
             self.events.record(event = "transferred", job_id = delivery.message.message_id, destination = answer.queue,
-                               reason = "decision", queue_s = delivery.queue_seconds,
+                               reason = answer.reason, queue_s = delivery.queue_seconds,
                                compute_s = time.monotonic() - delivery.began, **delivery.fields)
             await delivery.incoming.ack()
             return
@@ -608,24 +648,3 @@ class ConsumerProcess(Protocol):
 
     async def start(self) -> None: ...
     async def stop(self) -> None: ...
-
-
-async def serve(worker: ConsumerProcess, client: BrokerClient) -> None:
-    """SIGTERM drains; a framework failure closes the connection and exits nonzero."""
-
-    loop, stopped = asyncio.get_running_loop(), asyncio.Event()
-    for signum in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(signum, stopped.set)
-    stopping = asyncio.create_task(stopped.wait())
-    try:
-        await worker.start()
-        await asyncio.wait([stopping, worker.consumers.failure], return_when = asyncio.FIRST_COMPLETED)
-        if worker.consumers.failure.done():
-            raise worker.consumers.failure.result()
-        await worker.stop()
-    finally:
-        stopping.cancel()
-        await asyncio.gather(stopping, return_exceptions = True)
-        await client.close()
-        for signum in (signal.SIGTERM, signal.SIGINT):
-            loop.remove_signal_handler(signum)

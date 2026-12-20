@@ -27,7 +27,7 @@ import sqlite3
 import time
 from typing import Awaitable, Callable, Iterator
 
-from miai.server.broker.client import BrokerClient
+from miai.server.broker.client import Publisher
 from miai.server.broker.commands import Commands
 from miai.server.broker.messages import Body, Message, MessagePriority
 from miai.server.broker.worker import CallbackHandler, WakeupHandler
@@ -102,7 +102,7 @@ class Submitted(Exception):
 
 
 class Decisions:
-    def __init__(self, commands: Commands, client: BrokerClient, queue: str, *, table_queue: str) -> None:
+    def __init__(self, commands: Commands, client: Publisher, queue: str, *, table_queue: str) -> None:
         self.commands, self.client, self.queue = commands, client, queue
         self.table_queue = table_queue
         self.game = queue.partition(".")[0]
@@ -156,7 +156,7 @@ class Decisions:
             await self.commands.outbox.dispatch(self.client, output)
 
     @classmethod
-    def open(cls, path: Path, client: BrokerClient, queue: str, *, table_queue: str) -> Decisions:
+    def open(cls, path: Path, client: Publisher, queue: str, *, table_queue: str) -> Decisions:
         return cls(Commands(Database(path)), client, queue, table_queue = table_queue)
 
     def stage(self, queue: str, message: Message, target: TableTurn | CommandTurn,

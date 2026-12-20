@@ -14,7 +14,7 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Review and simulation compute callbacks; RabbitMQ owns delivery and scheduling."""
+"""Review and simulation compute callbacks for queued work."""
 
 from collections import Counter, deque
 import base64

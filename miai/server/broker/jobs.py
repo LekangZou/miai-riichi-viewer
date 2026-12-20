@@ -14,7 +14,7 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Durable request progress; RabbitMQ owns delivery and stages ensure outputs."""
+"""Durable progress, stage transitions and output recovery."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ class Stage:
 @dataclass(frozen = True)
 class Claim:
     """See the job contract table in miai/README.md."""
-    action: Literal['ACK', 'ADVANCE', 'FAIL', 'RUN']
+    action: Literal['ACK', 'ADVANCE', 'FAIL', 'DEFER', 'RUN']
     row: dict | None = None
 
 
@@ -70,9 +70,11 @@ class JobOutbox(Outbox):
 
 
 class JobTable:
+    outbox_type = JobOutbox
+
     def __init__(self, path: Path) -> None:
         self.database = Database(path)
-        self.outbox = JobOutbox(self.database)
+        self.outbox = self.outbox_type(self.database)
         self.path, self.transitions = self.database.path, self.database.lock
         with self.connection() as database:
             database.executescript("""
@@ -150,10 +152,7 @@ class JobTable:
         old = database.execute('SELECT * FROM jobs WHERE id = ?', (id,)).fetchone()
         if old is not None and old['state'] in ('done', 'queued'):
             return False
-        used = database.execute("""SELECT count(*) FROM jobs WHERE state = 'queued' AND final_destination = ?
-            """, (final_destination,)).fetchone()[0]
-        if used >= capacity:
-            raise QueueFull(final_destination, capacity)
+        self.require_capacity_in(database, final_destination, client, capacity)
         database.execute("""
             INSERT INTO jobs (id, queue, kind, state, accepted_at, stage_failures, final_destination,
                               published, mode, source, client, seat, events, expected_seconds, slow, indexed)
@@ -166,6 +165,13 @@ class JobTable:
                 expected_seconds = excluded.expected_seconds, seconds = NULL, slow = 0, indexed = 0
         """, (id, queue, kind, accepted_at, final_destination, mode, source, client, seat, events, expected_seconds))
         return True
+
+    @staticmethod
+    def require_capacity_in(database: sqlite3.Connection, destination: str, client: str | None, capacity: int) -> None:
+        used = database.execute("""SELECT count(*) FROM jobs WHERE state = 'queued' AND final_destination = ?
+            """, (destination,)).fetchone()[0]
+        if used >= capacity:
+            raise QueueFull(destination, capacity)
 
     def enqueue_in(self, database: sqlite3.Connection, producer: str, queue: str, message: Message,
                    priority: MessagePriority) -> int:
@@ -189,7 +195,10 @@ class JobTable:
                 (message.message_id, source.queue, source.kind, step)).fetchone()
             if current is None:
                 return None
-            if not destination.rebuild:
+            if source == destination:
+                # Deferral replaces the delivery, not the visible stage or its failure count.
+                database.execute("UPDATE jobs SET started_at = NULL, worker = NULL WHERE id = ?", (message.message_id,))
+            elif not destination.rebuild:
                 database.execute("""UPDATE jobs SET queue = ?, kind = ?, stage_failures = 0,
                     started_at = NULL, worker = NULL WHERE id = ? AND queue = ? AND kind = ?""",
                     (destination.queue, destination.kind, message.message_id, source.queue, source.kind))
@@ -219,9 +228,12 @@ class JobTable:
                 database.execute("""UPDATE jobs SET state = 'failed', finished_at = ?, error = ?, conflict = NULL
                     WHERE id = ? AND result IS NULL""", (now, error, id))
                 return Claim('FAIL', dict(self.record(row), state = 'failed', error = error, finished_at = now))
-            database.execute("""UPDATE jobs SET worker = ?, started_at = coalesce(started_at, ?)
-                WHERE id = ?""", (worker, now, id))
-            return Claim('RUN', dict(self.record(row), worker = worker, started_at = now if row['started_at'] is None else row['started_at']))
+            return self.start_in(database, row, worker, now)
+
+    def start_in(self, database: sqlite3.Connection, row: sqlite3.Row, worker: str, now: float) -> Claim:
+        database.execute("""UPDATE jobs SET worker = ?, started_at = coalesce(started_at, ?)
+            WHERE id = ?""", (worker, now, row['id']))
+        return Claim('RUN', dict(self.record(row), worker = worker, started_at = now if row['started_at'] is None else row['started_at']))
 
     def advance(self, id: str, source: Stage, destination: Stage) -> bool:
         """Record forward progress only; a rebuild never moves the stage backwards."""
@@ -285,13 +297,17 @@ class JobTable:
             rows = database.execute("SELECT * FROM jobs WHERE queue = ? AND state = 'queued' ORDER BY accepted_at, id", (queue,)).fetchall()
         return [self.record(row) for row in rows]
 
+    @staticmethod
+    def ahead_condition(target: dict) -> tuple[str, tuple]:
+        return 'accepted_at < ?', (target['accepted_at'],)
+
     def ahead(self, target: dict, preceding_queues: tuple[str, ...], *, now: float) -> tuple[int, float]:
-        """Count earlier accepted, unfinished jobs for this destination and sum their estimated remaining seconds.
+        """Count unfinished jobs ahead of the target for this destination and sum their estimated remaining seconds.
 
         A destination is an admission class that can have several final queues.
         Only time spent on the final stage reduces a job's estimate.
         """
-        destination = target['final_destination']
+        condition, parameters = self.ahead_condition(target)
         placeholders = ','.join('?' for _ in preceding_queues)
         with self.connection() as database:
             count, remaining = database.execute(f"""SELECT count(*), total(CASE
@@ -299,8 +315,8 @@ class JobTable:
                     THEN max(expected_seconds - (? - started_at), 0)
                 ELSE expected_seconds END)
                 FROM jobs
-                WHERE state = 'queued' AND accepted_at < ?
-                AND final_destination = ?""", (*preceding_queues, now, target['accepted_at'], destination)).fetchone()
+                WHERE state = 'queued' AND final_destination = ? AND ({condition})""",
+                (*preceding_queues, now, target['final_destination'], *parameters)).fetchone()
         return count, remaining
 
     def outcomes(self, queue: str, *, since: float) -> list[dict]:

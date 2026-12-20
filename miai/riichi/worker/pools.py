@@ -29,7 +29,7 @@ import time
 from typing import AsyncIterator, Awaitable, Callable
 
 from miai.riichi.review_store import ReviewStore
-from miai.server.broker.client import BrokerClient
+from miai.server.broker.client import Transport
 from miai.server.broker.runtime import Runtime
 from miai.server.broker.worker import Worker
 from miai.server.faults import place_of
@@ -63,7 +63,7 @@ def assemble_review_model(models: dict, stack: ExitStack) -> ReviewModel:
 
 
 @asynccontextmanager
-async def analysis_pool(runtime: Runtime, client: BrokerClient, worker_id: str, *, pool_name: str,
+async def analysis_pool(runtime: Runtime, client: Transport, worker_id: str, *, pool_name: str,
                         model: ReviewModel, warm_up: Callable[[Callable], None] | None, make_handlers: Callable) -> AsyncIterator[PoolProcess]:
     """Borrow the model until consumers drain. A shared process warms it once across its pools."""
     from riichi_runtime.game.mjai_history import OwnDraws
@@ -122,7 +122,7 @@ async def sweep_forever(store: ReviewStore, jobs, faults) -> None:
 
 
 @asynccontextmanager
-async def preparation_pool(runtime: Runtime, client: BrokerClient, worker_id: str, *, make_handlers: Callable) -> AsyncIterator[Worker]:
+async def preparation_pool(runtime: Runtime, client: Transport, worker_id: str, *, make_handlers: Callable) -> AsyncIterator[Worker]:
     from riichi_runtime.game.review import prepare_review
     from miai.riichi.worker.warmup import samples
     from miai.riichi.prepare_inputs import PrepareInputs

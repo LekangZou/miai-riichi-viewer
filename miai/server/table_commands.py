@@ -24,7 +24,7 @@ import time
 
 from starlette.responses import Response
 
-from miai.server.broker.client import BrokerClient, BrokerUnavailable
+from miai.server.broker.client import BrokerUnavailable, Publisher
 from miai.server.broker.messages import Body, Message, Schemas
 from miai.server.room_store import RoomStore
 
@@ -32,22 +32,22 @@ from miai.server.room_store import RoomStore
 class TableCommandsBase:
     """Shared producer for the four table queues. A websocket request names exactly one submission."""
 
-    def __init__(self, client: BrokerClient | None, *, queue: str, kind: str, schemas: Schemas) -> None:
+    def __init__(self, client: Publisher | None, *, queue: str, kind: str, schemas: Schemas) -> None:
         self.client = client
         self.queue = queue
         self.kind = kind
         self.schemas = schemas
 
-    def connect(self, client: BrokerClient) -> None:
+    def connect(self, client: Publisher) -> None:
         if self.client is not None:
             raise RuntimeError(f"{type(self).__name__} is already connected.")
         self.client = client
 
-    def disconnect(self, client: BrokerClient) -> None:
+    def disconnect(self, client: Publisher) -> None:
         if self.client is client:
             self.client = None
 
-    def publisher(self) -> BrokerClient:
+    def publisher(self) -> Publisher:
         if self.client is None:
             raise BrokerUnavailable(f"The {self.queue} publisher is not connected.")
         return self.client

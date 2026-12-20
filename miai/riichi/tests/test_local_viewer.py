@@ -17,15 +17,18 @@
 """Private package installation and the assembled offline server with constructed model owners."""
 
 import asyncio
-from contextlib import contextmanager, ExitStack
+from contextlib import closing, contextmanager, ExitStack
 from dataclasses import replace
 import hashlib
 from itertools import count
 import json
+import os
 import socket
+import sqlite3
 from threading import Barrier
 import time
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
 import pytest
@@ -33,7 +36,9 @@ import pytest
 from miai.riichi.tests.table_fakes import fixed_branch_deal
 from miai.requests.middleware import RequestLogMiddleware
 from miai.riichi.local.records import LocalSender
-from miai.riichi.local import __main__ as viewer, packages
+from miai.riichi.local import __main__ as viewer, majsoul, packages
+from miai.riichi.local.library import entry as library_entry
+from miai.riichi.review_requests import MAJSOUL, game_id
 from miai.riichi.local.desktop import bound_socket, desktop_server
 from miai.riichi.tables import TableService
 from riichi_runtime.seats.decision import SeatConflict, StaleRequest, UnknownSeat
@@ -53,7 +58,15 @@ from miai.riichi.action_examples import sanma_record
 from miai.riichi.worker.warmup import SAMPLES
 from miai.riichi.tests.test_review_findings import position
 from miai.riichi.worker.pools import ReviewModel
-from miai.server.protocol import identity_for
+from miai.server.broker.commands import digest
+from miai.server.broker.worker import Worker
+from miai.riichi.broker_game import RIICHI
+from miai.riichi.server.room_routes import TableGatewayAdapter
+from miai.riichi.wire import CONSTANTS
+from miai.server.contract import contract_text, derive_contract, route_servers, shared_contract
+from miai.server.contract_ts import render_game
+from miai.server.errors import PLAYER_ERROR_CODES, PlayerError
+from miai.server.protocol import contract_path, identity_for, servers_path
 from miai.server.lifecycle import GameServer
 from miai.server.main import install_lifespan
 
@@ -242,6 +255,42 @@ def local_page(viewer_server):
     return opened
 
 
+def test_desktop_workers_handle_exactly_the_declared_messages(local_page, monkeypatch):
+    handled = set()
+    start = Worker.start
+
+    async def record_handlers(worker):
+        await start(worker)
+        for handlers in worker.handlers.values():
+            handled.update(handlers)
+
+    monkeypatch.setattr(Worker, 'start', record_handlers)
+    with local_page():
+        assert handled == set(RIICHI.schemas.table)
+
+
+def test_desktop_contract(local_page):
+    with local_page() as page:
+        apps = {'riichi': page.app}
+        contract = derive_contract(game = 'riichi', error_codes = PLAYER_ERROR_CODES, apps = apps.values(),
+                                   adapter = TableGatewayAdapter, constants = CONSTANTS)
+        routes = route_servers(apps)
+    assert {'/api/local/rooms', '/api/local/reviews', '/api/local/edits/review'} <= routes.keys()
+    assert not {'/api/stats', '/api/tenhou/dispatches', '/api/health/report', '/api/evaluations/{name}'} & routes.keys()
+    for name, schema in shared_contract()['schemas'].items():
+        assert contract['schemas'][name] == schema, name
+    path = contract_path('riichi')
+    files = {
+        path: contract_text(contract),
+        servers_path('riichi'): contract_text(routes),
+        path.parent / 'frontend/src/generated/contract.ts': render_game(contract),
+    }
+    for file, text in files.items():
+        if os.environ.get('MIAI_UPDATE_CONTRACTS') == '1':
+            file.write_text(text, encoding = 'utf-8')
+        assert file.read_text(encoding = 'utf-8') == text, file
+
+
 def test_desktop_owner_receives_the_local_viewer_only_after_listening(viewer_server, monkeypatch):
     together = Barrier(2, timeout = 5)
     warmed = []
@@ -289,9 +338,13 @@ def test_desktop_owner_receives_the_local_viewer_only_after_listening(viewer_ser
 
 def receipt_result(page, response):
     assert response.status_code == 202, response.text
+    return read_receipt(page, response.json()['receipt'])
+
+
+def read_receipt(page, token):
     deadline = time.monotonic() + 5
     while True:
-        result = page.get('/api/commands', headers = {'X-Miai-Receipt': response.json()['receipt']})
+        result = page.get('/api/commands', headers = {'X-Miai-Receipt': token})
         if result.status_code != 202:
             assert result.status_code == 200, result.text
             return result.json()
@@ -300,12 +353,24 @@ def receipt_result(page, response):
 
 
 def test_viewer_serves_editor_receipt_through_local_workers_after_restart(local_page, tmp_path):
+    check = dict(seat = 0, east = True, events = position())
     with local_page() as page:
-        response = page.post('/api/edits/check', json = dict(seat = 0, east = True, events = position()))
+        response = page.post('/api/edits/check', json = check)
         assert receipt_result(page, response) == dict(conflict = None)
+    # A second command was accepted by an earlier desktop but had no result at shutdown.
+    path = tmp_path / 'library' / 'riichi.sqlite'
+    request = '1800000000.123-' + 'b' * 32
+    metadata = dict(request_id = request, enqueued_at_us = 1800000000123000, kind = 'edit.check', schema = 1)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute('INSERT INTO command_receipts VALUES (?, ?)', (digest('pending'), 'check:' + request))
+        db.execute("""INSERT INTO local_deliveries (queue, message_id, headers, body, priority, deliveries)
+            VALUES ('riichi.prepare.interactive.v5', ?, ?, ?, 0, 1)""",
+            ('check:' + request, json.dumps(metadata), json.dumps(check).encode()))
     with local_page() as page:
         assert receipt_result(page, response) == dict(conflict = None)
-    assert (tmp_path / 'library' / 'riichi.sqlite').is_file()
+        assert read_receipt(page, 'pending') == dict(conflict = None)
+    with closing(sqlite3.connect(path)) as db:
+        assert not db.execute('SELECT 1 FROM local_deliveries WHERE message_id = ?', ('check:' + request,)).fetchone()
     assert list((tmp_path / 'logs' / 'requests').glob('*/*.jsonl'))
 
 
@@ -379,12 +444,63 @@ def test_viewer_reports_only_its_configured_home_services(local_page):
             assert dispatches.promised_seats_in(conn, now = 0.) == 0
             assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name='tenhou_dispatches'").fetchall()
         fetch = page.app.state.backend.jobs.pool_descriptor('fetch')['state']['fetch']
-        assert fetch['kept'] == {} and fetch['probe_slots'] == {} and fetch['majsoul'] is None
+        assert set(fetch) == {'read', 'refused', 'health', 'slots'}
+        assert set(fetch['health']) == {'tenhou'}
         assert page.get('/media/riichi/favicon.ico').content == b'local icon'
         for url in ('/', '/play', '/settings'):
             assert 'constructed page' in page.get(url).text
         assert page.get('/api/human-check').json() == dict(
-            site_key = None, majsoul_links = False, tenhou_dispatch = False, health = False)
+            site_key = None, majsoul_links = True, tenhou_dispatch = False, health = False)
+
+
+def test_mahjong_soul_links_share_a_local_game_but_keep_their_own_seat(local_page, tmp_path, monkeypatch):
+    log = json.loads(SAMPLES[0].read_text())
+    answers = [dict(log = log, seat = seat) for seat in (0, None)]
+    read = AsyncMock(side_effect = [PlayerError('log_fetch_busy', 'Try again.'), *answers])
+    monkeypatch.setattr(majsoul, 'read_link', read)
+    link = 'https://game.maj-soul.com/1/?paipu=fixture'
+    games = tmp_path / 'library' / 'games'
+    with local_page() as page:
+        busy = page.post('/api/logs', json = dict(link = link))
+        assert busy.status_code == 503 and busy.json()['detail']['code'] == 'log_fetch_busy'
+        assert busy.headers['Retry-After'] == '5' and not list(games.glob('*.json'))
+        for text, expected in zip(('雀魂牌谱 ' + link + '_a1', link), answers, strict = True):
+            result = page.post('/api/logs', json = dict(link = text))
+            assert result.status_code == 200 and result.json() == expected
+        assert [call.args for call in read.await_args_list] == [(link,), (link + '_a1',), (link,)]
+        assert page.app.state.gateway.origins.of(log) == MAJSOUL
+    saved = games / f'{game_id(log)}.json'
+    assert list(games.glob('*.json')) == [saved]
+    assert json.loads(saved.read_bytes()) == log
+    assert library_entry(saved, library())['names'] == log['name'][:3]
+    diagnostics = tmp_path / 'logs' / 'requests'
+    assert not (diagnostics / 'blobs').exists()
+    records = [json.loads(line) for path in diagnostics.glob('*/*.jsonl') for line in path.read_bytes().splitlines()]
+    links = [row for row in records if row.get('route') == '/api/logs']
+    assert [row['status'] for row in links] == [503, 200, 200]
+    assert all('request' not in row and 'response' not in row for row in links)
+    assert link not in json.dumps(records)
+    assert not list((tmp_path / 'library' / 'reviews').glob('*.json.gz'))
+
+
+def test_tenhou_links_still_read_the_local_cache_without_the_site(local_page, monkeypatch):
+    read = AsyncMock()
+    monkeypatch.setattr(majsoul, 'read_link', read)
+    log_id = '2026010112gm-0001-0000-00000001'
+    fetched = []
+
+    def fetch(link, *, proxy):
+        fetched.append((link.log_id, proxy))
+        return b'local mjlog'
+
+    monkeypatch.setattr(viewer, 'fetch_mjlog', fetch)
+    monkeypatch.setattr('miai.riichi.worker.records.read_mjlog', lambda record, id: json.loads(SAMPLES[1].read_text()))
+    with local_page() as page:
+        for text, seat in ((f'https://tenhou.net/0/?log={log_id}&tw=2', 2), (log_id, None)):
+            result = receipt_result(page, page.post('/api/logs', json = dict(link = text)))
+            assert result['seat'] == seat
+        assert fetched == [(log_id, None)]
+        read.assert_not_awaited()
 
 
 def test_local_collector_expires_idle_memory_and_retains_recent_seats(local_page, monkeypatch):

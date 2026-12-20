@@ -40,7 +40,7 @@ from miai.riichi.review_requests import LinkCounters, LogOrigins, TENHOU, game_i
 from miai.riichi.wire import (BranchRequest, CheckedEdit, EditCheck, EditRequest, HumanCheck, LinkRequest, ReadLink, ReviewProgress,
                               ReviewRequest, ReviewStatus)
 from miai.riichi.tenhou import parse_link
-from miai.server.broker.client import BrokerClient, BrokerUnavailable
+from miai.server.broker.client import BrokerUnavailable, Publisher
 from miai.server.broker.limits import QueueFull
 from miai.server.broker.liveness import pool_descriptor
 from miai.riichi.messages import (SIMULATION_QUEUE, EditOrigin, EditReview, Kind, LogsFetch,
@@ -59,7 +59,7 @@ INTERACTIVE = 'riichi.prepare.interactive.v5'
 class GatewayState:
     reviews: BrokerReviews
     commands: Commands
-    client: BrokerClient
+    client: Publisher
     admission: Admission
     counters: LinkCounters
     origins: LogOrigins
@@ -139,6 +139,7 @@ def fetch_message(request: Request, source: str, link: dict) -> tuple[Message, d
 
 async def read_tenhou(request: Request, text: str) -> Response:
     state = request.app.state.gateway
+    await state.admission.check(request)
     message, _ = fetch_message(request, TENHOU, asdict(parse_link(text)))
     return await state.commands.accept(state.client, FETCH, message)
 
@@ -221,7 +222,6 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
     @page.post("/api/logs", response_model = ReadLink, responses = {202: {"model": Receipt}})
     async def logs(body: LinkRequest, request: Request) -> Response:
         state = request.app.state.gateway
-        await state.admission.check(request)
         text = link_in(body.link)
         try:
             return await read_link(request, text)

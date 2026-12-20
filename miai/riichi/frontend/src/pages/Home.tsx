@@ -145,10 +145,11 @@ export default function Home(props: HomeProps): JSX.Element {
   const pasted = pastedLog(text);
   const log = pasted ?? linkLog;
   const kind = pastedKind(text);
-  const linkReady = canReadLink(kind, services);
+  const majsoulDisabled = services?.majsoul_links === false;
+  const linkReady = canReadLink(kind, services) || (kind === 'majsoul' && services === null);
   const unread = kind === 'neither' && text.trim() !== '' && (left || !stillTyped(text))
     ? (text.trim().startsWith('{') ? t.notALog : t.notALink)
-    : kind === 'majsoul' ? t.majsoulLogOnly : null;
+    : kind === 'majsoul' && majsoulDisabled ? t.majsoulLogOnly : null;
   const logSeats = log === null ? players : logPlayers(log);
   function catalog(count: Players): ModelRow[] {
     if (!desktop) return standardRows(count);
@@ -209,7 +210,7 @@ export default function Home(props: HomeProps): JSX.Element {
     if (fromPaste) {
       const source = pastedKind(value);
       if (source === 'review') void onOpenReview(value);
-      if (busy !== 'review' && source === 'link') void onReadLink(value);
+      if (busy !== 'review' && (source === 'link' || source === 'majsoul')) void onReadLink(value);
     }
   }
 
@@ -247,6 +248,10 @@ export default function Home(props: HomeProps): JSX.Element {
     setBusy('link');
     setError(null);
     try {
+      if (pastedKind(link) === 'majsoul') {
+        const configured = services ?? await check.configuration();
+        if (reading !== asked.current || !configured.majsoul_links) return;
+      }
       const answer = await readLink(link.trim(), check.headers);
       if (reading !== asked.current) return;
       // The server declares the log it read as an open object; it is the tenhou.net/6 log the link names.
@@ -346,7 +351,8 @@ export default function Home(props: HomeProps): JSX.Element {
       <section className="card-panel" hidden={tab !== 'review'}>
         <label className="field">
           <span>{t.gameLog}</span>
-          <textarea rows={2} value={text} spellCheck={false} placeholder={t.logPlaceholder} onPaste={onPaste} onChange={e => onText(e.target.value)} onBlur={() => setLeft(true)} />
+          <textarea rows={2} value={text} spellCheck={false} placeholder={majsoulDisabled ? t.tenhouReviewHint : t.reviewHint}
+            onPaste={onPaste} onChange={e => onText(e.target.value)} onBlur={() => setLeft(true)} />
         </label>
         {/* Always in its place: usable only for a link not read yet. The check opens under it when needed. */}
         <div className="log-actions">

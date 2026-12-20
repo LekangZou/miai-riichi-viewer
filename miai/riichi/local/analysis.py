@@ -26,25 +26,28 @@ import json
 from pathlib import Path
 import time
 from typing import Callable, Literal
+from urllib.parse import urlsplit
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from riichi_runtime.game.table_rules import tenhou_table
 
 from miai.requests.middleware import facts
-from miai.riichi.analysis_routes import checked, submit_edit_review, submit_review
+from miai.riichi.analysis_routes import checked, read_tenhou, submit_edit_review, submit_review
 from miai.riichi.backend import Backend
 from miai.riichi.broker_reviews import BrokerReviews
 from miai.riichi.edit_requests import edit_id
 from miai.riichi.game_book import ROOM_PLAYERS
+from miai.riichi.local import majsoul
 from miai.riichi.local.bot_connection import BotError, Connections
 from miai.riichi.local.bots import BotSession
 from miai.riichi.local.opponents import Bindings, LocalBot, Opponent, selected_opponent
 from miai.riichi.local.policy import review_policy
 from miai.riichi.messages import REVIEW_MODES, BotMode, EditReview, ReviewRun
 from miai.riichi.modes import BOT_IDS, bot_for
-from miai.riichi.review_requests import recorded_fields, refused, review_id
+from miai.riichi.review_requests import MAJSOUL, recorded_fields, refused, review_id
 from miai.riichi.server.room_routes import check_table_capacity, submit_table
 from miai.riichi.table_commands import TableGateway
 from miai.riichi.wire import EditRequest, OpenedTable, ReviewProgress, ReviewRequest, TableRequest
@@ -53,6 +56,23 @@ from miai.riichi.worker.review_handlers import ReviewHandlers
 from miai.server.broker.commands import Receipt
 from miai.server.errors import PlayerError
 from miai.server.protocol import PageRouter
+
+
+async def read_desktop_link(request: Request, text: str) -> Response:
+    """Read Mahjong Soul links through the site. Keep the game and any subsequent review local."""
+    if urlsplit(text).hostname not in ('game.maj-soul.com', 'game.maj-soul.net', 'game.mahjongsoul.com',
+                                       'mahjongsoul.game.yo-star.com'):
+        return await read_tenhou(request, text)
+    state = request.app.state.gateway
+    state.request_facts(request).setdefault('refs', {})['site'] = MAJSOUL
+    answer = await majsoul.read_link(text)
+
+    def keep() -> None:
+        state.logs.put(answer['log'])
+        state.origins.note(answer['log'], MAJSOUL)
+
+    await asyncio.to_thread(keep)
+    return JSONResponse(answer)
 
 
 @dataclass(frozen = True)

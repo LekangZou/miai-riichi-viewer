@@ -22,9 +22,9 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from functools import partial
 import logging
-from typing import AsyncIterator, Optional
+from typing import AsyncIterator, Awaitable, Callable, Optional
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from miai.requests.sender import RequestLogSender
@@ -33,7 +33,7 @@ from miai.riichi.action_inputs import MJAI_HISTORY
 from miai.riichi.backend import Backend
 from miai.riichi.branch_deals import draw_deal, system_shuffle
 
-from miai.riichi.analysis_routes import GatewayState, install_analysis, install_capabilities, read_tenhou
+from miai.riichi.analysis_routes import GatewayState, install_analysis, install_capabilities
 from miai.riichi.review_requests import LinkCounters, LogOrigins
 from miai.riichi.server.review_logs import install_review_logs
 from miai.riichi.server.room_routes import PLAYER_PATHS, TableGatewayAdapter, install_room_routes
@@ -50,21 +50,10 @@ from miai.server.inference import ActionQueryService, BATCH_SECONDS, build_actio
 from miai.server.lifecycle import GameServer
 from miai.server.page_problems import SOURCE_MAPS, SourceMaps, build_page_problem_router
 from miai.server.protocol import PageProtocol, PageRouter, identity_for
-from miai.server.room_bus import BrokerRoomBus, RoomBus
+from miai.server.room_bus import RoomBus
 from miai.server.room_gateway import build_room_gateway
-from miai.server.spa import mount_spa
 
 log = logging.getLogger("miai.riichi.server")
-
-PAGE_PATHS = [
-    *PLAYER_PATHS,
-    "/vs/{name}",
-    "/debug",
-    "/changelog",
-    "/understand",
-    "/stats",
-    "/health",
-]
 
 
 def create_app(
@@ -72,9 +61,9 @@ def create_app(
     request_log: RequestLogSender,
     request_store: RequestStore,
     backend: Backend,
-    frontend_dist: Optional[str],
+    read_link: Callable[[Request, str], Awaitable[Response]],
     tables: Optional[TableGateway] = None,
-    room_bus: Optional[RoomBus] = None,
+    room_bus: RoomBus,
     action_batch_seconds: float = BATCH_SECONDS,
 ) -> GameServer:
     """Riichi room gateway with local Action inference and broker-backed table play."""
@@ -131,7 +120,7 @@ def create_app(
         example_inputs = EXAMPLE_INPUTS,
     )
     app.include_router(action_router)
-    install_analysis(app, read_link = read_tenhou)
+    install_analysis(app, read_link = read_link)
 
     page = PageRouter()
 
@@ -145,13 +134,6 @@ def create_app(
 
     app.include_router(page)
     app.include_router(build_page_problem_router(faults, SourceMaps(SOURCE_MAPS / "riichi/frontend/dist/maps")))
-
-    if frontend_dist:
-        mount_spa(
-            app,
-            frontend_dist = str(frontend_dist),
-            routes = PAGE_PATHS,
-        )
 
     @dataclass
     class RiichiServer:
@@ -168,10 +150,7 @@ def create_app(
                     tables.commands.connect(app.state.reviews.publisher)
                     connections.callback(tables.commands.disconnect, app.state.reviews.publisher)
                 if kit is not None:
-                    def bus() -> RoomBus:
-                        return room_bus if room_bus is not None else BrokerRoomBus(app.state.reviews.publisher)
-
-                    await connections.enter_async_context(kit.started(bus_factory = bus))
+                    await connections.enter_async_context(kit.started())
                 yield
 
     return RiichiServer(app)

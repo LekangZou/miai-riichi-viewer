@@ -28,12 +28,13 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from miai.server.errors import error_envelope
+from miai.server.revision import ROOT
 from miai.server.wire import ErrorEnvelope
 
 if TYPE_CHECKING:
     from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-MIAI_ROOT = Path(__file__).resolve().parents[1]
+MIAI_ROOT = ROOT / "miai"
 GAMES: tuple[str, ...] = ("bridge", "doudizhu", "guandan", "riichi")
 # Who keeps a contract: the four games, and the health watcher whose answer the pages read too.
 CONTRACT_OWNERS: tuple[str, ...] = (*GAMES, "watch")
