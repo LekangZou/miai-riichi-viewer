@@ -118,6 +118,7 @@ def fetch_worker(runtime, client, worker_id: str, fetches: TenhouRecords) -> Wor
         # Load rule imports before advertising fetch capacity.
         import riichi_runtime.game.tenhou6  # noqa: F401
 
+    pool = client.topology.pools["fetch"]
     return Worker(client, "fetch", worker_id, jobs = game.jobs, faults = game.faults,
-                  handlers = {FETCH: fetches.handlers()}, warm_up = warmed, identity = "fetch",
-                  state = fetches.state, schemas = runtime.schemas)
+                  handlers = {queue: fetches.handlers() for queue in pool.queues}, warm_up = warmed,
+                  identity = "fetch", state = fetches.state, schemas = runtime.schemas)
