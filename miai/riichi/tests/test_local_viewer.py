@@ -459,7 +459,7 @@ def test_viewer_reports_only_its_configured_home_services(local_page):
 
 def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submission(local_page, tmp_path, monkeypatch):
     log = json.loads(SAMPLES[0].read_text())
-    link = 'https://game.maj-soul.net/2/?paipu=fixture'
+    link = 'https://game.maj-soul.com/1/?paipu=fixture'
     share = link + '_a1_2'
     pasted = '雀魂牌谱 game.maj-soul.net/2/#?paipu=fixture_a1_2&from=unrelated'
     calls = []

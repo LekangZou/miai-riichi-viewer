@@ -99,6 +99,89 @@ def read(monkeypatch, local):
     return run
 
 
+def sealed():
+    return httpx.Response(503, text = 'Service Unavailable', headers = {'X-Miai-Retry': 'handover', 'Retry-After': '1'})
+
+
+def test_handover_only_retries_a_post_explicitly_refused_at_the_edge(local, monkeypatch):
+    paths = []
+    immediate = sealed()
+    immediate.headers['Retry-After'] = '0'
+    replies = iter([immediate, httpx.Response(200, json = {}), sealed(), httpx.ReadError('lost'),
+                    httpx.Response(202, json = RECEIPT), httpx.Response(200, json = RECORD)])
+
+    def send(request):
+        path = request.url.path
+        paths.append(path)
+        if request.method == 'POST':
+            assert json.loads(request.content) == dict(link = LINK)
+        if path == '/api/logs':
+            assert request.headers['x-miai-proof'] == 'test-proof'
+            assert local['pending'].lookup(digest(LINK)) == READ
+        if path == '/api/commands':
+            assert request.method == 'GET' and request.headers['x-miai-receipt'] == READ.receipt
+        reply = next(replies)
+        if isinstance(reply, httpx.TransportError):
+            raise reply
+        return reply
+
+    sleep = AsyncMock()
+    monkeypatch.setattr(majsoul.asyncio, 'sleep', sleep)
+    monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(send)))
+    assert asyncio.run(delivered(local)) == RECORD
+    assert paths == ['/api/logs/challenge'] * 2 + ['/api/logs'] * 2 + ['/api/commands'] * 2
+    assert [call.args for call in sleep.await_args_list] == [(1,), (1,), (.1,)]
+    majsoul.altcha.solve_challenge.assert_called_once()
+    assert local['pending'].lookup(digest(LINK)) is None
+
+
+@pytest.mark.parametrize('blocked', ['/api/logs/challenge', '/api/logs'])
+def test_continuous_handover_leaves_no_unissued_receipt(local, monkeypatch, blocked):
+    paths = []
+
+    def send(request):
+        path = request.url.path
+        paths.append(path)
+        return sealed() if path == blocked else httpx.Response(200, json = {})
+
+    monkeypatch.setattr(majsoul.asyncio, 'sleep', AsyncMock())
+    monkeypatch.setattr(majsoul, 'time', SimpleNamespace(monotonic = Mock(side_effect = [10., 40.])))
+    monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(send)))
+    with pytest.raises(PlayerError) as refusal:
+        asyncio.run(delivered(local))
+    assert refusal.value.code == 'log_fetch_busy'
+    assert paths.count(blocked) == 2 and '/api/commands' not in paths
+    assert local['pending'].lookup(digest(LINK)) is None
+
+
+def test_cancelled_handover_does_not_retry_or_leave_a_pending_read(local, monkeypatch):
+    async def run():
+        paths = []
+        waiting, resume = asyncio.Event(), asyncio.Event()
+
+        async def delay(seconds):
+            assert seconds == 1
+            waiting.set()
+            await resume.wait()
+
+        def send(request):
+            paths.append(request.url.path)
+            return sealed() if request.url.path == '/api/logs' else httpx.Response(200, json = {})
+
+        monkeypatch.setattr(majsoul.asyncio, 'sleep', delay)
+        monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(send)))
+        reading = asyncio.create_task(delivered(local))
+        await asyncio.wait_for(waiting.wait(), 3)
+        reading.cancel()
+        resume.set()
+        with pytest.raises(asyncio.CancelledError):
+            await reading
+        assert paths == ['/api/logs/challenge', '/api/logs']
+        assert local['pending'].lookup(digest(LINK)) is None
+
+    asyncio.run(run())
+
+
 def test_transient_outages_retry_only_the_receipt_and_do_not_guess_a_seat(read):
     answer = read(httpx.Response(202, json = RECEIPT),
                   httpx.Response(503, headers = {'X-Miai-Retry': 'handover'}),

@@ -41,6 +41,8 @@ from miai.server.thread_work import finish_on_cancel, run_threaded
 from miai.server.wire import ErrorEnvelope
 
 ORIGIN = "https://riichi.miai.moe"
+RETRY_SECONDS = 1
+OUTAGE_SECONDS = 30
 DELIVERY = "X-Miai-Local-Delivery"
 ERROR = TypeAdapter(ErrorEnvelope)
 RECEIPT = TypeAdapter(Receipt)
@@ -99,8 +101,30 @@ def check(response: httpx.Response) -> None:
         raise PlayerError(detail["code"], detail["message"])
 
 
+def handover(response: httpx.Response) -> bool:
+    return response.status_code == 503 and response.headers.get("x-miai-retry") == "handover"
+
+
+async def post(client: httpx.AsyncClient, path: str, body: dict, headers: dict, reader: asyncio.Task) -> httpx.Response:
+    """The site's admission seal refuses a POST before forwarding it. Only that reply authorizes another attempt."""
+    deadline = None
+    while not reader.cancelling():
+        response = await client.post(path, json = body, headers = headers)
+        delay = response.headers.get("retry-after", "")
+        if not handover(response) or not delay.isdecimal():
+            return response
+        now = time.monotonic()
+        if deadline is None:
+            deadline = now + OUTAGE_SECONDS
+        seconds = max(RETRY_SECONDS, int(delay))
+        if now + seconds >= deadline:
+            break
+        await asyncio.sleep(seconds)
+    raise PlayerError("log_fetch_busy", "The game record service is unavailable.")
+
+
 def retry_receipt(response: httpx.Response) -> bool:
-    if response.status_code == 503 and response.headers.get("x-miai-retry") == "handover":
+    if handover(response):
         return True
     if response.status_code not in (502, 503, 504) or "x-miai-protocol" in response.headers:
         return False
@@ -132,9 +156,9 @@ async def result(client: httpx.AsyncClient, read: PendingRead) -> httpx.Response
             now = time.monotonic()
             if unavailable is None:
                 unavailable = now
-            if now - unavailable >= 30:
+            if now - unavailable >= OUTAGE_SECONDS:
                 raise PlayerError("log_fetch_busy", "The game record service is unavailable.")
-            await asyncio.sleep(1)
+            await asyncio.sleep(RETRY_SECONDS)
             continue
         if response.status_code != 202:
             return response
@@ -184,7 +208,8 @@ async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str,
         if existing is not None:
             return existing, None
         body = {"link": link}
-        offered = await client.post("/api/logs/challenge", json = body)
+        reader = asyncio.current_task()
+        offered = await post(client, "/api/logs/challenge", body, {}, reader)
         check(offered)
         challenge = altcha.Challenge.from_dict(offered.json())
         token = RECEIPT.validate_python(challenge.parameters.data)["receipt"]
@@ -201,15 +226,13 @@ async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str,
             await run_threaded(pending.release, key, token)
             raise
 
-        reader = asyncio.current_task()
-
         async def submit() -> ReadLink | None:
-            # The disconnect can be processed between scheduling this task and starting the POST.
-            if reader.cancelling():
-                await run_threaded(pending.release, key, token)
-                raise asyncio.CancelledError
             try:
-                response = await client.post("/api/logs", json = body, headers = {"X-Miai-Proof": proof})
+                response = await post(client, "/api/logs", body, {"X-Miai-Proof": proof}, reader)
+            except PlayerError:
+                # Cancelled before sending or still sealed. No attempt reached the site.
+                await run_threaded(pending.release, key, token)
+                raise
             except httpx.TransportError:
                 return None
             if retry_receipt(response):
