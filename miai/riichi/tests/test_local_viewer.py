@@ -68,7 +68,7 @@ from miai.riichi.wire import CONSTANTS
 from miai.server.contract import contract_text, derive_contract, route_servers, shared_contract
 from miai.server.contract_ts import render_game
 from miai.server.errors import PLAYER_ERROR_CODES, PlayerError
-from miai.server.protocol import contract_path, identity_for, servers_path
+from miai.server.protocol import CONTRACT_OWNERS, GAMES, contract_path, identity_for, servers_path
 from miai.server.lifecycle import GameServer
 from miai.server.main import install_lifespan
 
@@ -272,6 +272,7 @@ def test_desktop_workers_handle_exactly_the_declared_messages(local_page, monkey
 
 
 def test_desktop_contract(local_page):
+    assert CONTRACT_OWNERS == GAMES == ('riichi',)
     with local_page() as page:
         apps = {'riichi': page.app}
         contract = derive_contract(game = 'riichi', error_codes = PLAYER_ERROR_CODES, apps = apps.values(),

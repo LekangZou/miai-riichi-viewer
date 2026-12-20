@@ -100,18 +100,6 @@ class TableGateway:
         self.seats = seats
         self.min_available_mb = min_available_mb
         self.refused = 0
-        self.last_lateness: dict | None = None
-
-    def opened_rooms(self, requests: dict[str, str]) -> dict[str, str]:
-        """Project successful admissions for the dashboard without reading a room or exposing its seat token."""
-        rooms = {}
-        with self.store.db.connection() as conn:
-            for request_id, op in requests.items():
-                key = self.commands.message_id(op, request_id, "")
-                answer = self.store.commands.result_in(conn, key)
-                if answer is not None and "room_id" in answer:
-                    rooms[request_id] = answer["room_id"]
-        return rooms
 
     def playing(self) -> int:
         return self.store.count_active()
