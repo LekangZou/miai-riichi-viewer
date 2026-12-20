@@ -576,7 +576,8 @@ def test_mahjong_soul_links_share_a_local_game_but_keep_their_own_seat(local_pag
     log = json.loads(SAMPLES[0].read_text())
     answers = [dict(log = log, seat = seat) for seat in (0, None)]
     saved_read = majsoul.PendingRead('saved', 500)
-    read = AsyncMock(side_effect = [PlayerError('log_fetch_busy', 'Try again.'), *((saved_read, answer) for answer in answers)])
+    read = AsyncMock(side_effect = [PlayerError('log_fetch_busy', 'Try again.'),
+                                    *((saved_read, httpx.Response(200, json = answer)) for answer in answers)])
     monkeypatch.setattr(majsoul, 'begin', read)
     link = 'https://game.maj-soul.com/1/?paipu=fixture'
     games = tmp_path / 'library' / 'games'
@@ -659,6 +660,60 @@ def test_local_collector_expires_idle_memory_and_retains_recent_seats(local_page
         assert len(owners) == len(ORIGINS)
         for owner in owners:
             assert {seat.seat_id: seat.cached for seat in owner.list()} == {cached: False, recent: True}
+
+
+@pytest.mark.parametrize("phase", ["seats", "opponents"])
+def test_shutdown_joins_the_active_seat_sweep_before_releasing_its_owners(viewer_server, monkeypatch, phase):
+    from threading import Event
+
+    entered, release = Event(), Event()
+    stopping = asyncio.Event()
+    events = []
+    stop = viewer.Connections.stop
+    shutdown = viewer.TableOpponents.shutdown
+
+    def block(*args):
+        entered.set()
+        assert release.wait(5)
+        events.append("collected")
+
+    def disconnect(connections):
+        stop(connections)
+        stopping.set()
+
+    class Database(viewer.Database):
+        def close(self):
+            events.append("database closed")
+            super().close()
+
+    def close_opponents(opponents):
+        events.append("opponents closed")
+        shutdown(opponents)
+
+    monkeypatch.setattr(viewer, "GC_SECONDS", 0)
+    monkeypatch.setattr(viewer, "Database", Database)
+    monkeypatch.setattr(viewer.Connections, "stop", disconnect)
+    monkeypatch.setattr(viewer.TableOpponents, "shutdown", close_opponents)
+    if phase == "seats":
+        monkeypatch.setattr(viewer, "collect_seats", block)
+    else:
+        monkeypatch.setattr(viewer.TableOpponents, "collect", block)
+
+    async def run(server):
+        async def serve():
+            async with server.started():
+                assert await asyncio.to_thread(entered.wait, 2)
+
+        task = asyncio.create_task(serve())
+        try:
+            await asyncio.wait_for(stopping.wait(), 5)
+        finally:
+            release.set()
+            await task
+
+    with viewer_server() as (server, _):
+        asyncio.run(run(server))
+    assert events == ["collected", "database closed", "opponents closed"]
 
 
 def test_local_model_pair_released_on_seat_binding_failure(viewer_server, monkeypatch):

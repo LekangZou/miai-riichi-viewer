@@ -311,7 +311,7 @@ class Worker:
             self.consumers.failure.set_result(sender.exception())
 
     async def start(self) -> None:
-        await asyncio.to_thread(self.warm_up)
+        await run_threaded(self.warm_up)
         if self.jobs is not None:
             self.jobs.register_pool(self.pool, self.worker, self.identity, started_at = self.clock(), state = self.snapshot())
         await self.consumers.start()

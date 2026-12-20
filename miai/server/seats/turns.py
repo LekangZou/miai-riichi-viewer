@@ -19,23 +19,27 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, closing, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 import sqlite3
 import time
-from typing import Awaitable, Callable, Iterator
+from typing import TYPE_CHECKING, AsyncIterator, Awaitable, Callable, Iterator
 
-from miai.server.broker.client import Publisher
+from miai.server.broker.client import Publisher, Transport
 from miai.server.broker.commands import Commands
 from miai.server.broker.messages import Message, MessagePriority
 from miai.server.broker.schemas import Body
-from miai.server.broker.worker import CallbackHandler, WakeupHandler
+from miai.server.broker.worker import CallbackHandler, WakeupHandler, Worker
 from miai.server.database import Database
 from miai.server.seats.identity import seat_request_id
 from miai.server.seats.messages import Resume
 from miai.server.telemetry import DecisionTimes
+from miai.server.thread_work import finish_on_cancel
+
+if TYPE_CHECKING:
+    from miai.server.broker.runtime import Runtime
 
 
 # A failed model execution and a stalled table resume on the same repair schedule.
@@ -231,6 +235,25 @@ class Decisions:
 class SeatCommand(CallbackHandler):
     def operation_key(self, message: Message) -> str:
         return "seat:" + message.body.seat_id
+
+
+@asynccontextmanager
+async def decision_worker(runtime: Runtime, client: Transport, worker_id: str, *, game: str, pool_name: str,
+                          table_queue: str, handlers: Callable[[Decisions], dict], warm_up: Callable[[], None],
+                          identity: str, state: dict) -> AsyncIterator[Worker]:
+    """A seat owns its decision store until the last delivery has released the model."""
+    owner = runtime.games[game]
+    queue, = runtime.topology.pools[pool_name].queues
+    decisions = Decisions.open(Path(owner.settings["database"]), client, queue, table_queue = table_queue)
+    with closing(decisions.commands.db):
+        worker = Worker(client, pool_name, worker_id, jobs = None, faults = owner.faults,
+                        handlers = {queue: handlers(decisions)}, schemas = runtime.schemas,
+                        warm_up = warm_up, identity = identity, state = state)
+        try:
+            yield worker
+        finally:
+            if worker.consumers.tasks:
+                await finish_on_cancel(asyncio.gather(*worker.consumers.tasks, return_exceptions = True))
 
 
 def resume_handler(service) -> WakeupHandler:

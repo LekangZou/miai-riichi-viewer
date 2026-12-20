@@ -88,7 +88,8 @@ def test_failed_pool_releases_borrowed_resources_after_the_last_delivery(cancel)
     asyncio.run(run())
 
 
-def test_cancelled_delivery_keeps_the_handler_until_its_thread_returns():
+@pytest.mark.parametrize("phase", ["warm", "delivery"])
+def test_cancellation_keeps_the_worker_until_its_thread_returns(phase):
     async def run():
         loop = asyncio.get_running_loop()
         started, finish = asyncio.Event(), Event()
@@ -101,7 +102,10 @@ def test_cancelled_delivery_keeps_the_handler_until_its_thread_returns():
 
         async def deliver():
             try:
-                await invoke(read, passing = ())
+                if phase == "warm":
+                    await Worker.start(SimpleNamespace(warm_up = read))
+                else:
+                    await invoke(read, passing = ())
             finally:
                 order.append("released")
 

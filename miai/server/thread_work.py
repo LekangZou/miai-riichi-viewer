@@ -30,7 +30,7 @@ async def run_threaded(fn: Callable[..., T], /, *args: Any) -> T:
     return await finish_on_cancel(asyncio.create_task(asyncio.to_thread(fn, *args)))
 
 
-async def finish_on_cancel(worker: asyncio.Task[T]) -> T:
+async def finish_on_cancel(worker: asyncio.Future[T]) -> T:
     """Keep the operation alive through disconnect and shutdown, then propagate cancellation."""
     try:
         return await asyncio.shield(worker)

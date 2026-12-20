@@ -72,6 +72,7 @@ from miai.server.room_store import RoomStore
 from miai.server.seats.admission import GC_SECONDS, ORIGINS
 from miai.server.database import Database
 from miai.server.seats.gc import collect_seats
+from miai.server.thread_work import finish_on_cancel, run_threaded
 
 
 class LocalDispatches:
@@ -106,8 +107,8 @@ async def sweep_seats(storage: dict, opponents: TableOpponents, database: Databa
     """One collector for all local workers and the Action API, on the hosted cadence."""
     while True:
         await asyncio.sleep(GC_SECONDS)
-        await asyncio.to_thread(collect_seats, storage, database, room_seat_ids_in)
-        await asyncio.to_thread(opponents.collect, storage['internal'])
+        await run_threaded(collect_seats, storage, database, room_seat_ids_in)
+        await run_threaded(opponents.collect, storage['internal'])
 
 
 @asynccontextmanager
@@ -162,7 +163,13 @@ async def workers(runtime: Runtime, client: LocalClient, rooms: LocalRooms, stor
             bus = rooms, make_service = tables_factory, make_handler = TableCommandHandler)))
         database = stack.enter_context(closing(Database(Path(game.settings["database"]))))
         collector = group.create_task(sweep_seats(storage, opponents, database))
-        stack.callback(collector.cancel)
+
+        async def stop_collector() -> None:
+            # The task group reports failures, but exits after the database and opponents close.
+            collector.cancel()
+            await finish_on_cancel(asyncio.gather(collector, return_exceptions = True))
+
+        stack.push_async_callback(stop_collector)
         stack.callback(opponents.connections.stop)
         yield
 
