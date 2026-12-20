@@ -47,7 +47,7 @@ async function portable(root) {
   assert.equal(JSON.parse(readFileSync(join(app, 'package.json'), 'utf8')).version, version);
   assert.deepEqual(readFileSync(join(resources, 'updates.pem')), readFileSync(join(checkout, 'scripts/updates.pem')));
   for (const name of ['server/contract.py', 'server/contract_ts.py', 'riichi/servers.json',
-    'riichi/local/tests', 'riichi/frontend/src', 'ui']) {
+    'riichi/local/tests', 'riichi/frontend/src', 'riichi/frontend/dist/assets/entry.html', 'ui']) {
     assert.equal(existsSync(join(app, 'miai', name)), false, name);
   }
   return { executablePath, env: { ...process.env, XDG_CONFIG_HOME: root, PYTHONPATH: app }, chromiumSandbox: true };
