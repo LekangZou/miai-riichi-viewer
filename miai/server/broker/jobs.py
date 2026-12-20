@@ -299,11 +299,6 @@ class JobTable:
             rows = database.execute("SELECT * FROM jobs WHERE queue = ? AND state = 'done' AND indexed = 0 ORDER BY finished_at, id", (queue,)).fetchall()
         return [self.record(row) for row in rows]
 
-    def active(self, queue: str) -> list[dict]:
-        with self.connection() as database:
-            rows = database.execute("SELECT * FROM jobs WHERE queue = ? AND state = 'queued' ORDER BY accepted_at, id", (queue,)).fetchall()
-        return [self.record(row) for row in rows]
-
     @staticmethod
     def ahead_condition(target: dict) -> tuple[str, tuple]:
         return 'accepted_at < ?', (target['accepted_at'],)
@@ -325,12 +320,6 @@ class JobTable:
                 WHERE state = 'queued' AND final_destination = ? AND ({condition})""",
                 (*preceding_queues, now, target['final_destination'], *parameters)).fetchone()
         return count, remaining
-
-    def outcomes(self, queue: str, *, since: float) -> list[dict]:
-        with self.connection() as database:
-            rows = database.execute("""SELECT * FROM jobs WHERE queue = ? AND state IN ('done', 'failed')
-                AND finished_at >= ? ORDER BY finished_at, id""", (queue, since)).fetchall()
-        return [self.record(row) for row in rows]
 
     def evict(self, result: str) -> None:
         with self.connection() as database:
