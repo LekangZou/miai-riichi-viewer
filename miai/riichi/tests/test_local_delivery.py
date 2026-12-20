@@ -39,14 +39,16 @@ from miai.server.broker.local import LocalClient
 from miai.server.broker.messages import Message, MessagePriority
 from miai.server.broker.schemas import PROBE
 from miai.server.broker.topology import Topology
-from miai.server.broker.worker import PROBE_HANDLER, Consumers, DurableHandler, Worker, decode_body
+from miai.server.broker.worker import PROBE_HANDLER, Consumers, DurableHandler, Worker, decode_body, invoke
 from miai.server.database import Database
 from miai.server.faults import Faults
 
 
-def test_failed_pool_releases_borrowed_resources_after_the_last_delivery():
+@pytest.mark.parametrize("cancel", [False, True])
+def test_failed_pool_releases_borrowed_resources_after_the_last_delivery(cancel):
     async def run():
         started, cancelled, finish = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        released = []
         delivery = asyncio.create_task(finish.wait())
         worker = SimpleNamespace(consumers = SimpleNamespace(tasks = {delivery: "work"}),
                                  start = AsyncMock(), stop = AsyncMock())
@@ -60,19 +62,59 @@ def test_failed_pool_releases_borrowed_resources_after_the_last_delivery():
                 cancelled.set()
 
         async def serve():
-            async with PoolProcess(worker, maintain).resources() as process:
-                await process.start()
-                await started.wait()
-                raise failure
+            try:
+                async with PoolProcess(worker, maintain).resources() as process:
+                    await process.start()
+                    await started.wait()
+                    raise failure
+            finally:
+                released.append(delivery.done() and not delivery.cancelled())
 
         serving = asyncio.create_task(serve())
         await asyncio.wait_for(cancelled.wait(), 5.)
         assert not serving.done() and not delivery.done()
+        if cancel:
+            serving.cancel()
+            await asyncio.sleep(0)
+            serving.cancel()
+            await asyncio.sleep(0)
         finish.set()
-        with pytest.raises(ConnectionError) as raised:
+        with pytest.raises(asyncio.CancelledError if cancel else ConnectionError) as raised:
             await serving
-        assert raised.value is failure and delivery.result()
+        assert released == [True] and delivery.result()
+        if not cancel:
+            assert raised.value is failure
         worker.stop.assert_not_awaited()
+    asyncio.run(run())
+
+
+def test_cancelled_delivery_keeps_the_handler_until_its_thread_returns():
+    async def run():
+        loop = asyncio.get_running_loop()
+        started, finish = asyncio.Event(), Event()
+        order = []
+
+        def read():
+            loop.call_soon_threadsafe(started.set)
+            assert finish.wait(5.)
+            order.append("returned")
+
+        async def deliver():
+            try:
+                await invoke(read, passing = ())
+            finally:
+                order.append("released")
+
+        delivery = asyncio.create_task(deliver())
+        await started.wait()
+        delivery.cancel()
+        await asyncio.sleep(0)
+        delivery.cancel()
+        await asyncio.sleep(0)
+        finish.set()
+        with pytest.raises(asyncio.CancelledError):
+            await delivery
+        assert order == ["returned", "released"]
     asyncio.run(run())
 
 

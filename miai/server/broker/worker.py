@@ -38,6 +38,7 @@ from miai.server.broker.schemas import PROBE, Schemas
 from miai.server.broker.watchdog import Watchdog
 from miai.server.errors import PlayerError
 from miai.server.faults import Faults, place_here, place_of
+from miai.server.thread_work import finish_on_cancel, run_threaded
 
 
 @dataclass(frozen = True)
@@ -180,7 +181,7 @@ async def invoke(callback: Callable[..., T | Awaitable[T]], *arguments, passing:
     try:
         if inspect.iscoroutinefunction(callback):
             return await callback(*arguments)
-        return await asyncio.to_thread(callback, *arguments)
+        return await run_threaded(callback, *arguments)
     except passing:
         raise
     except Exception as error:
@@ -228,6 +229,10 @@ class Consumers:
             self.tasks.pop(task)
 
     async def stop(self) -> None:
+        # Cancelling a gather would cancel the deliveries that still own their channels.
+        await finish_on_cancel(asyncio.create_task(self.drain()))
+
+    async def drain(self) -> None:
         # One failed acknowledgement must not close another delivery's channel.
         outcomes = []
         for queue in reversed(self.subscriptions):

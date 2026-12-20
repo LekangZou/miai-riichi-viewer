@@ -23,6 +23,7 @@ from contextlib import asynccontextmanager
 from typing import AsyncIterator, Awaitable, Callable
 
 from miai.server.broker.worker import Worker
+from miai.server.thread_work import finish_on_cancel
 
 
 class PoolProcess:
@@ -38,9 +39,12 @@ class PoolProcess:
         try:
             yield self
         finally:
-            await self.stop_maintenance()
-            if self.consumers.tasks:
-                await asyncio.gather(*self.consumers.tasks, return_exceptions = True)
+            await finish_on_cancel(asyncio.create_task(self.release()))
+
+    async def release(self) -> None:
+        await self.stop_maintenance()
+        if self.consumers.tasks:
+            await asyncio.gather(*self.consumers.tasks, return_exceptions = True)
 
     async def start(self) -> None:
         await self.worker.start()
