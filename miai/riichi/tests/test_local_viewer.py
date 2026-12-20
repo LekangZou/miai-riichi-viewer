@@ -610,3 +610,49 @@ def save_models(directory, players, items):
 
 def entry(slot, roles, mode = 'custom'):
     return dict(label = 'Test', slot = slot, mode = mode, roles = roles)
+
+
+@pytest.mark.parametrize('edit', [False, True], ids = ['review', 'edit'])
+def test_selected_reviewer_commits_only_with_the_job(local_page, monkeypatch, edit):
+    from miai.riichi.local.opponents import Bindings, LocalBot
+    from miai.server.broker.limits import QueueFull
+
+    with local_page() as page:
+        reviews = page.app.state.reviews
+        engines = reviews.engines
+        if edit:
+            route = '/api/local/edits/review'
+            events = position()
+            players = len(events[1]['scores'])
+            request = dict(names = ['P'] * players, seat = 0, east = True, mode = 'custom', events = events, focus = 0)
+        else:
+            route = '/api/local/reviews'
+            log = json.loads(SAMPLES[1].read_text())
+            log['log'] = log['log'][:1]
+            players = len(log['name'])
+            request = dict(log = log, seat = 0, mode = 'custom')
+        item = entry(dict(protocol = 'mikiri', model = 'B'), ['review'])
+        revision = save_models(engines.choices.parent, players, [item])
+        body = dict(request = request, index = 0, revision = revision)
+        staged = []
+        assign = Bindings.assign_in
+
+        def interrupt(conn, key, engine):
+            staged.append(key.removeprefix('review/'))
+            assign(conn, key, engine)
+            assert conn.execute('SELECT 1 FROM jobs WHERE id = ?', (staged[0],)).fetchone()
+            raise QueueFull('review', 1)
+
+        with monkeypatch.context() as fault:
+            fault.setattr(Bindings, 'assign_in', staticmethod(interrupt))
+            rejected = page.post(route, json = body)
+        assert rejected.json()['detail']['code'] == 'review_queue_full'
+        job, = staged
+        assert engines.engine(job) is None and reviews.jobs.get(job) is None
+        assert not reviews.inputs.path(job).exists()
+        accepted = page.post(route, json = body)
+        assert accepted.status_code == 200 and accepted.json()['id'] == job
+        assert engines.engine(job) == LocalBot('B')
+        finished_review(page, accepted)
+    with local_page() as page:
+        assert page.app.state.reviews.engines.engine(job) == LocalBot('B')

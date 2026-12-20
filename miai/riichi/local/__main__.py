@@ -33,9 +33,8 @@ from fastapi.staticfiles import StaticFiles
 from miai.server.file_io import file_lock as lock_descriptor
 from miai.requests.middleware import facts
 from miai.requests.store import RequestStore
-from miai.riichi.admission import LocalAdmission
-from miai.riichi.local.analysis import (DesktopBackend, DesktopHandlers, DesktopPrepare, Engines, install_model_routes,
-                                        read_desktop_link)
+from miai.riichi.local.analysis import (DesktopAdmission, DesktopBackend, DesktopHandlers, DesktopPrepare, Engines,
+                                        install_model_routes, read_desktop_link)
 from miai.riichi.local.bot_connection import Connections
 from miai.riichi.broker_game import RIICHI
 from miai.riichi.game_logs import GameLogs, GameSources
@@ -208,7 +207,7 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
                             open_handler = action_handler, batch_limit = 64)
         backend = DesktopBackend(jobs, review_stores(config), topology, faults, connect,
                                  facts, sender.boot, events, seats, GameLogs(config['game_log_dir']), majsoul_links = True,
-                                 admission = LocalAdmission(), engines = engines)
+                                 admission = DesktopAdmission(), engines = engines)
         tables = TableGateway.from_settings(config, table_bots(config), admission)
         stack.callback(tables.store.close)
         read_link = partial(read_desktop_link, pending = PendingReads(jobs.database))

@@ -24,6 +24,7 @@ from functools import partial
 import hashlib
 import json
 from pathlib import Path
+import sqlite3
 import time
 from typing import Callable, Literal
 from urllib.parse import urlsplit
@@ -35,10 +36,10 @@ from pydantic import BaseModel
 from riichi_runtime.game.table_rules import tenhou_table
 
 from miai.requests.middleware import facts
+from miai.riichi.admission import Asker, Entry, LocalAdmission
 from miai.riichi.analysis_routes import checked, read_tenhou, submit_edit_review, submit_review
 from miai.riichi.backend import Backend
 from miai.riichi.broker_reviews import BrokerReviews
-from miai.riichi.edit_requests import edit_id
 from miai.riichi.game_book import ROOM_PLAYERS
 from miai.riichi.local import majsoul
 from miai.riichi.local.bot_connection import BotError, Connections
@@ -47,13 +48,14 @@ from miai.riichi.local.opponents import Bindings, LocalBot, Opponent, selected_o
 from miai.riichi.local.policy import review_policy
 from miai.riichi.messages import REVIEW_MODES, BotMode, EditReview, ReviewRun
 from miai.riichi.modes import BOT_IDS, bot_for
-from miai.riichi.review_requests import MAJSOUL, recorded_fields, refused, review_id
+from miai.riichi.review_requests import MAJSOUL, recorded_fields, refused
 from miai.riichi.server.room_routes import check_table_capacity, submit_table
 from miai.riichi.table_commands import TableGateway
 from miai.riichi.wire import EditRequest, OpenedTable, ReviewProgress, ReviewRequest, TableRequest
 from miai.riichi.worker.prepare_handlers import PrepareHandlers
 from miai.riichi.worker.review_handlers import ReviewHandlers
 from miai.server.broker.commands import Receipt
+from miai.server.broker.jobs import JobTable
 from miai.server.errors import PlayerError
 from miai.server.protocol import PageRouter
 
@@ -125,6 +127,21 @@ class Engines:
 
 
 @dataclass(frozen = True)
+class SelectedReviewer(Asker):
+    engine: LocalBot | Opponent
+
+
+class DesktopAdmission(LocalAdmission):
+    """Commit the selected engine together with its job, before a worker can see either."""
+
+    def enter_in(self, conn: sqlite3.Connection, jobs: JobTable, entry: Entry, asker: Asker) -> int | None:
+        row = super().enter_in(conn, jobs, entry, asker)
+        if isinstance(asker, SelectedReviewer):
+            Bindings.assign_in(conn, 'review/' + entry.id, asker.engine)
+        return row
+
+
+@dataclass(frozen = True)
 class DesktopBackend(Backend):
     engines: Engines
 
@@ -150,27 +167,28 @@ class DesktopReviews(BrokerReviews):
             self.engines.bindings.assign('review/' + id, engine)
         return payload
 
-    def table_model(self, request: ReviewRun, pool: dict, header: dict) -> str | None:
+    def table_model(self, request: ReviewRun, pool: dict, header: dict, asker: Asker) -> tuple[str | None, Asker]:
         if "desktop_opponent" not in header:
-            return self.analysis_model(request, pool)
+            return self.analysis_model(request, pool, asker)
         engine = Opponent.read(header["desktop_opponent"])
         if isinstance(engine, Opponent) and "review" not in engine.profile["roles"]:
             raise PlayerError("service_unavailable", "Choose a review model in the game library.")
-        return self.bind_review(engine, request, pool, len(header["styles"]))
+        return self.selected_reviewer(engine, pool, len(header["styles"]), asker)
 
-    def model_for_selection(self, selection: Selection, request: ReviewRun | EditReview, pool: dict) -> str | None:
+    def model_for_selection(self, selection: Selection, request: ReviewRun | EditReview, pool: dict,
+                            asker: Asker) -> tuple[str | None, Asker]:
         models = pool["models"]
         if isinstance(request, EditReview):
             players = len(request.events[1]['scores'])
         else:
             rules = tenhou_table(recorded_fields(request.log))
             if rules is None:
-                return None
+                return None, asker
             players = rules.players
         engine = selection.resolve(self.engines, players, mode = request.mode, role = 'review')
         if engine is None:
-            return models[str(players)][bot_for(players, request.mode)]
-        return self.bind_review(engine, request, pool, players)
+            return models[str(players)][bot_for(players, request.mode)], asker
+        return self.selected_reviewer(engine, pool, players, asker)
 
     def simulation_model(self, review: str, mode: str, players: int, models: dict) -> str:
         engine = self.engines.engine(review)
@@ -178,15 +196,10 @@ class DesktopReviews(BrokerReviews):
             return engine.fingerprint(models[str(players)][engine.model])
         return super().simulation_model(review, mode, players, models)
 
-    def bind_review(self, engine: LocalBot | Opponent, request: ReviewRun | EditReview, pool: dict, players: int) -> str:
+    @staticmethod
+    def selected_reviewer(engine: LocalBot | Opponent, pool: dict, players: int, asker: Asker) -> tuple[str, SelectedReviewer]:
         model = engine.fingerprint(pool["models"][str(players)][engine.model]) if isinstance(engine, LocalBot) else engine.fingerprint()
-        if isinstance(request, EditReview):
-            id = edit_id(request.events, request.names, request.seat, request.east, request.mode, model,
-                         history_belief = pool['queues']['riichi.prepared.edit.v4']['history_belief'])
-        else:
-            id = review_id(request.log, request.seat, request.mode, model)
-        self.engines.bindings.assign('review/' + id, engine)
-        return model
+        return model, SelectedReviewer(asker.address, asker.ask, asker.facts, engine)
 
 
 class Selection(BaseModel):

@@ -23,6 +23,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
+import sqlite3
 from threading import Lock
 from typing import Callable, ClassVar, Literal
 
@@ -98,11 +99,15 @@ class Bindings:
             conn.execute('CREATE TABLE IF NOT EXISTS desktop_opponents (seat TEXT PRIMARY KEY, binding TEXT NOT NULL)')
 
     def assign(self, seat: str, opponent: LocalBot | Opponent) -> None:
-        value = json.dumps(asdict(opponent), sort_keys = True)
         with self.db.write_transaction() as conn:
-            conn.execute('INSERT OR IGNORE INTO desktop_opponents VALUES (?, ?)', (seat, value))
-            if conn.execute('SELECT binding FROM desktop_opponents WHERE seat=?', (seat,)).fetchone()[0] != value:
-                raise BotError('An accepted operation cannot change its engine.')
+            self.assign_in(conn, seat, opponent)
+
+    @staticmethod
+    def assign_in(conn: sqlite3.Connection, seat: str, opponent: LocalBot | Opponent) -> None:
+        value = json.dumps(asdict(opponent), sort_keys = True)
+        conn.execute('INSERT OR IGNORE INTO desktop_opponents VALUES (?, ?)', (seat, value))
+        if conn.execute('SELECT binding FROM desktop_opponents WHERE seat=?', (seat,)).fetchone()[0] != value:
+            raise BotError('An accepted operation cannot change its engine.')
 
     def read(self, seat: str) -> LocalBot | Opponent | None:
         with self.db.connection() as conn:

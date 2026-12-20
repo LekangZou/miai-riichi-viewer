@@ -22,7 +22,7 @@ from miai.riichi.admission import Admission, Asker, Entry
 from miai.riichi.edit_requests import edit_id
 from miai.riichi.modes import bot_for
 from miai.riichi.prepare_inputs import PREPARE_QUEUES, PrepareInputs
-from miai.riichi.review_requests import EDITED, PACE, SIMULATION, SIMULATION_PACE, UNREAD_EVENTS, check_analysis_size, recorded_model, review_id, simulation_id
+from miai.riichi.review_requests import EDITED, PACE, SIMULATION, SIMULATION_PACE, UNREAD_EVENTS, check_analysis_size, game_id, recorded_model, review_id, simulation_id
 from miai.riichi.review_store import REVIEW_ID, ReviewStore, shown
 from miai.server.broker.jobs import JobTable
 from miai.server.broker.client import Publisher
@@ -54,15 +54,15 @@ class BrokerReviews:
     def simulation_model(self, review: str, mode: str, players: int, models: dict) -> str:
         return models[str(players)][bot_for(players, mode)]
 
-    def table_model(self, request: ReviewRun, pool: dict, header: dict) -> str | None:
-        return self.analysis_model(request, pool)
+    def table_model(self, request: ReviewRun, pool: dict, header: dict, asker: Asker) -> tuple[str | None, Asker]:
+        return self.analysis_model(request, pool, asker)
 
-    def analysis_model(self, request: ReviewRun | EditReview, pool: dict) -> str | None:
+    def analysis_model(self, request: ReviewRun | EditReview, pool: dict, asker: Asker) -> tuple[str | None, Asker]:
         models = pool["models"]
         if isinstance(request, EditReview):
             players = len(request.events[1]["scores"])
-            return models[str(players)][bot_for(players, request.mode)]
-        return recorded_model(request.log, request.mode, models)
+            return models[str(players)][bot_for(players, request.mode)], asker
+        return recorded_model(request.log, request.mode, models), asker
 
     def _payload_store(self, id: str) -> ReviewStore | None:
         for store in self.archives:
@@ -132,6 +132,7 @@ class BrokerReviews:
             pool_descriptor(self.jobs, 'prepare', queue)
         # Simulation runs directly on its own queue but reserves a slot in the main review class.
         destination = body.target if isinstance(body, PrepareRun) else REVIEW_QUEUE
+        game = game_id(body.request.log) if isinstance(body, PrepareRun) and isinstance(body.request, ReviewRun) else id
         store = self.stores[destination]
         with store.locked(), self.inputs.locked():
             current = self.jobs.get(id)
@@ -141,7 +142,7 @@ class BrokerReviews:
             retain = kind == Kind.PREPARE and not existing
             if retain:
                 self.inputs.write(id, queue, message)
-            entry = Entry(id = id, queue = queue, kind = kind.value, message = message, destination = destination,
+            entry = Entry(id = id, game = game, queue = queue, kind = kind.value, message = message, destination = destination,
                           capacity = self.publisher.topology.queues[destination].admission_limit, existing = existing,
                           mode = mode, source = source, client = client, seat = seat, events = events,
                           expected_seconds = expected_seconds, now = now)
@@ -156,6 +157,7 @@ class BrokerReviews:
     async def publish(self, id: str, queue: str, kind: Kind, body: Body, *, asker: Asker, request_id: str, now: float,
                       mode: str, source: str, client: str | None, seat: int, events: int | None,
                       expected_seconds: float) -> dict:
+        asker.facts.setdefault("refs", {}).update(review = id, job = id)
         row = await asyncio.to_thread(
             self._admit_sync, id, queue, kind, body, asker = asker, request_id = request_id, now = now,
             mode = mode, source = source, client = client, seat = seat, events = events,
