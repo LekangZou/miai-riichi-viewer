@@ -228,17 +228,22 @@ class Consumers:
             self.tasks.pop(task)
 
     async def stop(self) -> None:
+        # One failed acknowledgement must not close another delivery's channel.
+        outcomes = []
         for queue in reversed(self.subscriptions):
             await queue.cancel()
             if not self.settings.shared_slots:
                 owned = [task for task, name in self.tasks.items() if name == queue.name]
                 if owned:
-                    await asyncio.gather(*owned)
+                    outcomes.extend(await asyncio.gather(*owned, return_exceptions = True))
         if self.tasks:
-            await asyncio.gather(*self.tasks)
+            outcomes.extend(await asyncio.gather(*self.tasks, return_exceptions = True))
         for queue in self.subscriptions:
             await queue.close()
         self.subscriptions.clear()
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException):
+                raise outcome
 
 
 def decode_body(envelope: Envelope, body: bytes, *, schemas: Schemas) -> Message:

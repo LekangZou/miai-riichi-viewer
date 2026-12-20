@@ -34,9 +34,53 @@ from miai.server.broker.local import LocalClient
 from miai.server.broker.messages import Message, MessagePriority
 from miai.server.broker.schemas import PROBE
 from miai.server.broker.topology import Topology
-from miai.server.broker.worker import PROBE_HANDLER, DurableHandler, Worker, decode_body
+from miai.server.broker.worker import PROBE_HANDLER, Consumers, DurableHandler, Worker, decode_body
 from miai.server.database import Database
 from miai.server.faults import Faults
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_failed_delivery_during_shutdown_waits_for_other_owned_work(shared):
+    async def run():
+        entered = [asyncio.Event(), asyncio.Event()]
+        cancelled, finish = asyncio.Event(), asyncio.Event()
+        events = []
+        error = ConnectionError("lost acknowledgement")
+
+        async def handle(queue, index):
+            entered[index].set()
+            if index == 0:
+                await cancelled.wait()
+                raise error
+            await finish.wait()
+            events.append("finished")
+
+        async def cancel():
+            events.append("cancel")
+            cancelled.set()
+
+        async def close():
+            events.append("closed")
+
+        pool = SimpleNamespace(queues = ["work"], shared_slots = shared, slots = 2)
+        client = SimpleNamespace(topology = SimpleNamespace(pools = {"pool": pool}))
+        consumers = Consumers(client, "pool", "worker", handle)
+        consumers.subscriptions.append(SimpleNamespace(name = "work", cancel = cancel, close = close))
+        first, second = [asyncio.create_task(consumers._delivery("work", i)) for i in range(2)]
+        await asyncio.gather(*(ready.wait() for ready in entered))
+        stopping = asyncio.create_task(consumers.stop())
+        with pytest.raises(ConnectionError):
+            await first
+        assert consumers.failure.result() is error
+        finish.set()
+        await second
+        with pytest.raises(ConnectionError) as caught:
+            await stopping
+        assert caught.value is error
+        assert events == ["cancel", "finished", "closed"]
+        assert not consumers.tasks and not consumers.subscriptions
+
+    asyncio.run(asyncio.wait_for(run(), 3))
 
 
 @pytest.fixture
