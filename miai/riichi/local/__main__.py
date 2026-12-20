@@ -39,7 +39,7 @@ from miai.riichi.local.analysis import (DesktopAdmission, DesktopBackend, Deskto
 from miai.riichi.local.bot_connection import Connections
 from miai.riichi.broker_game import RIICHI
 from miai.riichi.game_logs import GameLogs, GameSources
-from miai.riichi.local.majsoul import PendingReads
+from miai.riichi.local.majsoul import PendingReads, install_delivery
 from miai.riichi.local.opponents import Bindings, DesktopTables, TableOpponents
 from miai.riichi.local.packages import installed
 from miai.riichi.local.records import LocalSender, logging_to
@@ -217,9 +217,11 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
                                  admission = DesktopAdmission(), engines = engines)
         tables = TableGateway.from_settings(config, table_bots(config), admission)
         stack.callback(tables.store.close)
-        read_link = partial(read_desktop_link, pending = PendingReads(jobs.database))
+        pending = PendingReads(jobs.database)
+        read_link = partial(read_desktop_link, pending = pending)
         server = create_app(request_log = sender, request_store = RequestStore(config['requests_dir']), backend = backend,
                             tables = tables, room_bus = rooms, read_link = read_link)
+        install_delivery(server.app, pending)
         install_model_routes(server.app, tables, engines)
         server.app.mount('/media/riichi', StaticFiles(directory = frontend / 'media' / 'riichi'))
         mount_spa(server.app, frontend_dist = str(frontend), routes = [*PLAYER_PATHS, '/settings', '/library'])

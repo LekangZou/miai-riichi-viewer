@@ -24,7 +24,7 @@ from pathlib import Path
 import select
 import sys
 
-from fastapi import FastAPI, Request, WebSocket
+from fastapi import FastAPI, Request, Response, WebSocket
 from fastapi.responses import HTMLResponse
 import uvicorn
 
@@ -79,7 +79,7 @@ async def services() -> dict:
 
 
 @app.post('/api/logs')
-async def logs(request: Request, body: dict) -> dict:
+async def logs(request: Request, response: Response, body: dict) -> dict:
     assert 'x-miai-local-read' not in request.headers
     with (data / 'links').open('a') as output:
         print(body['link'], file = output)
@@ -91,7 +91,15 @@ async def logs(request: Request, body: dict) -> dict:
     answer = json.loads((data / 'link-answer.json').read_bytes())
     if answer is None:
         raise player_http_error(502, 'log_fetch_failed', 'Cannot read this game.')
+    response.headers['X-Miai-Local-Delivery'] = 'chosen' if answer['seat'] is not None else 'unselected'
     return answer
+
+
+@app.post('/desktop/received')
+async def received(request: Request) -> Response:
+    with (data / 'delivered').open('a') as output:
+        print(request.headers['x-miai-local-delivery'], file = output)
+    return Response(status_code = 204)
 
 
 @app.post('/probe')

@@ -77,6 +77,13 @@ async function start() {
 // Keep the installed HTTP origin for cookies and storage. Only files in the
 // built frontend can be served locally. No request supplies a filesystem path.
 function serveFrontend(address, ready, shutdown) {
+  const deliveryHeader = 'x-miai-local-delivery';
+  async function confirm(delivery) {
+    const response = await net.fetch(new URL('/desktop/received', address).href, {
+      bypassCustomProtocolHandlers: true, method: 'POST', headers: { [deliveryHeader]: delivery }, signal: shutdown,
+    });
+    if (!response.ok) throw new Error(`Desktop read confirmation failed (${response.status})`);
+  }
   // Chromium aborts the renderer request without signalling the protocol handler.
   // Tie its loopback fetch to the owning window and the lifetime of this read.
   const reads = new Map();
@@ -84,18 +91,22 @@ function serveFrontend(address, ready, shutdown) {
     let active;
     function close() {
       if (!active) return;
-      reads.get(active).abort();
+      reads.get(active).controller.abort();
       reads.delete(active);
       active = undefined;
     }
     contents.ipc.handle('viewer:open-read', () => {
       close();
       active = randomUUID();
-      reads.set(active, new AbortController());
+      reads.set(active, { controller: new AbortController(), delivery: null });
       return active;
     });
-    contents.ipc.on('viewer:close-read', (_event, id) => {
-      if (id === active) close();
+    contents.ipc.on('viewer:close-read', (_event, id, received) => {
+      if (!active || id !== active) return;
+      const { delivery } = reads.get(active);
+      close();
+      // A lost confirmation leaves the receipt available on the next read.
+      if (received && delivery) void confirm(delivery).catch(error => console.error('Could not confirm local read', error));
     });
     contents.on('did-start-navigation', details => {
       if (details.isMainFrame && !details.isSameDocument) close();
@@ -126,14 +137,16 @@ function serveFrontend(address, ready, shutdown) {
     }
     if (!await ready || request.signal.aborted) return Response.error();
     const id = request.headers.get('x-miai-local-read');
+    const read = reads.get(id);
     let signal = request.signal;
     if (id !== null) {
-      const read = reads.get(id);
       if (!read) return Response.error();
       request.headers.delete('x-miai-local-read');
-      signal = AbortSignal.any([signal, read.signal, shutdown]);
+      signal = AbortSignal.any([signal, read.controller.signal, shutdown]);
     }
-    return net.fetch(request, { bypassCustomProtocolHandlers: true, signal });
+    const answer = await net.fetch(request, { bypassCustomProtocolHandlers: true, signal });
+    if (read) read.delivery = answer.headers.get(deliveryHeader);
+    return answer;
   });
 }
 

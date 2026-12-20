@@ -26,6 +26,7 @@ from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
+from fastapi import FastAPI
 
 from miai.riichi.game_logs import GameLogs
 from miai.riichi.local import majsoul
@@ -58,6 +59,7 @@ async def delivered(local):
     send = AsyncMock()
     await response({'type': 'http'}, AsyncMock(), send)
     assert send.await_args.args[0]['type'] == 'http.response.body'
+    local['pending'].received(response.headers[majsoul.DELIVERY])
     return json.loads(send.await_args.args[0]['body'])
 
 
@@ -418,6 +420,40 @@ def test_a_failed_response_write_preserves_the_receipt(local, monkeypatch):
     asyncio.run(run())
 
 
+def test_a_silent_transport_drop_keeps_the_receipt_until_the_window_confirms(local, monkeypatch):
+    async def run():
+        app = FastAPI()
+        pending = local['pending']
+        majsoul.install_delivery(app, pending)
+        key = digest(LINK)
+        pending.save(key, READ)
+        client = httpx.AsyncClient
+        def site(request):
+            assert request.method == 'GET' and request.headers['x-miai-receipt'] == READ.receipt
+            return httpx.Response(200, json = RECORD)
+        monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(client, transport = httpx.MockTransport(site)))
+        dropped = await majsoul.read_link(LINK, **local)
+        await dropped({'type': 'http'}, AsyncMock(), AsyncMock())
+        assert pending.lookup(key) == READ
+        retried = await majsoul.read_link(LINK, **local)
+        delivery = retried.headers[majsoul.DELIVERY]
+        assert READ.receipt not in delivery and json.loads(retried.body) == RECORD
+        async with client(transport = httpx.ASGITransport(app = app), base_url = 'http://localhost') as shell:
+            async def confirm(value):
+                response = await shell.post('/desktop/received', headers = {majsoul.DELIVERY: value})
+                assert response.status_code == 204
+            await confirm('unknown')
+            await confirm(f"{key.hex()}.{digest('previous').hex()}")
+            assert pending.lookup(key) == READ
+            await confirm(delivery)
+            assert pending.lookup(key) is None
+            later = majsoul.PendingRead('next', 800)
+            pending.save(key, later)
+            await confirm(dropped.headers[majsoul.DELIVERY])
+            assert pending.lookup(key) == later
+    asyncio.run(run())
+
+
 @pytest.mark.parametrize('step', ['save', 'put', 'note'])
 def test_cancelled_local_writes_do_not_charge_again(local, monkeypatch, step):
     async def run():
@@ -479,6 +515,8 @@ def test_share_details_stay_local_and_do_not_split_an_unfinished_read(local, mon
         reply = await majsoul.read_link(second, **local)
         assert json.loads(reply.body) == RECORD
         await reply({'type': 'http'}, AsyncMock(), AsyncMock())
+        assert local['pending'].lookup(digest(share)) == READ
+        local['pending'].received(reply.headers[majsoul.DELIVERY])
         assert local['pending'].lookup(digest(share)) is None
         assert paths == ['/api/logs/challenge', '/api/logs', '/api/commands']
 

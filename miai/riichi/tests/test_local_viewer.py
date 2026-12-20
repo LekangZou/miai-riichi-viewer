@@ -488,8 +488,11 @@ def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submis
         assert page.post('/api/logs', json = dict(link = pasted)).status_code == 503
     with local_page() as page:
         assert len(calls) == 4  # Opening a viewer does not contact the site.
-        assert page.post('/api/logs', json = dict(link = link)).json() == dict(log = log, seat = None)
-        assert page.post('/api/logs', json = dict(link = share + '&more=x#ignored')).json() == dict(log = log, seat = 0)
+        for url, seat in ((link, None), (share + '&more=x#ignored', 0)):
+            answer = page.post('/api/logs', json = dict(link = url))
+            assert answer.json() == dict(log = log, seat = seat)
+            delivery = answer.headers[majsoul.DELIVERY]
+            assert page.post('/desktop/received', headers = {majsoul.DELIVERY: delivery}).status_code == 204
         assert page.app.state.gateway.origins.of(log) == MAJSOUL
     assert [call[1] for call in calls if call[1] is not None] == [share, share, link, link]
     assert [call[2] for call in calls if call[0] == '/api/commands'] == ['first', 'first', 'second', 'first']

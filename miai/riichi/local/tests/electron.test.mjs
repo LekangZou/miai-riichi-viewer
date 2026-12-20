@@ -29,6 +29,14 @@ import { checkout } from '../viewer.mjs';
 
 const fixture = fileURLToPath(new URL('./viewer_fixture.py', import.meta.url));
 
+async function expectDeliveries(data, expected) {
+  const file = join(data, 'delivered');
+  const seen = () => existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : [];
+  const until = Date.now() + 4000;
+  while (seen().length < expected.length && Date.now() < until) await delay(10);
+  assert.deepEqual(seen(), expected);
+}
+
 test('a second launch cannot show an unpainted window and quit drains the service', { timeout: 30000 }, async t => {
   const data = mkdtempSync(join(tmpdir(), 'viewer-warmup-'));
   t.after(() => rmSync(data, { recursive: true }));
@@ -102,6 +110,7 @@ test('a Mahjong Soul link fills the local form and only selects a seat the link 
     assert.equal(await input.inputValue(), link + '_a1');
     rmSync(hold);
     await panel.locator('button[title="East"][aria-pressed=true]').waitFor();
+    await expectDeliveries(data, ['chosen']);
     assert.equal(await panel.locator('.choices-tag').count(), 3);
     assert.ok(await reader.isDisabled());
     await panel.locator('.model-pair').click();
@@ -110,10 +119,12 @@ test('a Mahjong Soul link fills the local form and only selects a seat the link 
     await input.fill(link);
     await reader.click();
     await panel.getByRole('alert').waitFor();
+    await expectDeliveries(data, ['chosen']);
     assert.equal(await input.inputValue(), link);
     writeFileSync(answer, JSON.stringify({ log, seat: null }));
     await reader.click();
     await panel.locator('button[title="East"]').waitFor();
+    await expectDeliveries(data, ['chosen', 'unselected']);
     assert.equal(await panel.getByRole('alert').count(), 0);
     assert.equal(await panel.locator('.choices button[aria-pressed=true]').count(), 0);
     assert.ok(await panel.locator('.primary-button').isDisabled());
@@ -166,6 +177,7 @@ test('switching tabs and replacing a link cancel the read without losing the nex
     rmSync(hold);
     await reader.click();
     await page.locator('button[title="South"][aria-pressed=true]').waitFor();
+    await expectDeliveries(data, ['chosen']);
     assert.equal(await input.inputValue(), link + '_a2');
 
     writeFileSync(hold, '');
@@ -180,6 +192,7 @@ test('switching tabs and replacing a link cancel the read without losing the nex
       await observed(cancelled);
     }
     await observed(join(data, 'drained'));
+    await expectDeliveries(data, ['chosen']);
   } finally {
     rmSync(hold, { force: true });
     await viewer.close();

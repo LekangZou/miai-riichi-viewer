@@ -17,6 +17,7 @@
 import React from 'react';
 import { useErrorText, useStrings } from '@miai/ui';
 import { readLink } from './api';
+import type { ReadLink } from './generated/contract';
 import { strings } from './i18n';
 import type { RequestCheck } from './requestCheck';
 import { canReadLink, logPlayers, pastedKind, pastedLog, pastedReview } from './review/review';
@@ -91,14 +92,15 @@ export function useRecordInput(initial: Tab, check: RequestCheck, services: Requ
         const configured = services ?? await check.configuration();
         if (signal.aborted || !configured.majsoul_links) return;
       }
-      const answer = review === null
-        ? await readLink(value.trim(), check.headers, signal)
-        : await openReview(review, signal);
-      if (!answer || signal.aborted) return;
-      const record = answer.log as TenhouLog;
-      setLinkLog(record);
-      onPlayers(logPlayers(record));
-      setSeat(answer.seat);
+      function accept(answer: ReadLink) {
+        const record = answer.log as TenhouLog;
+        setLinkLog(record);
+        onPlayers(logPlayers(record));
+        setSeat(answer.seat);
+      }
+      if (review === null) return readLink(value.trim(), check.headers, signal, accept);
+      const answer = await openReview(review, signal);
+      if (answer && !signal.aborted) accept(answer);
     }, review === null ? errorText : () => t.reviewImportFailed);
   }
 

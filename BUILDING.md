@@ -69,6 +69,16 @@ Python checks every package before loading the distinct models in parallel. Bots
 
 To measure a build, use a separate test profile. Time a fresh profile and a reopen separately, keeping the same runtime, frontend and models for both builds. Record elapsed time from process launch to the private readiness message, visible home page and a successful interaction, such as opening the import dialog. Check that closing the last window releases the listener. Test a failed digest in a disposable copy and confirm that the error dialog appears. The fixture-based tests above exercise the lifecycle without measuring real model startup.
 
+### Testing Mahjong Soul imports
+
+The desktop shell confirms a read only after the form accepts the game and its seat.
+If you exercise the loopback server directly, keep the `X-Miai-Local-Delivery`
+header from a successful Mahjong Soul response to `POST /api/logs`. Send that
+header to `POST /desktop/received` on the same local server after accepting
+the result. Without confirmation, reopening the same share resumes the pending
+read. Closing a window, cancelling a read or losing the response must leave it
+available for retry. Test both a named seat and a share with no seat.
+
 ## Local diagnostics
 
 The desktop writes request timings, route templates, socket activity, job events and fault identifiers to daily files under `logs/requests` in the user data directory. Game links, game records and authentication headers do not enter these files. The local Action API keeps a digest of each player key and the fields needed to compare an answer with the next play. It skips those fields when free space falls below `requests.free_disk_bytes`. The writer stops appending at `requests.max_bytes`. Updates leave existing files in place.

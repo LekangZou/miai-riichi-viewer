@@ -72,7 +72,7 @@ export interface DesktopBridge {
     name: string; audio: { name: string; bytes: ArrayBuffer }[]; variants: Partial<Record<SoundAction, number>>[];
   }>;
   /** Scope one loopback fetch to this window, including cancellation while it waits for a response. */
-  openRead: () => Promise<{ id: string; close: () => void }>;
+  openRead: () => Promise<{ id: string; close: (received: boolean) => void }>;
   /** The library's games, newest first. */
   library: () => Promise<LibraryEntry[]>;
   importGames: () => Promise<LibraryImport | null>;

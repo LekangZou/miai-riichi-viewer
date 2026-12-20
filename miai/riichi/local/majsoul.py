@@ -27,9 +27,9 @@ from urllib.parse import urlencode, urlsplit
 
 import altcha
 import httpx
+from fastapi import FastAPI, Header, Response
 from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter, ValidationError
-from starlette.background import BackgroundTask
 
 from miai.riichi.game_logs import GameLogs, READ_LINK
 from miai.riichi.review_requests import MAJSOUL, LogOrigins, majsoul_paipu
@@ -41,6 +41,7 @@ from miai.server.thread_work import finish_on_cancel, run_threaded
 from miai.server.wire import ErrorEnvelope
 
 ORIGIN = "https://riichi.miai.moe"
+DELIVERY = "X-Miai-Local-Delivery"
 ERROR = TypeAdapter(ErrorEnvelope)
 RECEIPT = TypeAdapter(Receipt)
 
@@ -74,6 +75,22 @@ class PendingReads:
         # Another window might already have finished this read and started a new one.
         with self.database.write_transaction() as conn:
             conn.execute("DELETE FROM desktop_link_receipts WHERE link_digest = ? AND receipt = ?", (key, receipt))
+
+    def received(self, delivery: str) -> None:
+        key, _, tag = delivery.partition(".")
+        with self.database.connection() as conn:
+            row = conn.execute("SELECT link_digest, receipt FROM desktop_link_receipts WHERE hex(link_digest) = ?",
+                               (key.upper(),)).fetchone()
+        if row is not None and digest(row[1]).hex() == tag:
+            self.release(*row)
+
+
+def install_delivery(app: FastAPI, pending: PendingReads) -> None:
+    """Only the desktop shell reports successful delivery, over the local listener."""
+    @app.post("/desktop/received", status_code = 204)
+    def received(delivery: str = Header(alias = DELIVERY)) -> Response:
+        pending.received(delivery)
+        return Response(status_code = 204)
 
 
 def check(response: httpx.Response) -> None:
@@ -225,6 +242,6 @@ async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins
         raise PlayerError("log_fetch_failed", "Could not read the game record.") from error
 
     await run_threaded(logs.keep_link, answer, MAJSOUL, origins)
-    # A failed write to the window must leave this read resumable. Starlette runs
-    # the cleanup only after sending the response body.
-    return JSONResponse(answer, background = BackgroundTask(pending.release, key, read.receipt))
+    # A disconnected transport can silently drop even a successful ASGI send.
+    # Keep the original site token private and retain it until the window takes the result.
+    return JSONResponse(answer, headers = {DELIVERY: f"{key.hex()}.{digest(read.receipt).hex()}"})
