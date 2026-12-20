@@ -182,13 +182,6 @@ class GameSources:
         with self.database.write_transaction() as connection:
             connection.execute("INSERT OR IGNORE INTO game_sources (site, game, kept_at) VALUES (?, ?, ?)", (site, game, now))
 
-    def kept_since(self, site: str, since: float) -> int:
-        """How many of a site's games were first read at ``since`` or later."""
-
-        with self.database.connection() as connection:
-            return int(connection.execute("SELECT count(*) FROM game_sources WHERE site = ? AND kept_at >= ?",
-                                          (site, since)).fetchone()[0])
-
 
 __all__ = ["GameLogs", "GameSources", "READ_LINK", "LOG_ADDRESS", "LOG_ID", "RECORDS", "SITE_TITLES", "TABLE_TITLE", "VIEWER", "round_links",
            "write_once"]
