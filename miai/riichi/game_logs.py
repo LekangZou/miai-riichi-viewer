@@ -53,8 +53,6 @@ from miai.server.database import Database
 
 READ_LINK = TypeAdapter(ReadLink)
 LOG_ID = re.compile(r"[0-9a-f]{20}")
-# The archive's site constraint is independent of the record formats a host fetches.
-SOURCE_SITES = (MAJSOUL, TENHOU)
 RECORDS = {TENHOU: "mjlog"}
 VIEWER = "https://tenhou.net/6/#json="
 # A kept game's title names where it was played: a live table here, or the site a link's game was read from.
@@ -137,9 +135,10 @@ class GameSources:
         self.records = logs.directory / "records"
         self.records.mkdir(exist_ok = True)
         with self.database.connection() as connection:
-            connection.executescript(f"""
+            # Archive sites persist independently of which formats a host currently fetches.
+            connection.executescript("""
                 CREATE TABLE IF NOT EXISTS game_sources (
-                    site TEXT NOT NULL CHECK (site IN ({", ".join(f"'{site}'" for site in SOURCE_SITES)})),
+                    site TEXT NOT NULL CHECK (site IN ('majsoul', 'tenhou')),
                     game TEXT NOT NULL,
                     kept_at REAL NOT NULL,
                     PRIMARY KEY (site, game)
