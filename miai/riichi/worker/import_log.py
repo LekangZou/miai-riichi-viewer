@@ -27,7 +27,7 @@ from riichi_runtime.game.table_rules import TABLES, tenhou_table
 from riichi_runtime.game.tenhou6 import TenhouGame
 
 from miai.riichi import reviews
-from miai.riichi.review_requests import recorded_fields
+from miai.riichi.review_requests import recorded_fields, recorded_result
 
 
 def _rule(rule: dict) -> dict:
@@ -137,10 +137,8 @@ _ENDINGS = {
 
 
 def _recorded_hand(hand: object) -> object:
-    if not isinstance(hand, list) or len(hand) not in (14, 17):
-        return hand
-    result = hand[-1]
-    if not isinstance(result, list) or not result or not isinstance(result[0], str):
+    result = recorded_result(hand)
+    if not result or not isinstance(result[0], str):
         return hand
     head = result[0].strip()
     label = _ENDINGS.get(" ".join(head.casefold().split()), head)

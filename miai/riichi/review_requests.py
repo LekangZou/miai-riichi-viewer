@@ -125,6 +125,13 @@ def recorded_fields(log: dict) -> dict:
     return dict(log, log = [fields(entry) for entry in log["log"]])
 
 
+def recorded_result(hand: object) -> list:
+    """Return the result after three or four seat slots, or an empty list for an unfinished hand."""
+    if isinstance(hand, list) and len(hand) in (14, 17) and isinstance(hand[-1], list):
+        return hand[-1]
+    return []
+
+
 def recorded_model(log_json: dict, mode: str, models: dict[str, dict[str, str]]) -> str | None:
     rules = tenhou_table(recorded_fields(log_json))
     return models[str(rules.players)][bot_for(rules.players, mode)] if rules is not None else None
