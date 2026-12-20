@@ -24,7 +24,7 @@ import re
 import tomllib
 from typing import get_args
 
-from miai.server.broker.settings import NAME, arguments, named
+from miai.server.broker.settings import NAME, arguments, check_pool_consumption, check_queue_list, check_queue_owners, named
 from miai.server.errors import PlayerErrorCode
 from miai.requests.fields import FAULT_FUNCTIONS
 
@@ -67,16 +67,10 @@ class PoolSettings:
     shared_slots: bool = False
 
     def __post_init__(self) -> None:
-        if type(self.queues) is not list or not self.queues or any(type(queue) is not str for queue in self.queues):
-            raise ValueError("A pool consumes a nonempty list of queue names.")
+        check_queue_list(self.queues)
         for name in ("prefetch", "slots", "threads"):
             integer(name, getattr(self, name))
-        if type(self.shared_slots) is not bool:
-            raise ValueError("shared_slots must be a boolean.")
-        if self.prefetch < self.slots:
-            raise ValueError("Prefetch must cover the consumer's compute slots.")
-        if len(set(self.queues)) != len(self.queues):
-            raise ValueError("A pool consumes a queue once.")
+        check_pool_consumption(self.queues, prefetch = self.prefetch, slots = self.slots, shared_slots = self.shared_slots)
 
 
 @dataclass(frozen = True)
@@ -95,9 +89,7 @@ class Topology:
         for name, queue in self.queues.items():
             if not name.startswith(queue.game + "."):
                 raise ValueError("A game queue must belong to its configured game's namespace.")
-        consumed = [queue for pool in self.pools.values() for queue in pool.queues]
-        if sorted(consumed) != sorted(self.queues):
-            raise ValueError("Every declared queue belongs to exactly one pool.")
+        check_queue_owners(self.queues, self.pools)
 
     @classmethod
     def parse(cls, value: object) -> Topology:

@@ -14,7 +14,7 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Read named tables with exactly the fields declared by their owner."""
+"""Read named settings and check how pools consume their queues."""
 
 from __future__ import annotations
 
@@ -41,3 +41,23 @@ def named(cls: type[T], values: object) -> dict[str, T]:
     if type(values) is not dict or any(type(name) is not str or NAME.fullmatch(name) is None for name in values):
         raise ValueError("Broker configuration names contain only lowercase letters, digits, dots, underscores and hyphens.")
     return {name: cls(**arguments(cls, value)) for name, value in values.items()}
+
+
+def check_queue_list(queues: list[str]) -> None:
+    if type(queues) is not list or not queues or any(type(queue) is not str for queue in queues):
+        raise ValueError("A pool consumes a nonempty list of queue names.")
+
+
+def check_pool_consumption(queues: list[str], *, prefetch: int, slots: int, shared_slots: bool) -> None:
+    if type(shared_slots) is not bool:
+        raise ValueError("shared_slots must be a boolean.")
+    if prefetch < slots:
+        raise ValueError("Prefetch must cover the consumer's compute slots.")
+    if len(set(queues)) != len(queues):
+        raise ValueError("A pool consumes a queue once.")
+
+
+def check_queue_owners(queues: dict, pools: dict) -> None:
+    consumed = [queue for pool in pools.values() for queue in pool.queues]
+    if sorted(consumed) != sorted(queues):
+        raise ValueError("Every declared queue belongs to exactly one pool.")

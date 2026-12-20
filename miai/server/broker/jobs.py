@@ -291,7 +291,10 @@ class JobTable:
 
     def get(self, id: str) -> dict | None:
         with self.connection() as database:
-            row = database.execute('SELECT * FROM jobs WHERE id = ?', (id,)).fetchone()
+            return self.get_in(database, id)
+
+    def get_in(self, database: sqlite3.Connection, id: str) -> dict | None:
+        row = database.execute('SELECT * FROM jobs WHERE id = ?', (id,)).fetchone()
         return None if row is None else self.record(row)
 
     def unindexed(self, queue: str) -> list[dict]:
@@ -303,15 +306,18 @@ class JobTable:
     def ahead_condition(target: dict) -> tuple[str, tuple]:
         return 'accepted_at < ?', (target['accepted_at'],)
 
-    def ahead(self, target: dict, preceding_queues: tuple[str, ...], *, now: float) -> tuple[int, float]:
-        """Count unfinished jobs ahead of the target for this destination and sum their estimated remaining seconds.
+    def position(self, id: str, preceding_queues: tuple[str, ...], *, now: float) -> tuple[dict | None, int, float]:
+        """Read the job, the number ahead and their remaining seconds from one snapshot.
 
         A destination is an admission class that can have several final queues.
         Only time spent on the final stage reduces a job's estimate.
         """
-        condition, parameters = self.ahead_condition(target)
-        placeholders = ','.join('?' for _ in preceding_queues)
-        with self.connection() as database:
+        with self.database.read_transaction(timeout = 5.) as database:
+            target = self.get_in(database, id)
+            if target is None or target['state'] != 'queued':
+                return target, 0, 0.
+            condition, parameters = self.ahead_condition(target)
+            placeholders = ','.join('?' for _ in preceding_queues)
             count, remaining = database.execute(f"""SELECT count(*), total(CASE
                 WHEN queue NOT IN ({placeholders}) AND started_at IS NOT NULL
                     THEN max(expected_seconds - (? - started_at), 0)
@@ -319,7 +325,7 @@ class JobTable:
                 FROM jobs
                 WHERE state = 'queued' AND final_destination = ? AND ({condition})""",
                 (*preceding_queues, now, target['final_destination'], *parameters)).fetchone()
-        return count, remaining
+        return target, count, remaining
 
     def evict(self, result: str) -> None:
         with self.connection() as database:

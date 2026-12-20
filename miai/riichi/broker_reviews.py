@@ -74,7 +74,7 @@ class BrokerReviews:
     def progress(self, id: str, *, now: float) -> dict:
         if REVIEW_ID.fullmatch(id) is None:
             raise PlayerError('review_not_found', f'No review {id}.')
-        row = self.jobs.get(id)
+        row, ahead, remaining = self.jobs.position(id, PREPARE_QUEUES, now = now)
         result = id if row is None or row['result'] is None else row['result']
         if self._payload_store(result) is not None:
             return {'id': id, 'status': 'done'}
@@ -87,7 +87,6 @@ class BrokerReviews:
             if row['conflict'] is not None:
                 failed['conflict'] = row['conflict']
             return failed
-        ahead, remaining = self.jobs.ahead(row, PREPARE_QUEUES, now = now)
         final_start = row['started_at'] if row['queue'] not in PREPARE_QUEUES else None
         if final_start is None:
             elapsed = max(0., now - row['accepted_at'])

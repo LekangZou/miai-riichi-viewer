@@ -18,6 +18,7 @@
 
 import asyncio
 from contextlib import closing
+from dataclasses import replace
 import json
 from threading import Event
 from types import SimpleNamespace
@@ -25,9 +26,12 @@ from unittest.mock import Mock
 
 import pytest
 
+from miai.riichi.admission import LocalAdmission
 from miai.riichi.broker_game import RIICHI
+from miai.riichi.broker_reviews import BrokerReviews
 from miai.riichi.local.records import LocalSender
 from miai.riichi.messages import Kind, PrepareRun, REVIEW_QUEUE, ReviewRun
+from miai.riichi.review_store import review_stores
 from miai.server.broker.events import JobEvents
 from miai.server.broker.jobs import JobTable, Stage
 from miai.server.broker.local import LocalClient
@@ -83,6 +87,21 @@ def test_failed_delivery_during_shutdown_waits_for_other_owned_work(shared):
     asyncio.run(asyncio.wait_for(run(), 3))
 
 
+def test_local_pools_keep_distinct_queues_and_cover_every_slot():
+    topology = Topology.load()
+    pool = topology.pools["review"]
+    with pytest.raises(ValueError, match = "nonempty list"):
+        replace(pool, queues = [])
+    with pytest.raises(ValueError, match = "shared_slots must be a boolean"):
+        replace(pool, shared_slots = 1)
+    with pytest.raises(ValueError, match = "Prefetch must cover"):
+        replace(pool, slots = pool.prefetch + 1)
+    with pytest.raises(ValueError, match = "consumes a queue once"):
+        replace(pool, queues = [*pool.queues, pool.queues[0]])
+    with pytest.raises(ValueError, match = "exactly one pool"):
+        replace(topology, pools = {name: value for name, value in topology.pools.items() if name != "review"})
+
+
 @pytest.fixture
 def deliveries(tmp_path):
     from miai.server.broker import outbox
@@ -111,6 +130,28 @@ def deliveries(tmp_path):
 
     return SimpleNamespace(opened = opened, stage = stage, path = path, queue = queue,
                            request_id = request_id, schemas = schemas, body = body, outbox = outbox)
+
+
+def test_progress_reads_the_job_and_its_place_from_one_snapshot(deliveries, monkeypatch):
+    with closing(JobTable(deliveries.path)) as reader, closing(JobTable(deliveries.path)) as writer:
+        stores = review_stores(dict(review_dir = deliveries.path.parent / 'reviews', review_keep_days = 30))
+        desk = BrokerReviews(reader, deliveries.opened(reader), stores, schemas = deliveries.schemas,
+                             admission = LocalAdmission())
+        first, second = 'a' * 20, 'b' * 20
+        for at, id in enumerate((first, second), 1):
+            assert writer.admit(id, deliveries.queue, Kind.PREPARE, accepted_at = at, final_destination = REVIEW_QUEUE,
+                                capacity = 8, mode = 'first', source = 'pasted', client = None, seat = 0,
+                                events = None, expected_seconds = 1.)
+
+        def finish_both(target):
+            # No committed state has the second job queued alone.
+            for id in (second, first):
+                assert writer.failed(id, now = 3., error = 'failed')
+            return JobTable.ahead_condition(target)
+
+        monkeypatch.setattr(reader, 'ahead_condition', finish_both)
+        assert desk.progress(second, now = 3.) == dict(id = second, status = 'queued', ahead = 1, elapsed = 1., estimate = 2.)
+        assert desk.progress(second, now = 4.) == dict(id = second, status = 'failed', error = 'failed')
 
 
 def test_pending_steps_keep_their_priority_order_and_attempt_across_restarts(deliveries, monkeypatch):
