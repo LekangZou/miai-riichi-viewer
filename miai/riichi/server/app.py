@@ -21,11 +21,9 @@ from __future__ import annotations
 from contextlib import AsyncExitStack, asynccontextmanager
 from dataclasses import dataclass
 from functools import partial
-import logging
-from typing import AsyncIterator, Awaitable, Callable, Optional
+from typing import AsyncIterator, Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
-from fastapi.middleware.cors import CORSMiddleware
 
 from miai.requests.sender import RequestLogSender
 from miai.requests.store import RequestStore
@@ -38,19 +36,12 @@ from miai.riichi.server.review_logs import install_review_logs
 from miai.riichi.server.room_routes import PLAYER_PATHS, TableGatewayAdapter, install_room_routes
 from miai.riichi.server.action_options import install_actions
 from miai.riichi.table_commands import TableGateway
-from miai.server.broker.commands import Commands, install_commands
-from miai.server.errors import (
-    install_error_handlers,
-    page_fault_recorder,
-)
 from miai.server.inference import BATCH_SECONDS
 from miai.server.lifecycle import GameServer
 from miai.server.page_problems import SOURCE_MAPS, SourceMaps, build_page_problem_router
-from miai.server.protocol import PageProtocol, PageRouter, identity_for
+from miai.server.protocol import PageRouter
 from miai.server.room_bus import RoomBus
 from miai.server.room_gateway import build_room_gateway
-
-log = logging.getLogger("miai.riichi.server")
 
 
 def create_app(
@@ -59,43 +50,32 @@ def create_app(
     request_store: RequestStore,
     backend: Backend,
     read_link: Callable[[Request, str], Awaitable[Response]],
-    tables: Optional[TableGateway] = None,
+    tables: TableGateway,
     room_bus: RoomBus,
-    action_batch_seconds: float = BATCH_SECONDS,
 ) -> GameServer:
-    """Riichi room gateway with local Action inference and broker-backed table play."""
+    """Serve the desktop table, analysis and Action routes together."""
 
     faults = backend.faults
     admission = backend.admission
-    if tables is not None:
-        adapter = TableGatewayAdapter(tables)
-        kit = build_room_gateway(
-            service = "riichi",
-            request_log = request_log,
-            title = "Miai Riichi Viewer",
-            store = tables.store,
-            adapter = adapter,
-            faults = faults,
-            client_label = admission.client,
-            bus = room_bus,
-            state = tables,
-            state_attr = "tables",
-        )
-        app = kit.app
-    else:
-        kit = None
-        app = FastAPI(title = "Miai Riichi Viewer")
-        install_commands(app, Commands(backend.jobs.database))
-        install_error_handlers(app, record_fault = page_fault_recorder(faults))
-        app.add_middleware(PageProtocol, protocol = identity_for("riichi"))
-        app.state.request_service = "riichi"
-        app.state.request_log = request_log
-        app.add_middleware(CORSMiddleware, allow_origins = ["*"], allow_methods = ["*"], allow_headers = ["*"])
+    adapter = TableGatewayAdapter(tables)
+    kit = build_room_gateway(
+        service = "riichi",
+        request_log = request_log,
+        title = "Miai Riichi Viewer",
+        store = tables.store,
+        adapter = adapter,
+        faults = faults,
+        client_label = admission.client,
+        bus = room_bus,
+        state = tables,
+        state_attr = "tables",
+    )
+    app = kit.app
 
     app.state.faults = faults
     app.state.backend = backend
     install_actions(app, backend, request_log = request_log, request_store = request_store,
-                    batch_seconds = action_batch_seconds)
+                    batch_seconds = BATCH_SECONDS)
     install_analysis(app, read_link = read_link)
 
     page = PageRouter()
@@ -105,8 +85,7 @@ def create_app(
     install_capabilities(page, dict(site_key = None, majsoul_links = backend.majsoul_links, tenhou_dispatch = False,
                                     health = False))
 
-    if tables is not None:
-        install_room_routes(page, app, tables = tables, backend = backend, request_log = request_log)
+    install_room_routes(page, app, tables = tables, backend = backend, request_log = request_log)
 
     app.include_router(page)
     app.include_router(build_page_problem_router(faults, SourceMaps(SOURCE_MAPS / "riichi/frontend/dist/maps")))
@@ -120,8 +99,7 @@ def create_app(
             async with AsyncExitStack() as connections:
                 await open_gateway(connections, app, backend, tables = tables, counters = LinkCounters(),
                                    branch_deal = partial(draw_deal, shuffle = system_shuffle))
-                if kit is not None:
-                    await connections.enter_async_context(kit.started())
+                await connections.enter_async_context(kit.started())
                 yield
 
     return RiichiServer(app)
