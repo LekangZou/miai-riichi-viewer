@@ -77,3 +77,28 @@ def test_pending_steps_keep_their_priority_order_and_attempt_across_restarts(tmp
             assert client.take(queue) is None
 
     asyncio.run(run())
+
+
+def test_local_workers_share_an_operation_lock_across_database_handles(tmp_path):
+    async def run():
+        path = tmp_path / "game.sqlite"
+        with closing(Database(path)) as owner, closing(Database(path)) as retry:
+            waiting = asyncio.Event()
+            entered = asyncio.Event()
+
+            async def redeliver():
+                waiting.set()
+                async with retry.exclusive("move"):
+                    entered.set()
+
+            async with owner.exclusive("move"):
+                task = asyncio.create_task(redeliver())
+                await waiting.wait()
+                async with retry.exclusive("different"):
+                    with retry.write_transaction() as conn:
+                        assert conn.in_transaction
+                    assert not entered.is_set()
+            await task
+            assert entered.is_set()
+            assert not path.with_name(path.name + ".operations.lock").exists()
+    asyncio.run(run())
