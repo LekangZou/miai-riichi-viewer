@@ -60,7 +60,7 @@ from miai.riichi.game_book import (
 )
 from miai.riichi.lateness import Histogram
 from miai.riichi.messages import REVIEW_MODES, SeatRestart
-from miai.riichi.miai_seats import MiaiSeats, admit_miai_seats, promised_table_seats
+from miai.riichi.miai_seats import MiaiSeats, promised_table_seats
 from miai.riichi.modes import Scoring, bot_for, finish_scoring
 from miai.riichi.review_requests import game_id
 from miai.riichi.seat_tasks import SeatTasks
@@ -1246,11 +1246,11 @@ class TableService(ClockedTables):
         )
 
     def _admit_table_seats(self, creation: TableCreation | None, code: str, seats: int, conn: sqlite3.Connection) -> None:
-        admit_miai_seats(conn, self.seats, "table", seats)
+        self.seats.admit_table_in(conn, seats)
 
     async def _open_table(self, header: dict, shuffle: Shuffle, *, creation: TableCreation | None = None) -> dict:
         seats = len(header["styles"]) - 1
-        self.seats.check("table", seats, tables = self.promised_seats())
+        self.seats.check_table(seats, tables = self.promised_seats())
         branched = header.get("branch")
         source_length = branched["source_length"] if branched is not None else header["length"]
         seat = int(header["seat"])

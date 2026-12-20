@@ -47,7 +47,7 @@ from miai.riichi.review_store import review_stores
 from miai.riichi.seat_queries import SeatQueries
 from miai.riichi.seat_tasks import SEAT_POOLS
 from miai.riichi.seat_worker import assemble_seat_model, SeatHandler, SeatModel, seat_pool
-from miai.riichi.miai_seats import MiaiSeats
+from miai.riichi.miai_seats import MiaiSeats, committed_table_ids_in
 from miai.riichi.seat_identity import room_seat_ids_in
 from miai.riichi.table_commands import TableGateway, table_bots
 from miai.riichi.server.app import PLAYER_PATHS, create_app
@@ -75,14 +75,15 @@ from miai.server.seats.gc import collect_seats
 from miai.server.thread_work import finish_on_cancel, run_threaded
 
 
-class LocalDispatches:
-    """Desktop games make no promises to external tables."""
+class LocalSeats(MiaiSeats):
+    def __init__(self, *, capacity: int, storage: dict) -> None:
+        super().__init__(capacity = capacity)
+        self.storage = storage
 
-    def promised_seats(self) -> int:
-        return 0
-
-    def promised_seats_in(self, conn: sqlite3.Connection, *, now: float) -> int:
-        return 0
+    def admit_table_in(self, conn: sqlite3.Connection, requested: int) -> None:
+        seats = committed_table_ids_in(conn)
+        seats.update(entry.seat_id for entry in self.storage['internal'].list())
+        self.check_table(requested, tables = len(seats))
 
 
 class LocalRooms(InProcessNotifications):
@@ -97,10 +98,6 @@ class LocalRooms(InProcessNotifications):
 def fetch_tenhou(link: TenhouLink) -> bytes:
     """Read from Tenhou directly, independently of the system proxy."""
     return fetch_mjlog(link, opener = urllib.request.build_opener(urllib.request.ProxyHandler({})))
-
-
-def occupancy(storage: dict) -> tuple[set[str], int]:
-    return {entry.seat_id for entry in storage['internal'].list()}, 0
 
 
 async def sweep_seats(storage: dict, opponents: TableOpponents, database: Database) -> None:
@@ -200,8 +197,7 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
         publish_models(jobs, analysis.hashes)
         config['seat_dir'].mkdir(exist_ok = True)
 
-        admission = MiaiSeats(capacity = seat_model.admission.internal_capacity, reserve = 0, bots = 0,
-                              dispatches = LocalDispatches(), occupancy = partial(occupancy, storage))
+        admission = LocalSeats(capacity = seat_model.admission.internal_capacity, storage = storage)
         engines = Engines(config['comparisons'], Bindings(jobs.database), Connections(), sender.request_id)
 
         engines.sync_catalog(analysis.library)
