@@ -85,16 +85,18 @@ class CommandHandler(EventHandler):
 class ForwardingHandler(CommandHandler):
     """Pass the same command to another queue without completing its caller's receipt."""
 
+    producer: str
+
     @staticmethod
     def step(queue: str, message: Message) -> str:
         return f"forward:{queue}:{message.message_id}"
 
-    def forward(self, producer: str, source: str, answer: Forwarded, message: Message, priority: MessagePriority) -> int:
+    def forward(self, source: str, answer: Forwarded, message: Message, priority: MessagePriority) -> int:
         # The source owns the command lock through this commit. The step survives
         # confirmation, when the outbox row is gone and the answer may still be pending.
         with self.commands.db.write_transaction() as conn:
             self.commands.finish_in(conn, self.step(source, message), dict(destination = answer.queue, reason = answer.reason))
-            return self.commands.outbox.stage_in(conn, producer, answer.queue, message, priority = priority, due_at = 0.)
+            return self.commands.outbox.stage_in(conn, self.producer, answer.queue, message, priority = priority, due_at = 0.)
 
 
 @dataclass(frozen = True)
@@ -301,7 +303,7 @@ class Worker:
                 elif isinstance(handler, CallbackHandler):
                     self.dispatchers['seat'] = handler.commands.outbox
                 elif isinstance(handler, ForwardingHandler):
-                    self.dispatchers[pool] = handler.commands.outbox
+                    self.dispatchers[handler.producer] = handler.commands.outbox
                 elif has_job_row(handler):
                     self.dispatchers[pool] = jobs.outbox
         self.senders: list[asyncio.Task] = []
@@ -620,8 +622,8 @@ class Worker:
     async def settle(self, delivery: Delivery, answer: dict | Transfer | Forwarded) -> None:
         if isinstance(answer, Forwarded):
             if isinstance(delivery.handler, ForwardingHandler):
-                row = await asyncio.to_thread(delivery.handler.forward, self.pool, delivery.queue, answer,
-                                              delivery.message, delivery.incoming.priority)
+                row = await run_threaded(delivery.handler.forward, delivery.queue, answer,
+                                         delivery.message, delivery.incoming.priority)
                 await delivery.locks.aclose()
                 if self.jobs is not None:
                     self.record_state()
