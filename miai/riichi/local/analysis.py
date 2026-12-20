@@ -165,7 +165,7 @@ class DesktopReviews(BrokerReviews):
         engine = self.engines.engine(result)
         if isinstance(engine, Opponent):
             raise PlayerError('branch_unavailable', 'Select an integrated bot to continue this hand.')
-        if isinstance(engine, LocalBot):
+        if isinstance(engine, LocalBot) and result != id:
             self.engines.bindings.assign('review/' + id, engine)
         return payload
 
@@ -188,11 +188,11 @@ class DesktopReviews(BrokerReviews):
             return catalog_revision(players, request.mode, models), asker
         return self.selected_reviewer(engine, pool, players, asker)
 
-    def simulation_model(self, review: str, mode: str, players: int, models: dict) -> str:
+    def simulation_model(self, review: str, mode: str, players: int, pool: dict, asker: Asker) -> tuple[str, Asker]:
         engine = self.engines.engine(review)
         if isinstance(engine, LocalBot):
-            return selected_revision(engine, players, models)
-        return super().simulation_model(review, mode, players, models)
+            return self.selected_reviewer(engine, pool, players, asker)
+        return super().simulation_model(review, mode, players, pool, asker)
 
     @staticmethod
     def selected_reviewer(engine: LocalBot | Opponent, pool: dict, players: int, asker: Asker) -> tuple[str, SelectedReviewer]:
@@ -308,12 +308,6 @@ class DesktopHandlers(ReviewHandlers):
         super().__init__(**kwargs)
         self.engines = engines
 
-    def simulate(self, message, id: str) -> dict:
-        source = self.engines.engine(message.body.simulate.review)
-        if isinstance(source, LocalBot):
-            self.engines.bindings.assign('review/' + id, source)
-        return super().simulate(message, id)
-
     def revision(self, id: str, players: int, mode: str) -> str:
         engine = self.engines.engine(id)
         if engine is None:
@@ -327,9 +321,10 @@ class DesktopHandlers(ReviewHandlers):
         return self.bind_result(message.body.simulate.review, super().simulation_result(message))
 
     def bind_result(self, source: str, result: str) -> str:
-        engine = self.engines.engine(source)
-        if engine is not None and source != result:
-            self.engines.bindings.assign("review/" + result, engine)
+        if source != result:
+            engine = self.engines.engine(source)
+            if engine is not None and self.engines.engine(result) != engine:
+                self.engines.bindings.assign("review/" + result, engine)
         return result
 
     def presentation(self, id: str, players: int, bot: str):

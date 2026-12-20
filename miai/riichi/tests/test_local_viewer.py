@@ -614,15 +614,15 @@ def entry(slot, roles, mode = 'custom'):
     return dict(label = 'Test', slot = slot, mode = mode, roles = roles)
 
 
-@pytest.mark.parametrize('edit', [False, True], ids = ['review', 'edit'])
-def test_selected_reviewer_commits_only_with_the_job(local_page, monkeypatch, edit):
+@pytest.mark.parametrize('kind', ['review', 'edit', 'simulation'])
+def test_selected_reviewer_commits_only_with_the_job(local_page, monkeypatch, kind):
     from miai.riichi.local.opponents import Bindings, LocalBot
     from miai.server.broker.limits import QueueFull
 
     with local_page() as page:
         reviews = page.app.state.reviews
         engines = reviews.engines
-        if edit:
+        if kind == 'edit':
             route = '/api/local/edits/review'
             events = position()
             players = len(events[1]['scores'])
@@ -636,6 +636,10 @@ def test_selected_reviewer_commits_only_with_the_job(local_page, monkeypatch, ed
         item = entry(dict(protocol = 'mikiri', model = 'B'), ['review'])
         revision = save_models(engines.choices.parent, players, [item])
         body = dict(request = request, index = 0, revision = revision)
+        if kind == 'simulation':
+            route, reviewed = finished_review(page, page.post(route, json = body))
+            route += '/simulate'
+            body = dict(at = reviewed['decisions'][0]['at'] + 1, belief = 'recorded-wall')
         staged = []
         assign = Bindings.assign_in
 
@@ -652,9 +656,12 @@ def test_selected_reviewer_commits_only_with_the_job(local_page, monkeypatch, ed
         job, = staged
         assert engines.engine(job) is None and reviews.jobs.get(job) is None
         assert not reviews.inputs.path(job).exists()
+        committed = Mock(wraps = assign)
+        monkeypatch.setattr(Bindings, 'assign_in', staticmethod(committed))
         accepted = page.post(route, json = body)
         assert accepted.status_code == 200 and accepted.json()['id'] == job
         assert engines.engine(job) == LocalBot('B')
         finished_review(page, accepted)
+        committed.assert_called_once()
     with local_page() as page:
         assert page.app.state.reviews.engines.engine(job) == LocalBot('B')

@@ -206,15 +206,15 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
             frame = ReviewFrame.read(payload["events"], body.at)
             record = frame.record
             descriptor = await asyncio.to_thread(state.reviews.descriptor, "review", SIMULATION_QUEUE)
-            model = await asyncio.to_thread(state.reviews.simulation_model, id, payload["mode"],
-                                            len(payload["events"][1]["scores"]), descriptor["models"])
+            model, asker = await asyncio.to_thread(state.reviews.simulation_model, id, payload["mode"],
+                len(payload["events"][1]["scores"]), descriptor, state.asker(request, Ask.REVIEW))
             deal = await asyncio.to_thread(state.branch_deal, record, frame.point, body.belief)
             events = payload["events"][:frame.first] + record[1:]
             asked = SimulationRun(simulate = SimulationParameters(review = id, events = events,
                 east = payload["east"], seat = payload["seat"], mode = payload["mode"], at = body.at, deal = deal,
                 belief = body.belief), client = client)
             noted = state.request_facts(request)
-            return await state.reviews.simulate(asked, model, asker = state.asker(request, Ask.REVIEW),
+            return await state.reviews.simulate(asked, model, asker = asker,
                 request_id = noted["request_id"], now = state.clock(), pace = descriptor["queues"][SIMULATION_QUEUE]["pace"])
         except QueueFull as error:
             state.counters.queue_full += 1

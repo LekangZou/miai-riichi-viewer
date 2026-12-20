@@ -43,11 +43,15 @@ import time
 from typing import Callable
 from urllib.parse import quote
 
+from pydantic import TypeAdapter
+
 from miai.server.file_io import sync_directory
 from miai.riichi.review_store import file_lock
-from miai.riichi.review_requests import MAJSOUL, TENHOU, game_id
+from miai.riichi.review_requests import MAJSOUL, TENHOU, LogOrigins, game_id
+from miai.riichi.wire import ReadLink
 from miai.server.database import Database
 
+READ_LINK = TypeAdapter(ReadLink)
 LOG_ID = re.compile(r"[0-9a-f]{20}")
 # The archive's site constraint is independent of the record formats a host fetches.
 SOURCE_SITES = (MAJSOUL, TENHOU)
@@ -105,6 +109,11 @@ class GameLogs:
         id = game_id(log)
         data = json.dumps(log, ensure_ascii = False, allow_nan = False, separators = (",", ":")).encode("utf-8")
         return id, write_once(self.directory / f"{id}.json", data)
+
+    def keep_link(self, answer: ReadLink, source: str, origins: LogOrigins) -> None:
+        """Keep the validated game before making its source available to review admission."""
+        self.put(answer["log"])
+        origins.note(answer["log"], source)
 
     def read(self, id: str) -> bytes | None:
         """The log kept under ``id`` as it was written; None when no game has that id. ``id`` may come from a visitor:
@@ -181,5 +190,5 @@ class GameSources:
                                           (site, since)).fetchone()[0])
 
 
-__all__ = ["GameLogs", "GameSources", "LOG_ADDRESS", "LOG_ID", "RECORDS", "SITE_TITLES", "TABLE_TITLE", "VIEWER", "round_links",
+__all__ = ["GameLogs", "GameSources", "READ_LINK", "LOG_ADDRESS", "LOG_ID", "RECORDS", "SITE_TITLES", "TABLE_TITLE", "VIEWER", "round_links",
            "write_once"]

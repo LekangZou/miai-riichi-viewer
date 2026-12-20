@@ -52,8 +52,8 @@ class BrokerReviews:
         catalog = pool_descriptor(self.jobs, "analysis", queue)
         return dict(state, models = catalog["state"]["models"])
 
-    def simulation_model(self, review: str, mode: str, players: int, models: dict) -> str:
-        return catalog_revision(players, mode, models)
+    def simulation_model(self, review: str, mode: str, players: int, pool: dict, asker: Asker) -> tuple[str, Asker]:
+        return catalog_revision(players, mode, pool["models"]), asker
 
     def table_model(self, request: ReviewRun, pool: dict, header: dict, asker: Asker) -> tuple[str | None, Asker]:
         return self.analysis_model(request, pool, asker)

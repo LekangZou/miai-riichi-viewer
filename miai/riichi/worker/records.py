@@ -24,13 +24,10 @@ import threading
 import time
 from typing import Callable, cast
 
-from pydantic import TypeAdapter
-
-from miai.riichi.game_logs import GameLogs, GameSources, SITE_TITLES
+from miai.riichi.game_logs import GameLogs, GameSources, READ_LINK, SITE_TITLES
 from miai.riichi.messages import Kind, LogsFetch
 from miai.riichi.review_requests import LogOrigins, TENHOU, refused
 from miai.riichi.tenhou import LOG_ID, TenhouLink
-from miai.riichi.wire import ReadLink
 from miai.riichi.worker.tenhou_mjlog import read_mjlog
 from miai.server.broker.commands import CommandError, Commands
 from miai.server.broker.messages import Message
@@ -39,7 +36,6 @@ from miai.server.broker.worker import CommandHandler, Handler, PROBE_HANDLER, Wo
 from miai.server.errors import PlayerError
 from miai.server.slots import SlotCounters
 
-READ_LINK = TypeAdapter(ReadLink)
 FETCH = "riichi.fetch.v2"
 
 
@@ -83,7 +79,7 @@ class TenhouRecords:
         body = cast(LogsFetch, message.body)
         try:
             answer = READ_LINK.validate_python(self.read_game(message))
-            self.origins.note(answer["log"], body.source)
+            self.logs.keep_link(answer, body.source, self.origins)
             with self.lock:
                 self.read[body.source] += 1
             return answer
@@ -105,7 +101,6 @@ class TenhouRecords:
             raise ValueError("Invalid server-parsed Tenhou link.")
         record = self.sources.obtain(TENHOU, link.log_id, partial(self.tenhou_record, link))
         game_log = {"title": [SITE_TITLES[TENHOU], link.log_id], **read_mjlog(record, link.log_id)}
-        self.logs.put(game_log)
         return dict(log = game_log, seat = link.seat)
 
     def handlers(self) -> dict[Kind, Handler]:

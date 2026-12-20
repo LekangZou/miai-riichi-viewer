@@ -31,10 +31,9 @@ from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter, ValidationError
 from starlette.background import BackgroundTask
 
-from miai.riichi.game_logs import GameLogs
+from miai.riichi.game_logs import GameLogs, READ_LINK
 from miai.riichi.review_requests import MAJSOUL, LogOrigins, majsoul_paipu
 from miai.riichi.wire import ReadLink
-from miai.riichi.worker.records import READ_LINK
 from miai.server.broker.commands import RECEIPT_CHECKED_AT, Receipt, digest
 from miai.server.database import Database
 from miai.server.errors import AnalysisRefusal, PlayerError
@@ -219,11 +218,7 @@ async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins
     except (httpx.HTTPError, KeyError, AttributeError, TypeError, ValueError) as error:
         raise PlayerError("log_fetch_failed", "Could not read the game record.") from error
 
-    def keep() -> None:
-        logs.put(answer["log"])
-        origins.note(answer["log"], MAJSOUL)
-
-    await run_threaded(keep)
+    await run_threaded(logs.keep_link, answer, MAJSOUL, origins)
     # A failed write to the window must leave this read resumable. Starlette runs
     # the cleanup only after sending the response body.
     return JSONResponse(answer, background = BackgroundTask(pending.release, key, read.receipt))
