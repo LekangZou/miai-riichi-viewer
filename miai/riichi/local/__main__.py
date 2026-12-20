@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 from contextlib import AsyncExitStack, closing, asynccontextmanager, contextmanager, ExitStack
-from dataclasses import dataclass
 from functools import partial
 import os
 from pathlib import Path
@@ -58,7 +57,6 @@ from miai.riichi.table_worker import TableCommandHandler, table_resources
 from miai.riichi.worker.pools import ReviewModel, analysis_pool, assemble_review_model, preparation_pool
 from miai.riichi.worker.records import TenhouRecords, fetch_worker
 from miai.riichi.worker.tenhou_mjlog import fetch_mjlog
-from miai.server.broker.client import BrokerUnavailable
 from miai.server.broker.events import JobEvents
 from miai.server.broker.jobs import JobTable
 from miai.server.broker.local import LocalClient
@@ -93,18 +91,6 @@ class LocalRooms(InProcessNotifications):
 
     async def dispatch(self, store: RoomStore, output: int, deliver: ClockDelivery) -> None:
         await store.commands.outbox.dispatch(self.client, output)
-
-
-@dataclass(frozen = True)
-class LocalPools:
-    jobs: JobTable
-    client: LocalClient
-
-    def current(self, pool: str, queue: str) -> dict:
-        row = self.jobs.pool_descriptor(pool)
-        if queue not in self.client.readers or row is None:
-            raise BrokerUnavailable(f"No active reader for {queue}.")
-        return row
 
 
 def occupancy(storage: dict) -> tuple[set[str], int]:
@@ -220,7 +206,7 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
 
         seats = SeatQueries(database = config['database'], seat_dir = config['seat_dir'],
                             open_handler = action_handler, batch_limit = 64)
-        backend = DesktopBackend(jobs, review_stores(config), LocalPools(jobs, client), topology, faults, connect,
+        backend = DesktopBackend(jobs, review_stores(config), topology, faults, connect,
                                  facts, sender.boot, events, seats, GameLogs(config['game_log_dir']), majsoul_links = True,
                                  admission = LocalAdmission(), engines = engines)
         tables = TableGateway.from_settings(config, table_bots(config), admission)

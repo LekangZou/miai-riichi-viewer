@@ -440,6 +440,7 @@ def test_viewer_reports_only_its_configured_home_services(local_page):
     with local_page() as page:
         for route in ('/stats', '/api/stats', '/debug', '/health', '/internal/health', '/api/tenhou/dispatches'):
             assert page.get(route).status_code == 404
+        assert not hasattr(page.app.state.backend, "pools")
         dispatches = page.app.state.tables.seats.dispatches
         assert dispatches.promised_seats() == 0
         with page.app.state.backend.jobs.database.write_transaction() as conn:
