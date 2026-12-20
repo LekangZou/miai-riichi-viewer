@@ -88,7 +88,7 @@ PLAYER_PATHS = [
 
 def check_table_capacity(body: TableRequest, tables: TableGateway) -> None:
     try:
-        tables.check_capacity()
+        tables.capacity.check()
         tables.seats.check("table", ROOM_PLAYERS[body.mode] - 1, tables = tables.promised_seats())
     except PlayerError as error:
         raise refused(error) from None
@@ -203,7 +203,7 @@ def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway,
         """A single-hand table from point ``at`` of the review's game."""
 
         try:
-            tables.check_capacity()
+            tables.capacity.check()
         except PlayerError as error:
             raise refused(error) from None
         await admission.check(request)
