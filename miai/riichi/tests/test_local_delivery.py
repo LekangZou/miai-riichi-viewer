@@ -19,19 +19,26 @@
 import asyncio
 from contextlib import closing
 import json
+from threading import Event
+from types import SimpleNamespace
+
+import pytest
 
 from miai.riichi.broker_game import RIICHI
 from miai.riichi.local.records import LocalSender
 from miai.riichi.messages import Kind, PrepareRun, REVIEW_QUEUE, ReviewRun
 from miai.server.broker.events import JobEvents
+from miai.server.broker.jobs import JobTable
 from miai.server.broker.local import LocalClient
-from miai.server.broker.messages import JobMessage, Message, MessagePriority
+from miai.server.broker.messages import Message, MessagePriority
 from miai.server.broker.topology import Topology
 from miai.server.database import Database
 from miai.server.faults import Faults
 
 
-def test_pending_steps_keep_their_priority_order_and_attempt_across_restarts(tmp_path):
+@pytest.fixture
+def deliveries(tmp_path):
+    from miai.server.broker import outbox
     path = tmp_path / 'library.sqlite'
     topology = Topology.load()
     sender = LocalSender()
@@ -44,9 +51,32 @@ def test_pending_steps_keep_their_priority_order_and_attempt_across_restarts(tmp
                         source = 'pasted', miai_seats = [])
     body = PrepareRun(target = REVIEW_QUEUE, request = request)
 
+    def opened(jobs):
+        return LocalClient(jobs.database, topology, events = events, schemas = schemas)
+
+    def stage(jobs, id, priority = MessagePriority.NORMAL):
+        message = Message(id, request_id, 1., Kind.PREPARE, body, schemas = schemas)
+        with jobs.database.write_transaction() as conn:
+            assert jobs.admit_in(conn, id, queue, message.kind, accepted_at = 1., final_destination = REVIEW_QUEUE,
+                                 capacity = 8, mode = request.mode, source = request.source, client = request.client,
+                                 seat = request.seat, events = None, expected_seconds = 1.)
+            return jobs.enqueue_in(conn, 'analysis', queue, message, priority)
+
+    return SimpleNamespace(opened = opened, stage = stage, path = path, queue = queue,
+                           request_id = request_id, schemas = schemas, body = body, outbox = outbox)
+
+
+def test_pending_steps_keep_their_priority_order_and_attempt_across_restarts(deliveries, monkeypatch):
+    case = deliveries
+    path, queue, body = case.path, case.queue, case.body
+    request_id, schemas = case.request_id, case.schemas
+    steps = {'old': 7}
+    monkeypatch.setattr(case.outbox, 'time', SimpleNamespace(time = lambda: 1800000000.123456))
+
     async def run():
-        with closing(Database(path)) as db:
-            client = LocalClient(db, topology, events = events, schemas = schemas)
+        with closing(JobTable(path)) as jobs:
+            client = case.opened(jobs)
+            db = jobs.database
             # The previous desktop stored this row, took it twice, then exited before acknowledgement.
             fields = dict(request_id = request_id, enqueued_at_us = 1800000000123456, kind = 'analysis.prepare',
                           schema = 1, job_step = 7)
@@ -55,13 +85,13 @@ def test_pending_steps_keep_their_priority_order_and_attempt_across_restarts(tmp
                     VALUES (?, ?, ?, ?, 0, 2)""", (queue, 'old', json.dumps(fields), body.model_dump_json().encode()))
             for id, priority in (('first', MessagePriority.HIGH), ('second', MessagePriority.HIGH),
                                  ('last', MessagePriority.NORMAL)):
-                message = Message(id, request_id, 1800000000.123456, Kind.PREPARE, body, schemas = schemas)
-                await client.publish(queue, JobMessage.at_step(message, 8, schemas = schemas), priority = priority)
+                steps[id] = case.stage(jobs, id, priority)
+                assert await jobs.outbox.dispatch(client, steps[id])
             first = client.take(queue)
             assert first.message_id == 'first' and first.attempt == 0
             # Simulate an exit without acknowledgement. No in-memory notice remains on reopen.
-        with closing(Database(path)) as db:
-            client = LocalClient(db, topology, events = events, schemas = schemas)
+        with closing(JobTable(path)) as jobs:
+            client = case.opened(jobs)
             again = client.take(queue)
             assert again.message_id == 'first' and again.attempt == 1
             await again.requeue()
@@ -71,11 +101,77 @@ def test_pending_steps_keep_their_priority_order_and_attempt_across_restarts(tmp
                 assert envelope.message_id == id and envelope.request_id == request_id
                 assert envelope.enqueued_at == 1800000000.123456
                 assert delivery.attempt == attempt
-                assert delivery.job_step == (7 if id == 'old' else 8)
+                assert delivery.job_step == steps[id]
                 assert delivery.message(envelope, schemas = schemas).body == body
                 await delivery.ack()
             assert client.take(queue) is None
 
+    asyncio.run(run())
+
+
+def test_local_confirmation_and_delivery_rollback_and_recover_together(deliveries, monkeypatch):
+    async def run():
+        with closing(JobTable(deliveries.path)) as jobs:
+            client = deliveries.opened(jobs)
+            step = deliveries.stage(jobs, 'one')
+            confirm = jobs.outbox.confirmed_in
+
+            def fail(conn, row):
+                confirm(conn, row)
+                assert conn.execute('SELECT count(*) FROM local_deliveries').fetchone()[0] == 1
+                assert conn.execute('SELECT published FROM jobs').fetchone()[0] == 1
+                raise OSError('commit interrupted')
+
+            monkeypatch.setattr(jobs.outbox, 'confirmed_in', fail)
+            with pytest.raises(OSError, match = 'commit interrupted'):
+                await jobs.outbox.dispatch(client, step)
+        with closing(JobTable(deliveries.path)) as jobs:
+            client = deliveries.opened(jobs)
+            assert jobs.get('one')['published'] == 0
+            assert client.take(deliveries.queue) is None
+            assert jobs.outbox.first('analysis', deliveries.queue) == step
+            assert all(await asyncio.gather(*(jobs.outbox.dispatch(client, step) for _ in range(2))))
+            assert jobs.get('one')['published'] == 1
+            assert jobs.outbox.load(step) is None
+            incoming = client.take(deliveries.queue)
+            assert incoming.message_id == 'one' and incoming.job_step == step
+            await incoming.ack()
+            assert client.take(deliveries.queue) is None
+    asyncio.run(run())
+
+
+def test_cancelling_the_sender_does_not_strand_a_committed_delivery(deliveries, monkeypatch):
+    async def run():
+        with closing(JobTable(deliveries.path)) as jobs:
+            client = deliveries.opened(jobs)
+            step = deliveries.stage(jobs, 'one')
+            confirm = jobs.outbox.confirmed_in
+            loop, reached, resume = asyncio.get_running_loop(), asyncio.Event(), Event()
+
+            def pause(conn, row):
+                loop.call_soon_threadsafe(reached.set)
+                assert resume.wait(5)
+                confirm(conn, row)
+
+            monkeypatch.setattr(jobs.outbox, 'confirmed_in', pause)
+            pending = asyncio.create_task(jobs.outbox.dispatch(client, step))
+            try:
+                await asyncio.wait_for(reached.wait(), 3)
+                pending.cancel()
+                retry = asyncio.create_task(jobs.outbox.dispatch(client, step))
+                await asyncio.sleep(0)
+                assert not client.wake[deliveries.queue].is_set()
+            finally:
+                resume.set()
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+            assert await retry
+            assert client.wake[deliveries.queue].is_set()
+            assert jobs.outbox.load(step) is None
+            incoming = client.take(deliveries.queue)
+            assert incoming.job_step == step
+            await incoming.ack()
+            assert client.take(deliveries.queue) is None
     asyncio.run(run())
 
 

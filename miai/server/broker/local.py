@@ -27,9 +27,11 @@ from typing import Awaitable, Callable
 from miai.server.broker.client import Incoming, Subscription, publication_fields
 from miai.server.broker.events import JobEvents
 from miai.server.broker.messages import Envelope, JobMessage, Message, MessagePriority, PROBE, Schemas
+from miai.server.broker.outbox import Outbox
 from miai.server.broker.timestamps import enqueue_seconds, timestamp_microseconds
 from miai.server.broker.topology import Topology
 from miai.server.database import Database
+from miai.server.inference import run_threaded
 
 
 # SQLite rows retain their original metadata and body format across desktop updates.
@@ -108,22 +110,29 @@ class LocalClient:
             conn.execute('''CREATE INDEX IF NOT EXISTS local_delivery_order
                             ON local_deliveries(queue, priority DESC, id)''')
 
-    def enqueue(self, queue: str, message: Message, priority: MessagePriority) -> None:
+    def enqueue(self, outbox: Outbox, row: sqlite3.Row, message: Message, priority: MessagePriority) -> None:
+        """A crash leaves the original work or the delivery, never both for this step."""
         metadata = dict(request_id = message.request_id, enqueued_at_us = timestamp_microseconds(message.enqueued_at),
                         kind = message.kind, schema = STORED_SCHEMA)
         if isinstance(message, JobMessage):
             metadata['job_step'] = message.job_step
         body = json.dumps(message.body.model_dump(), ensure_ascii = False, allow_nan = False, separators = (',', ':')).encode()
-        with self.db.write_transaction() as conn:
+        with outbox.db.write_transaction() as conn:
             conn.execute('''INSERT INTO local_deliveries (queue, message_id, headers, body, priority)
                             VALUES (?, ?, ?, ?, ?)''',
-                         (queue, message.message_id, json.dumps(metadata), body, priority.value))
+                         (row["queue"], message.message_id, json.dumps(metadata), body, priority.value))
+            outbox.confirmed_in(conn, row)
 
-    async def publish(self, queue: str, message: Message, *, priority: MessagePriority) -> None:
+    async def publish_pending(self, outbox: Outbox, row: sqlite3.Row, message: Message, *,
+                              priority: MessagePriority) -> None:
+        queue = row["queue"]
         fields = publication_fields(self, queue, message)
         wake = self.wake[queue]
-        await asyncio.to_thread(self.enqueue, queue, message, priority)
-        wake.set()
+        try:
+            await run_threaded(self.enqueue, outbox, row, message, priority)
+        finally:
+            # A closing window can cancel the caller after the commit. The reader still needs its wake.
+            wake.set()
         if message.kind != PROBE:
             self.events.record(event = 'queued', job_id = message.message_id, **fields)
 

@@ -120,14 +120,13 @@ class Outbox:
                 return False
             try:
                 message, priority = self.publication(row, client.schemas)
-                await client.publish(row["queue"], message, priority = priority)
+                await client.publish_pending(self, row, message, priority = priority)
             except (BrokerUnavailable, QueueFull):
                 return False
             except InvalidPublication as error:
                 if not row['reported']:
                     await asyncio.to_thread(self.report, client, row, error)
                 return False
-            await asyncio.to_thread(self.confirm, row)
             return True
 
     def ready(self, producer: str, now: float) -> tuple[list[str], float | None]:

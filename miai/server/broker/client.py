@@ -20,11 +20,16 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Protocol
+import sqlite3
+from typing import TYPE_CHECKING, Awaitable, Callable, Protocol
 
 from miai.server.broker.messages import Envelope, Message, MessagePriority, PROBE, Schemas
 from miai.server.broker.events import JobEvents
 from miai.server.broker.topology import Topology
+
+
+if TYPE_CHECKING:
+    from miai.server.broker.outbox import Outbox
 
 
 class BrokerUnavailable(RuntimeError):
@@ -47,7 +52,8 @@ class Publisher(Protocol):
     events: JobEvents
     schemas: Schemas
 
-    async def publish(self, queue: str, message: Message, *, priority: MessagePriority) -> None: ...
+    async def publish_pending(self, outbox: Outbox, row: sqlite3.Row, message: Message, *,
+                              priority: MessagePriority) -> None: ...
 
 
 def publication_fields(client: Publisher, queue: str, message: Message) -> dict:
