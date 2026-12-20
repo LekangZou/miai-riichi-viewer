@@ -86,8 +86,10 @@ async def open_gateway(connections: AsyncExitStack, app: FastAPI, backend: Backe
     """Open the shared publisher before table subscriptions and keep it until they have closed."""
     reviews = await connections.enter_async_context(backend.connected())
     publisher = reviews.publisher
+    commands = tables.store.commands if tables is not None else Commands(backend.jobs.database)
+    await connections.enter_async_context(commands.outbox.serving(publisher, "edge"))
     app.state.reviews = reviews
-    app.state.gateway = GatewayState(reviews, Commands(backend.jobs.database), publisher, backend.admission,
+    app.state.gateway = GatewayState(reviews, commands, publisher, backend.admission,
                                      counters, LogOrigins(backend.jobs.database), backend.logs, backend.faults,
                                      backend.request_facts, branch_deal)
     if tables is not None and tables.commands.client is None:
@@ -160,7 +162,7 @@ async def read_tenhou(request: Request, text: str) -> Response:
     state = request.app.state.gateway
     await state.admission.check(request)
     message, _ = fetch_message(request, TENHOU, asdict(parse_link(text)))
-    return await state.commands.accept(state.client, FETCH, message)
+    return await state.commands.accept(FETCH, message)
 
 
 def install_capabilities(page: PageRouter, features: HumanCheck) -> None:
@@ -234,7 +236,7 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
         message = Message('check:' + noted['request_id'], noted['request_id'], state.clock(), Kind.EDIT_CHECK,
             PrepareCheck(**body.model_dump()), schemas = state.client.schemas)
         noted.setdefault("refs", {}).update(job = message.message_id)
-        return await state.commands.accept(state.client, INTERACTIVE, message)
+        return await state.commands.accept(INTERACTIVE, message)
 
     @page.post("/api/logs", response_model = ReadLink, responses = {202: {"model": Receipt}})
     async def logs(body: LinkRequest, request: Request) -> Response:

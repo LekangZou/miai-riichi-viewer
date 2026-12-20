@@ -24,7 +24,6 @@ from typing import AsyncContextManager, Callable
 
 from fastapi import Request
 
-from miai.server.broker.outbox import Outbox
 from miai.riichi.admission import Admission
 from miai.riichi.broker_reviews import BrokerReviews
 from miai.riichi.review_store import ReviewStore
@@ -58,6 +57,5 @@ class Backend:
     @asynccontextmanager
     async def connected(self):
         async with self.connect() as publisher, self.seats.opened():
-            async with (self.jobs.outbox.serving(publisher, "analysis"),
-                        Outbox(self.jobs.database).serving(publisher, "edge")):
+            async with self.jobs.outbox.serving(publisher, "analysis"):
                 yield self.make_reviews(publisher)

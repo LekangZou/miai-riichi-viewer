@@ -19,7 +19,6 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 import hashlib
 import json
 from secrets import token_urlsafe
@@ -36,6 +35,7 @@ from miai.server.broker.outbox import Outbox
 from miai.server.database import Database
 from miai.server.errors import PlayerError, error_envelope
 from miai.server.protocol import PageRouter
+from miai.server.thread_work import run_threaded
 
 RECEIPT_CHECKED_AT = "X-Miai-Receipt-Checked-At"
 
@@ -65,12 +65,6 @@ def digest(token: str) -> bytes:
 
 def receipt_operation(token: str) -> str:
     return "receipt:" + digest(token).hex()
-
-
-@dataclass(frozen = True)
-class Submission:
-    token: str
-    row: int
 
 
 class Commands:
@@ -106,13 +100,12 @@ class Commands:
         with self.db.write_transaction() as conn:
             return self.finish_in(conn, message_id, answer)
 
-    def accept_in(self, conn: sqlite3.Connection, queue: str, message: Message, *, token: str) -> Submission:
+    def accept_in(self, conn: sqlite3.Connection, queue: str, message: Message, *, token: str) -> str:
         conn.execute("INSERT INTO command_receipts VALUES (?, ?)", (digest(token), message.message_id))
-        row = self.outbox.stage_in(conn, "edge", queue, message, priority = MessagePriority.NORMAL,
-                                   due_at = 0.)
-        return Submission(token, row)
+        self.outbox.stage_in(conn, "edge", queue, message, priority = MessagePriority.NORMAL, due_at = 0.)
+        return token
 
-    def stage(self, queue: str, message: Message) -> Submission:
+    def stage(self, queue: str, message: Message) -> str:
         with self.db.write_transaction() as conn:
             return self.accept_in(conn, queue, message, token = new_receipt())
 
@@ -121,12 +114,13 @@ class Commands:
                                       priority = MessagePriority.NORMAL, due_at = 0.)
         await self.outbox.dispatch(client, row)
 
-    async def send(self, client: Publisher, submission: Submission) -> JSONResponse:
-        await self.outbox.dispatch(client, submission.row)
-        return pending(submission.token)
+    def accepted(self, token: str) -> JSONResponse:
+        """After commit, wake the gateway sender and return the durable receipt."""
+        self.outbox.wake.set()
+        return pending(token)
 
-    async def accept(self, client: Publisher, queue: str, message: Message) -> JSONResponse:
-        return await self.send(client, await asyncio.to_thread(self.stage, queue, message))
+    async def accept(self, queue: str, message: Message) -> JSONResponse:
+        return self.accepted(await run_threaded(self.stage, queue, message))
 
     def read(self, token: str) -> JSONResponse:
         with self.db.connection() as conn:

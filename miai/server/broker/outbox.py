@@ -21,7 +21,6 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from enum import IntFlag
-from pathlib import Path
 import sqlite3
 import time
 from typing import AsyncIterator
@@ -126,7 +125,7 @@ class Outbox:
     async def dispatch(self, client: Publisher, id: int) -> bool:
         """Attempt the committed effect once. An ambiguous or refused publish stays pending."""
         async with self.db.exclusive(f"outbox:{id}"):
-            row = await asyncio.to_thread(self.load, id)
+            row = await run_threaded(self.load, id)
             if row is None:
                 return True
             if row["due_at"] > time.time():
@@ -170,14 +169,14 @@ class Outbox:
         # A bad row moves behind fresh work. Revisit each retained fault at most once
         # per pass so even a second repaired row can progress behind a broken first one.
         failed = set()
-        while (id := await asyncio.to_thread(self.first, producer, queue)) is not None:
+        while (id := await run_threaded(self.first, producer, queue)) is not None:
             if id in failed:
-                for other in await asyncio.to_thread(self.reported, producer, queue):
+                for other in await run_threaded(self.reported, producer, queue):
                     if other not in failed:
                         await self.dispatch(client, other)
                 return
             if not await self.dispatch(client, id):
-                row = await asyncio.to_thread(self.load, id)
+                row = await run_threaded(self.load, id)
                 if row is None or not row['reported'] & PublicationReport.INVALID:
                     return
                 failed.add(id)
@@ -188,7 +187,7 @@ class Outbox:
         async with asyncio.TaskGroup() as tasks:
             while True:
                 self.wake.clear()
-                queues, due = await asyncio.to_thread(self.ready, producer, time.time())
+                queues, due = await run_threaded(self.ready, producer, time.time())
                 for queue in queues:
                     if queue not in sending or sending[queue].done():
                         sending[queue] = tasks.create_task(self.drain(client, producer, queue))
@@ -207,12 +206,3 @@ class Outbox:
                 yield
             finally:
                 sender.cancel()
-
-@asynccontextmanager
-async def edge_delivery(client: Publisher, path: Path) -> AsyncIterator[Publisher]:
-    db = Database(path)
-    try:
-        async with Outbox(db).serving(client, "edge"):
-            yield client
-    finally:
-        db.close()

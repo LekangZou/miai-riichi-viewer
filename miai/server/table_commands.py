@@ -62,7 +62,7 @@ class TableCommandsBase:
 
     async def accept(self, store: RoomStore, body: Body, *, request_id: str, code: str) -> Response:
         message = self.message(body, request_id = request_id, code = code)
-        return await store.commands.accept(self.publisher(), self.queue, message)
+        return await store.commands.accept(self.queue, message)
 
     async def submit(self, store: RoomStore, body: Body, *, request_id: str) -> None:
         message = Message(request_id, request_id, time.time(), self.kind, body, schemas = self.schemas)
