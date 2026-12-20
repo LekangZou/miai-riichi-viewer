@@ -56,6 +56,12 @@ class Transfer:
 
 
 @dataclass(frozen = True)
+class StoredTransfer:
+    """Verified stage output. Rebuild the next message only when the stage gets its turn."""
+    restore: Callable[[], Transfer]
+
+
+@dataclass(frozen = True)
 class Completed:
     answer: dict
     won: bool
@@ -133,7 +139,7 @@ class StagedHandler:
     run: Callable[[Message, str], dict | Transfer]
     evidence: Callable[[Message], dict]
     locked: Callable[[], ContextManager]
-    stored_output: Callable[[Message], Completed | Transfer | None]
+    stored_output: Callable[[Message], Completed | StoredTransfer | None]
     destinations: tuple[Stage, ...]
     cleanup: Callable[[str], None]
 
@@ -433,12 +439,24 @@ class Worker:
         # Reconstructing a stored transfer can itself replay the complete input.
         with self.jobs.database.read_transaction() as database:
             claim = self.jobs.recovery_in(database, message.message_id, stage, delivery.incoming.job_step)
-        output = handler.stored_output(message) if claim.action == 'RUN' else None
+        if claim.action == 'ACK':
+            return claim, None, None
+        defer = claim.action == 'DEFER'
+        output = None
+        # A replacement delivery starts with a fresh wire count. At the limit, only
+        # a verified artifact can wait for reconstruction. A miss must fail now.
+        if not defer or delivery.attempt >= settings.wire_limit:
+            stored = handler.stored_output(message)
+            if isinstance(stored, StoredTransfer):
+                if not defer:
+                    output = stored.restore()
+            else:
+                output, defer = stored, False
         evidence = None
         with handler.locked():
             if not self.current_step(delivery):
                 return Claim('ACK', self.jobs.get(message.message_id)), None, None
-            if claim.action == 'RUN':
+            if not defer:
                 claim = self.jobs.claim(message.message_id, self.worker, now = self.clock(), output = output is not None,
                     attempt = delivery.attempt, application_limit = settings.application_limit,
                     wire_limit = settings.wire_limit, error = settings.fault_code)
@@ -502,7 +520,7 @@ class Worker:
         self.events.record(event = 'finished', job_id = delivery.envelope.message_id,
             queue_s = delivery.queue_seconds, compute_s = 0., reason = 'reused', **delivery.fields)
 
-    def fail_record(self, delivery: Delivery, code: str) -> tuple[dict | None, Completed | Transfer | None]:
+    def fail_record(self, delivery: Delivery, code: str) -> tuple[dict | None, Completed | StoredTransfer | None]:
         handler, id = delivery.handler, delivery.envelope.message_id
         if not isinstance(handler, (DurableHandler, StagedHandler)):
             raise TypeError('Failing a job row requires a durable or staged handler.')

@@ -40,7 +40,7 @@ from miai.server.broker.jobs import Stage
 from miai.riichi.messages import CheckedPosition, EditReview, Kind, PrepareCheck, PrepareRun
 from miai.server.broker.messages import Message
 from miai.server.broker.schemas import PROBE
-from miai.server.broker.worker import CommandHandler, Handler, PROBE_HANDLER, StagedHandler, Transfer, body_evidence
+from miai.server.broker.worker import CommandHandler, Handler, PROBE_HANDLER, StagedHandler, StoredTransfer, Transfer, body_evidence
 from miai.server.errors import PlayerError
 from miai.server.faults import place_of
 
@@ -79,7 +79,7 @@ class PrepareHandlers:
         self.frames.remove(id)
         self.inputs.remove(id)
 
-    def stored_transfer(self, message: Message) -> Transfer | None:
+    def stored_transfer(self, message: Message) -> StoredTransfer | None:
         body = cast(PrepareRun, message.body)
         row = self.inputs.jobs.get(message.message_id)
         if row['final_destination'] != body.target:
@@ -91,11 +91,15 @@ class PrepareHandlers:
         if players is None:
             return None
         try:
-            reference, prepared = self.frames.read(message.message_id, seat = request.seat,
+            reference, _ = self.frames.read(message.message_id, seat = request.seat,
                 bot = self.projection_bot(message.message_id, request.mode, players))
         except (InvalidFrames, FramesIdentityMismatch):
             return None
-        return self.forward(message, body, self.read(body), reference, self.completion(body))
+
+        def restore() -> Transfer:
+            return self.forward(message, body, self.read(body), reference, self.completion(body))
+
+        return StoredTransfer(restore)
 
     def read(self, body: PrepareRun) -> TenhouGame:
         game = input_game(body)

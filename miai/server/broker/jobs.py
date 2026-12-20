@@ -194,6 +194,14 @@ class JobTable:
             (id, stage.queue, stage.kind, step)).fetchone()
         return Claim('ACK') if row is None else Claim('RUN', self.record(row))
 
+    def consumed_in(self, database: sqlite3.Connection, id: str) -> None:
+        """The verified delivery settles a lost confirmation from its exact producer step."""
+        pending = database.execute("""SELECT o.id, o.producer, o.message_id FROM job_steps s
+            JOIN outbox o ON o.id = s.step WHERE s.id = ?""", (id,)).fetchone()
+        if pending is not None:
+            self.outbox.confirmed_in(database, pending)
+        database.execute('UPDATE jobs SET published = 1 WHERE id = ? AND published = 0', (id,))
+
     def transfer(self, producer: str, source: Stage, step: int, destination: Stage,
                  message: Message, priority: MessagePriority) -> int | None:
         """Commit the next executable step without reversing visible progress during a rebuild."""
@@ -204,9 +212,9 @@ class JobTable:
             if current is None:
                 return None
             if source == destination:
-                # Deferral replaces the delivery, not the visible stage or its failure count.
-                database.execute("UPDATE jobs SET published = 1, started_at = NULL, worker = NULL WHERE id = ?",
-                                 (message.message_id,))
+                # A deferral may precede claim. Settle the original step before replacing it.
+                self.consumed_in(database, message.message_id)
+                database.execute("UPDATE jobs SET started_at = NULL, worker = NULL WHERE id = ?", (message.message_id,))
             elif not destination.rebuild:
                 database.execute("""UPDATE jobs SET queue = ?, kind = ?, stage_failures = 0,
                     started_at = NULL, worker = NULL WHERE id = ? AND queue = ? AND kind = ?""",
@@ -227,9 +235,7 @@ class JobTable:
             row = database.execute('SELECT * FROM jobs WHERE id = ?', (id,)).fetchone()
             if row is None or row['state'] != 'queued':
                 return Claim('ACK', None if row is None else self.record(row))
-            # Consuming the initial message proves publication even if its
-            # publisher loses the confirm. These facts latch once, never per stage.
-            database.execute('UPDATE jobs SET published = 1 WHERE id = ? AND published = 0', (id,))
+            self.consumed_in(database, id)
             row = database.execute('SELECT * FROM jobs WHERE id = ?', (id,)).fetchone()
             if output:
                 return Claim('ADVANCE', self.record(row))
