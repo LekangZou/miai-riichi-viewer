@@ -237,15 +237,15 @@ class JobTable:
                 return Claim('ACK', None if row is None else self.record(row))
             self.consumed_in(database, id)
             row = database.execute('SELECT * FROM jobs WHERE id = ?', (id,)).fetchone()
-            if output:
-                return Claim('ADVANCE', self.record(row))
-            if row['stage_failures'] >= application_limit or attempt >= wire_limit:
+            if not output and (row['stage_failures'] >= application_limit or attempt >= wire_limit):
                 database.execute("""UPDATE jobs SET state = 'failed', finished_at = ?, error = ?, conflict = NULL
                     WHERE id = ? AND result IS NULL""", (now, error, id))
                 return Claim('FAIL', dict(self.record(row), state = 'failed', error = error, finished_at = now))
-            return self.start_in(database, row, worker, now)
+            return self.start_in(database, row, worker, now, output = output)
 
-    def start_in(self, database: sqlite3.Connection, row: sqlite3.Row, worker: str, now: float) -> Claim:
+    def start_in(self, database: sqlite3.Connection, row: sqlite3.Row, worker: str, now: float, *, output: bool) -> Claim:
+        if output:
+            return Claim('ADVANCE', self.record(row))
         database.execute("""UPDATE jobs SET worker = ?, started_at = coalesce(started_at, ?)
             WHERE id = ?""", (worker, now, row['id']))
         return Claim('RUN', dict(self.record(row), worker = worker, started_at = now if row['started_at'] is None else row['started_at']))

@@ -447,22 +447,18 @@ class Worker:
         if claim.action == 'ACK':
             return claim, None, None
         defer = claim.action == 'DEFER'
-        output = None
+        stored = None
         # A replacement delivery starts with a fresh wire count. At the limit, only
         # a verified artifact can wait for reconstruction. A miss must fail now.
         if not defer or delivery.attempt >= settings.wire_limit:
             stored = handler.stored_output(message)
-            if isinstance(stored, StoredTransfer):
-                if not defer:
-                    output = stored.restore()
-            else:
-                output, defer = stored, False
+            defer = defer and isinstance(stored, StoredTransfer)
         evidence = None
         with handler.locked():
             if not self.current_step(delivery):
                 return Claim('ACK', self.jobs.get(message.message_id)), None, None
             if not defer:
-                claim = self.jobs.claim(message.message_id, self.worker, now = self.clock(), output = output is not None,
+                claim = self.jobs.claim(message.message_id, self.worker, now = self.clock(), output = stored is not None,
                     attempt = delivery.attempt, application_limit = settings.application_limit,
                     wire_limit = settings.wire_limit, error = settings.fault_code)
             if claim.action == 'DEFER':
@@ -476,7 +472,11 @@ class Worker:
                     attempt = delivery.attempt, input = handler.evidence(message))
             if isinstance(handler, StagedHandler) and claim.row is not None and claim.row['state'] in ('done', 'failed'):
                 handler.cleanup(message.message_id)
-        return claim, output, evidence
+        # The archive lookup can race admission. Reconstruct only after winning
+        # the claim, outside both the archive lock and the database transaction.
+        if isinstance(stored, StoredTransfer):
+            return claim, stored.restore() if claim.action == 'ADVANCE' else None, evidence
+        return claim, stored, evidence
 
     async def claim(self, delivery: Delivery) -> dict | Transfer | Forwarded:
         settings = self.client.topology.queues[delivery.queue]
