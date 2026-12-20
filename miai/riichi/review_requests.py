@@ -112,8 +112,30 @@ def _digest(named: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:20]
 
 
+# Tenhou result labels, also written in romaji or English by Mahjong Soul exporters.
+# Read the stated outcome before asking legal actions to resolve omissions.
+_ENDINGS = {
+    "ryuukyoku": "流局", "ryukyoku": "流局", "ryūkyoku": "流局", "exhaustive draw": "流局",
+    "nagashi mangan": "流し満貫", "mangan at draw": "流し満貫",
+    "kyuushu kyuuhai": "九種九牌", "nine terminal abortion": "九種九牌",
+    "suufon renda": "四風連打", "four wind abortion": "四風連打",
+    "suucha riichi": "四家立直", "four riichi abortion": "四家立直",
+    "suukaikan": "四槓散了", "four kan abortion": "四槓散了",
+    "sanchahou": "三家和了", "three ron abortion": "三家和了", "三家和": "三家和了",
+}
+
+
+def _recorded_hand(hand: object) -> object:
+    result = recorded_result(hand)
+    if not result or not isinstance(result[0], str):
+        return hand
+    head = result[0].strip()
+    label = _ENDINGS.get(" ".join(head.casefold().split()), head)
+    return [*hand[:-1], [label, *result[1:]]]
+
+
 def recorded_fields(log: dict) -> dict:
-    """Group a flat result after the last seat before selecting a model or reading the play."""
+    """Group flat results and interpret exporter labels without modifying the submitted log."""
     def fields(entry):
         if isinstance(entry, list):
             for end in (13, 16):
@@ -123,7 +145,7 @@ def recorded_fields(log: dict) -> dict:
 
     if not isinstance(log.get("log"), list):
         return log.copy()
-    return dict(log, log = [fields(entry) for entry in log["log"]])
+    return dict(log, log = [_recorded_hand(fields(entry)) for entry in log["log"]])
 
 
 def recorded_result(hand: object) -> list:
