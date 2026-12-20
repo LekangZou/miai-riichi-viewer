@@ -26,6 +26,7 @@ import os
 from pathlib import Path
 import sqlite3
 import time
+import urllib.request
 from typing import AsyncIterator, Callable, Iterator
 
 from fastapi.staticfiles import StaticFiles
@@ -55,6 +56,7 @@ from miai.server.spa import mount_spa
 from miai.riichi.table_worker import TableCommandHandler, table_resources
 from miai.riichi.worker.pools import ReviewModel, analysis_pool, assemble_review_model, preparation_pool
 from miai.riichi.worker.records import TenhouRecords, fetch_worker
+from miai.riichi.tenhou import TenhouLink
 from miai.riichi.worker.tenhou_mjlog import fetch_mjlog
 from miai.server.broker.events import JobEvents
 from miai.server.broker.jobs import JobTable
@@ -90,6 +92,11 @@ class LocalRooms(InProcessNotifications):
 
     async def dispatch(self, store: RoomStore, output: int, deliver: ClockDelivery) -> None:
         await store.commands.outbox.dispatch(self.client, output)
+
+
+def fetch_tenhou(link: TenhouLink) -> bytes:
+    """Read from Tenhou directly, independently of the system proxy."""
+    return fetch_mjlog(link, opener = urllib.request.build_opener(urllib.request.ProxyHandler({})))
 
 
 def occupancy(storage: dict) -> tuple[set[str], int]:
@@ -138,7 +145,7 @@ async def workers(runtime: Runtime, client: LocalClient, rooms: LocalRooms, stor
                 make_handlers = partial(DesktopHandlers, engines = engines))))
         logs = GameLogs(Path(game.settings["game_log_dir"]))
         sources = stack.enter_context(closing(GameSources(Path(game.settings["database"]), logs)))
-        records = TenhouRecords(fetch_tenhou = partial(fetch_mjlog, proxy = None), sources = sources,
+        records = TenhouRecords(fetch_tenhou = fetch_tenhou, sources = sources,
                                 logs = logs, state = dict(pid = os.getpid()))
         records.record_state()
         await start(fetch_worker(runtime, client, worker, records))

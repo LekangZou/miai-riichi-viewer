@@ -533,8 +533,10 @@ def test_tenhou_links_still_read_the_local_cache_without_the_site(local_page, mo
     log_id = '2026010112gm-0001-0000-00000001'
     fetched = []
 
-    def fetch(link, *, proxy):
-        fetched.append((link.log_id, proxy))
+    def fetch(link, *, opener):
+        import urllib.request
+        assert not any(isinstance(handler, urllib.request.ProxyHandler) for handler in opener.handlers)
+        fetched.append(link.log_id)
         return b'local mjlog'
 
     monkeypatch.setattr(viewer, 'fetch_mjlog', fetch)
@@ -543,7 +545,7 @@ def test_tenhou_links_still_read_the_local_cache_without_the_site(local_page, mo
         for text, seat in ((f'https://tenhou.net/0/?log={log_id}&tw=2', 2), (log_id, None)):
             result = receipt_result(page, page.post('/api/logs', json = dict(link = text)))
             assert result['seat'] == seat
-        assert fetched == [(log_id, None)]
+        assert fetched == [log_id]
         read.assert_not_awaited()
 
 
