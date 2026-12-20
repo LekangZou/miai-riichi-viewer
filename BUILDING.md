@@ -75,9 +75,16 @@ The desktop writes request timings, route templates, socket activity, job events
 
 ## Portable builds
 
-Prepare a clean Python environment from `requirements.txt` for each target. The desktop imports `altcha` and `httpx` during startup, including offline launches. Test the packaged interpreter with a separate offline profile before publishing. The Electron lifecycle fixture uses its own server and does not verify the bundled Python dependencies.
+After building the frontend and native libraries, set `RESOURCES` to the target Electron distribution's resources directory and `TAG` to the release version. Start with a fresh copy of Electron. Run these commands from the Viewer checkout for each platform.
 
-The same Electron entry point starts both builds. In a portable build, place the installed `models/` directory under `resources/app/` next to `miai/`, and the Python environment under `resources/python/`. Keep the generated frontend in `miai/riichi/frontend/dist/`. The app reads the bundled models directly. Game records, settings and logs stay in the user data directory across upgrades. No source patch is needed.
+```sh
+node scripts/stage_desktop.mjs "$TAG" "$RESOURCES"
+cmake --install build --prefix "$RESOURCES/app"
+```
+
+The staging script creates `resources/app/` with the runtime sources, built page, data files and tagged package manifest. It also installs the public update key. CMake adds the native libraries and bindings. Place the installed `models/` directory under `resources/app/` next to `miai/`. Game records, settings and logs stay in the user data directory across upgrades.
+
+Install the [clean target environment](#check-a-packaged-runtime) under `resources/python/`. The desktop imports `altcha` and `httpx` during startup, including offline launches. Test the packaged interpreter with a separate offline profile before publishing. The Electron port test uses the same staging script with a fixture server and does not verify the bundled Python dependencies.
 
 The portable app asks the OS for a free loopback port on every launch. Python sends the bound port as two bytes over the private pipe before it starts listening. It sends a separate `R` once the listener is ready. Before the `ready` event, Electron sets Chromium’s `host-rules` switch to route connections for `127.0.0.1:17867` to that listener. The windows keep the 0.90 and 0.91 origin for navigation, saved seats, preferences and sound packs. Source builds still use the requested `--port` directly.
 
@@ -89,7 +96,7 @@ The Windows and Linux builds update the application and its three bundled models
 
 Keep the application in its own writable directory. The old program remains in a sibling `.miai-*` directory after the swap. If needed, close the app and restore the previous program from that directory. User data stays separate.
 
-For a release, set the packaged `package.json` version to the tag, for example `0.91.build261217`. Copy `scripts/updates.pem` to `resources/updates.pem` in both builds. For Windows also build the installer helper into the Windows resources directory.
+For Windows also build the installer helper into the Windows resources directory.
 
 ```sh
 x86_64-w64-mingw32-gcc -std=c11 -Os -Wall -Wextra -Werror -municode -static -s \
