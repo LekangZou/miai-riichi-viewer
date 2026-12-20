@@ -18,40 +18,22 @@
 
 from __future__ import annotations
 
-from dataclasses import MISSING, dataclass, fields
+from dataclasses import dataclass
 from pathlib import Path
 import re
 import tomllib
-from typing import TypeVar, get_args
+from typing import get_args
 
+from miai.server.broker.settings import NAME, arguments, named
 from miai.server.errors import PlayerErrorCode
 from miai.requests.fields import FAULT_FUNCTIONS
 
 TOPOLOGY_PATH = Path(__file__).resolve().parents[2] / "broker.toml"
-NAME = re.compile(r"[a-z][a-z0-9._-]*")
-T = TypeVar("T")
-
-
-def arguments(cls: type, value: object) -> dict:
-    if type(value) is not dict or any(type(key) is not str for key in value):
-        raise ValueError(f"{cls.__name__} must be a table with string keys.")
-    declared = {field.name: field for field in fields(cls)}
-    unknown = value.keys() - declared.keys()
-    missing = {name for name, field in declared.items() if field.default is MISSING and field.default_factory is MISSING} - value.keys()
-    if unknown or missing:
-        raise ValueError(f"{cls.__name__}: unknown keys {sorted(unknown)}, missing keys {sorted(missing)}.")
-    return value
 
 
 def integer(name: str, value: object) -> None:
     if type(value) is not int or value < 1:
         raise ValueError(f"{name} must be a positive integer.")
-
-
-def named(cls: type[T], values: object) -> dict[str, T]:
-    if type(values) is not dict or any(type(name) is not str or NAME.fullmatch(name) is None for name in values):
-        raise ValueError("Broker configuration names contain only lowercase letters, digits, dots, underscores and hyphens.")
-    return {name: cls(**arguments(cls, value)) for name, value in values.items()}
 
 
 @dataclass(frozen = True)

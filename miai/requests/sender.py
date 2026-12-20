@@ -19,34 +19,13 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-import secrets
-import threading
-import time
-from typing import Callable
 
+from miai.requests.identity import RequestIdentity
 from miai.requests.record import build_job_record
 
 
-class RequestLogSender(ABC):
+class RequestLogSender(RequestIdentity, ABC):
     query_routes: tuple[str, ...]
-
-    def __init__(self, *, clock: Callable[[], float] = time.time,
-                 random_bytes: Callable[[int], bytes] = secrets.token_bytes) -> None:
-        self.clock = clock
-        self.random_bytes = random_bytes
-        self.boot = self.request_id()
-        self.faults_numbered = 0
-        self.numbering = threading.Lock()
-
-    def fault_number(self) -> int:
-        """The next fault occurrence's number in this process."""
-
-        with self.numbering:
-            self.faults_numbered += 1
-            return self.faults_numbered
-
-    def request_id(self) -> str:
-        return f"{self.clock():.3f}-{self.random_bytes(16).hex()}"
 
     @abstractmethod
     def send(self, record: dict, request: bytes = b"", response: bytes = b"") -> None:

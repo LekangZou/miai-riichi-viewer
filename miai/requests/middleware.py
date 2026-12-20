@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import time
 
+from miai.requests.identity import facts, scope_facts
 from miai.requests.record import SCHEMA
 from miai.requests.sender import RequestLogSender
 
@@ -30,16 +31,6 @@ RESPONSE_CAP = 65536
 def route_name(scope: dict) -> str:
     route = scope.get("route")
     return route.path if route is not None else "<unmatched>"
-
-
-def scope_facts(scope: dict) -> dict:
-    return scope.setdefault("state", {}).setdefault("request_log", {})
-
-
-def facts(request) -> dict:
-    """Server-owned facts of this request or socket, collected in its ASGI scope."""
-
-    return scope_facts(request.scope)
 
 
 class RequestLogMiddleware:

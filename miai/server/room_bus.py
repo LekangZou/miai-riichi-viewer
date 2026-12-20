@@ -14,7 +14,7 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Notify the local gateway of committed room changes. Private views stay in SQLite."""
+"""Room event contracts and same-process delivery. Private views stay in SQLite."""
 
 from __future__ import annotations
 
@@ -31,6 +31,13 @@ class RoomEvent:
     code: str
     seq: int = 0
     gone: bool = False
+
+
+def validate_notification(code: str, seq: int, *, gone: bool) -> None:
+    if type(code) is not str or not code:
+        raise ValueError("Room notifications require a non-empty room code.")
+    if not gone and (type(seq) is not int or seq < 0):
+        raise ValueError("Room notifications require a non-negative integer seq.")
 
 
 EventCallback = Callable[[RoomEvent], Awaitable[None]]
@@ -76,10 +83,7 @@ class InProcessNotifications:
         self._subscribers: dict[str, list[tuple[EventCallback, ReconnectCallback | None]]] = defaultdict(list)
 
     async def publish(self, game: str, code: str, seq: int = 0, *, gone: bool = False) -> None:
-        if type(code) is not str or not code:
-            raise ValueError("Room notifications require a non-empty room code.")
-        if not gone and (type(seq) is not int or seq < 0):
-            raise ValueError("Room notifications require a non-negative integer seq.")
+        validate_notification(code, seq, gone = gone)
         event = RoomEvent(code, gone = True) if gone else RoomEvent(code, seq)
         for on_event, _ in list(self._subscribers.get(game, ())):
             await on_event(event)
