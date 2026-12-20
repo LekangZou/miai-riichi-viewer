@@ -108,7 +108,7 @@ async def analysis_pool(runtime: Runtime, client: Transport, worker_id: str, *, 
 
 
 async def sweep_forever(store: ReviewStore, jobs, faults) -> None:
-    from miai.server.inference import run_threaded
+    from miai.server.thread_work import run_threaded
 
     while True:
         try:

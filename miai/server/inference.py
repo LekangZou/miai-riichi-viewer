@@ -59,6 +59,7 @@ from miai.server.database import Database
 from miai.server.faults import Faults
 from miai.requests.sender import RequestLogSender
 from miai.server.telemetry import LatencyWindow
+from miai.server.thread_work import run_threaded
 
 log = logging.getLogger("miai.server")
 
@@ -113,25 +114,6 @@ class Priority(enum.IntEnum):
     # A bot table replaying a finished deal for the baseline score. Nobody
     # waits on it, so it takes the model only when nothing above wants it.
     BOT_TABLE = 2
-
-
-async def run_threaded(fn: Callable[..., T], /, *args: Any) -> T:
-    """Finish accepted thread work before propagating cancellation to its caller."""
-
-    worker = asyncio.create_task(asyncio.to_thread(fn, *args))
-    try:
-        return await asyncio.shield(worker)
-    except asyncio.CancelledError:
-        while not worker.done():
-            try:
-                await asyncio.wait((worker,))
-            except asyncio.CancelledError:
-                continue
-        if not worker.cancelled():
-            # Retrieve the abandoned outcome so a failure is not
-            # reported as an unretrieved task exception.
-            worker.exception()
-        raise
 
 
 class ModelLock:

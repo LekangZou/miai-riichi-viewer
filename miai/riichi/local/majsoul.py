@@ -34,7 +34,7 @@ from miai.riichi.worker.records import READ_LINK
 from miai.server.broker.commands import Receipt, digest
 from miai.server.database import Database
 from miai.server.errors import AnalysisRefusal, PlayerError
-from miai.server.inference import run_threaded
+from miai.server.thread_work import run_threaded
 from miai.server.wire import ErrorEnvelope
 
 ORIGIN = "https://riichi.miai.moe"

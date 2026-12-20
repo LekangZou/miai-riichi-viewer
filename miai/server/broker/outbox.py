@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+from enum import IntFlag
 from pathlib import Path
 import sqlite3
 import time
@@ -31,6 +32,14 @@ from miai.server.broker.messages import Message, MessagePriority
 from miai.server.broker.schemas import Schemas
 from miai.server.database import Database
 from miai.server.faults import place_of
+from miai.server.thread_work import run_threaded
+
+
+class PublicationReport(IntFlag):
+    """A rejected attempt can follow a different attempt with an unknown outcome."""
+
+    INVALID = 1
+    UNCONFIRMED = 2
 
 
 class Outbox:
@@ -95,14 +104,18 @@ class Outbox:
         body = schemas.definition(row["kind"]).model.model_validate_json(row["body"])
         return Message(row["message_id"], row["request_id"], time.time(), row["kind"], body, schemas = schemas)
 
+    def set_report(self, id: int, report: PublicationReport) -> bool:
+        """The dispatch lock protects one attempt. A confirmed or replaced row is already gone."""
+        with self.db.write_transaction() as conn:
+            return conn.execute("UPDATE outbox SET reported = ? WHERE id = ?", (report, id)).rowcount == 1
+
     def report(self, client: Publisher, row: sqlite3.Row, error: Exception) -> None:
         """The dispatch lock spans reporting and marking across all producer generations."""
         evidence = dict(outbox = row['id'], row_repr = repr(dict(row)), error = str(error))
         client.events.faults.record('broker_message_invalid',
             f"Outbox {row['id']} from {row['producer']} to {row['queue']} remains pending ({type(error).__name__})",
             evidence = evidence, place = place_of(error))
-        with self.db.write_transaction() as conn:
-            conn.execute("UPDATE outbox SET reported = 1 WHERE id = ?", (row['id'],))
+        self.set_report(row["id"], row["reported"] | PublicationReport.INVALID)
 
     def publication(self, row: sqlite3.Row, schemas: Schemas) -> tuple[Message, MessagePriority]:
         try:
@@ -125,8 +138,8 @@ class Outbox:
             except (BrokerUnavailable, QueueFull):
                 return False
             except InvalidPublication as error:
-                if not row['reported']:
-                    await asyncio.to_thread(self.report, client, row, error)
+                if not row['reported'] & PublicationReport.INVALID:
+                    await run_threaded(self.report, client, row, error)
                 return False
             return True
 
@@ -141,14 +154,15 @@ class Outbox:
     def first(self, producer: str, queue: str) -> int | None:
         with self.db.connection() as conn:
             row = conn.execute("""SELECT id FROM outbox WHERE producer = ? AND queue = ? AND due_at <= ?
-                ORDER BY reported, priority DESC, due_at, id LIMIT 1""", (producer, queue, time.time())).fetchone()
+                ORDER BY reported & ?, priority DESC, due_at, id LIMIT 1""",
+                (producer, queue, time.time(), PublicationReport.INVALID)).fetchone()
         return None if row is None else row[0]
 
     def reported(self, producer: str, queue: str) -> list[int]:
         with self.db.connection() as conn:
             rows = conn.execute("""SELECT id FROM outbox WHERE producer = ? AND queue = ?
-                AND reported = 1 AND due_at <= ? ORDER BY priority DESC, due_at, id""",
-                (producer, queue, time.time()))
+                AND (reported & ?) != 0 AND due_at <= ? ORDER BY priority DESC, due_at, id""",
+                (producer, queue, PublicationReport.INVALID, time.time()))
             return [row[0] for row in rows]
 
     async def drain(self, client: Publisher, producer: str, queue: str) -> None:
@@ -163,7 +177,7 @@ class Outbox:
                 return
             if not await self.dispatch(client, id):
                 row = await asyncio.to_thread(self.load, id)
-                if row is None or not row['reported']:
+                if row is None or not row['reported'] & PublicationReport.INVALID:
                     return
                 failed.add(id)
 

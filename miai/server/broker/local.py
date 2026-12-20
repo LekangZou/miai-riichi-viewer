@@ -32,7 +32,7 @@ from miai.server.broker.outbox import Outbox
 from miai.server.broker.timestamps import enqueue_seconds, timestamp_microseconds
 from miai.server.broker.topology import Topology
 from miai.server.database import Database
-from miai.server.inference import run_threaded
+from miai.server.thread_work import run_threaded
 
 
 # SQLite rows retain their original metadata and body format across desktop updates.
