@@ -24,7 +24,6 @@ from typing import cast
 from riichi_runtime.game.prepared_review import PreparedReview
 from riichi_runtime.game.recording import UnjudgedSpan
 from riichi_runtime.game.review import prepare_review
-from riichi_runtime.game.table_rules import tenhou_table
 from riichi_runtime.game.tenhou6 import TenhouGame
 
 from miai.riichi.frames import event_rules
@@ -34,7 +33,7 @@ from miai.riichi.worker.edits import prepare as prepare_edit
 from miai.riichi.prepare_inputs import GENERAL, INTERACTIVE, PrepareInputs
 from miai.riichi.worker.prepared_store import FramesIdentityMismatch, InvalidFrames, PreparedStore
 from miai.riichi.worker.stage_messages import DESTINATIONS, EDIT, edited_game, input_game, prepared_body
-from miai.riichi.review_requests import IMPORT_SOURCES, PASTED, check_analysis_size, recorded_fields
+from miai.riichi.review_requests import IMPORT_SOURCES, PASTED, check_analysis_size, review_players
 from miai.riichi import reviews
 from miai.server.broker.commands import Commands
 from miai.server.broker.jobs import Stage
@@ -88,13 +87,9 @@ class PrepareHandlers:
         if row['state'] != 'queued':
             return None
         request = body.request
-        if isinstance(request, EditReview):
-            players = len(request.events[1]['scores'])
-        else:
-            rules = tenhou_table(recorded_fields(request.log))
-            if rules is None:
-                return None
-            players = rules.players
+        players = review_players(request)
+        if players is None:
+            return None
         try:
             reference, prepared = self.frames.read(message.message_id, seat = request.seat,
                 bot = self.projection_bot(message.message_id, request.mode, players))

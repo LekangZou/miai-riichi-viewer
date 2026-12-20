@@ -20,9 +20,9 @@ from typing import Callable
 
 from miai.riichi.admission import Admission, Asker, Entry
 from miai.riichi.edit_requests import edit_id
-from miai.riichi.modes import bot_for
+from miai.riichi.modes import catalog_revision
 from miai.riichi.prepare_inputs import PREPARE_QUEUES, PrepareInputs
-from miai.riichi.review_requests import EDITED, PACE, SIMULATION, SIMULATION_PACE, UNREAD_EVENTS, check_analysis_size, game_id, recorded_model, review_id, simulation_id
+from miai.riichi.review_requests import EDITED, PACE, SIMULATION, SIMULATION_PACE, UNREAD_EVENTS, check_analysis_size, game_id, review_id, review_players, simulation_id
 from miai.riichi.review_store import REVIEW_ID, ReviewStore, shown
 from miai.server.broker.jobs import JobTable
 from miai.server.broker.client import Publisher
@@ -53,17 +53,17 @@ class BrokerReviews:
         return dict(state, models = catalog["state"]["models"])
 
     def simulation_model(self, review: str, mode: str, players: int, models: dict) -> str:
-        return models[str(players)][bot_for(players, mode)]
+        return catalog_revision(players, mode, models)
 
     def table_model(self, request: ReviewRun, pool: dict, header: dict, asker: Asker) -> tuple[str | None, Asker]:
         return self.analysis_model(request, pool, asker)
 
     def analysis_model(self, request: ReviewRun | EditReview, pool: dict, asker: Asker) -> tuple[str | None, Asker]:
         models = pool["models"]
-        if isinstance(request, EditReview):
-            players = len(request.events[1]["scores"])
-            return models[str(players)][bot_for(players, request.mode)], asker
-        return recorded_model(request.log, request.mode, models), asker
+        players = review_players(request)
+        if players is None:
+            return None, asker
+        return catalog_revision(players, request.mode, models), asker
 
     def _payload_store(self, id: str) -> ReviewStore | None:
         for store in self.archives:

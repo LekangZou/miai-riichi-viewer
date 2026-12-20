@@ -33,8 +33,6 @@ from fastapi import FastAPI, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from riichi_runtime.game.table_rules import tenhou_table
-
 from miai.requests.middleware import facts
 from miai.riichi.admission import Asker, Entry, LocalAdmission
 from miai.riichi.analysis_routes import checked, read_tenhou, submit_edit_review, submit_review
@@ -47,8 +45,8 @@ from miai.riichi.local.bots import BotSession
 from miai.riichi.local.opponents import Bindings, LocalBot, Opponent, selected_opponent
 from miai.riichi.local.policy import review_policy
 from miai.riichi.messages import REVIEW_MODES, BotMode, EditReview, ReviewRun
-from miai.riichi.modes import BOT_IDS, bot_for
-from miai.riichi.review_requests import MAJSOUL, recorded_fields, refused
+from miai.riichi.modes import BOT_IDS, bot_for, catalog_revision
+from miai.riichi.review_requests import MAJSOUL, refused, review_players
 from miai.riichi.server.room_routes import check_table_capacity, submit_table
 from miai.riichi.table_commands import TableGateway
 from miai.riichi.wire import EditRequest, OpenedTable, ReviewProgress, ReviewRequest, TableRequest
@@ -150,6 +148,12 @@ class DesktopBackend(Backend):
                               engines = self.engines)
 
 
+def selected_revision(engine: LocalBot | Opponent, players: int, models: dict) -> str:
+    if isinstance(engine, LocalBot):
+        return engine.fingerprint(models[str(players)][engine.model])
+    return engine.fingerprint()
+
+
 class DesktopReviews(BrokerReviews):
     def __init__(self, *args, engines: Engines, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -178,27 +182,23 @@ class DesktopReviews(BrokerReviews):
     def model_for_selection(self, selection: Selection, request: ReviewRun | EditReview, pool: dict,
                             asker: Asker) -> tuple[str | None, Asker]:
         models = pool["models"]
-        if isinstance(request, EditReview):
-            players = len(request.events[1]['scores'])
-        else:
-            rules = tenhou_table(recorded_fields(request.log))
-            if rules is None:
-                return None, asker
-            players = rules.players
+        players = review_players(request)
+        if players is None:
+            return None, asker
         engine = selection.resolve(self.engines, players, mode = request.mode, role = 'review')
         if engine is None:
-            return models[str(players)][bot_for(players, request.mode)], asker
+            return catalog_revision(players, request.mode, models), asker
         return self.selected_reviewer(engine, pool, players, asker)
 
     def simulation_model(self, review: str, mode: str, players: int, models: dict) -> str:
         engine = self.engines.engine(review)
         if isinstance(engine, LocalBot):
-            return engine.fingerprint(models[str(players)][engine.model])
+            return selected_revision(engine, players, models)
         return super().simulation_model(review, mode, players, models)
 
     @staticmethod
     def selected_reviewer(engine: LocalBot | Opponent, pool: dict, players: int, asker: Asker) -> tuple[str, SelectedReviewer]:
-        model = engine.fingerprint(pool["models"][str(players)][engine.model]) if isinstance(engine, LocalBot) else engine.fingerprint()
+        model = selected_revision(engine, players, pool["models"])
         return model, SelectedReviewer(asker.address, asker.ask, asker.facts, engine)
 
 
@@ -320,9 +320,7 @@ class DesktopHandlers(ReviewHandlers):
         engine = self.engines.engine(id)
         if engine is None:
             return super().revision(id, players, mode)
-        if isinstance(engine, LocalBot):
-            return engine.fingerprint(self.models[str(players)][engine.model])
-        return engine.fingerprint()
+        return selected_revision(engine, players, self.models)
 
     def review_result(self, message, input) -> str:
         return self.bind_result(message.message_id, super().review_result(message, input))

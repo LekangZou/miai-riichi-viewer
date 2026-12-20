@@ -26,7 +26,7 @@ from typing import Callable, cast
 from riichi_runtime.game.mjai_history import OwnDraws
 
 from miai.riichi.artifact_contract import pool_identity
-from miai.riichi.modes import bot_for
+from miai.riichi.modes import bot_for, catalog_revision
 from miai.riichi.prepare_inputs import GENERAL, PrepareInputs, content_id
 from miai.riichi.worker.prepared_store import FramesIdentityMismatch, InvalidFrames, PreparedStore
 from miai.riichi.worker.import_log import unanswered
@@ -77,7 +77,7 @@ class ReviewHandlers:
         self.record_state()
 
     def revision(self, id: str, players: int, mode: str) -> str:
-        return self.models[str(players)][bot_for(players, mode)]
+        return catalog_revision(players, mode, self.models)
 
     def simulation_result(self, message: Message) -> str:
         body = cast(SimulationRun, message.body).simulate

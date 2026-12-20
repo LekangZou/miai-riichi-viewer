@@ -28,6 +28,7 @@ from fastapi import HTTPException
 
 from riichi_runtime.game.table_rules import tenhou_table
 
+from miai.riichi.messages import EditReview, ReviewRun
 from miai.riichi.modes import bot_for
 from miai.riichi.frames import ReviewFrame
 from miai.server.database import Database
@@ -132,9 +133,12 @@ def recorded_result(hand: object) -> list:
     return []
 
 
-def recorded_model(log_json: dict, mode: str, models: dict[str, dict[str, str]]) -> str | None:
-    rules = tenhou_table(recorded_fields(log_json))
-    return models[str(rules.players)][bot_for(rules.players, mode)] if rules is not None else None
+def review_players(request: ReviewRun | EditReview) -> int | None:
+    """Use the same table for model selection and recovery of prepared frames."""
+    if isinstance(request, EditReview):
+        return len(request.events[1]["scores"])
+    rules = tenhou_table(recorded_fields(request.log))
+    return rules.players if rules is not None else None
 
 
 def recorded_bot(log_json: dict, mode: str, seat: int) -> str | None:
