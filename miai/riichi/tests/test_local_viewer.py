@@ -516,13 +516,13 @@ def test_local_admission_counts_pending_and_stored_seats_once(monkeypatch):
     monkeypatch.setattr(viewer, "committed_table_ids_in", lambda current: committed[current].copy())
     catalog = [SimpleNamespace(seat_id = key) for key in ("in-play", "stored")]
     seats = viewer.LocalSeats(capacity = 6, storage = {"internal": SimpleNamespace(list = lambda: catalog)})
-    seats.check_table(4, tables = 2)
-    seats.admit_table_in(conn, 3)
+    seats.check("table", 4, tables = 2)
+    seats.admit_in(conn, "table", 3)
     with pytest.raises(PlayerError) as full:
-        seats.admit_table_in(conn, 4)
+        seats.admit_in(conn, "table", 4)
     assert full.value.code == "tables_full" and seats.refused == 1
     catalog.pop()
-    seats.admit_table_in(conn, 4)
+    seats.admit_in(conn, "table", 4)
 
 
 def test_viewer_reports_only_its_configured_home_services(local_page):
@@ -533,7 +533,7 @@ def test_viewer_reports_only_its_configured_home_services(local_page):
         seats = page.app.state.tables.seats
         assert not hasattr(seats, "dispatches")
         with page.app.state.backend.jobs.database.write_transaction() as conn:
-            seats.admit_table_in(conn, 3)
+            seats.admit_in(conn, "table", 3)
             assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name='tenhou_dispatches'").fetchall()
         fetch = page.app.state.backend.jobs.pool_descriptor('fetch')['state']['fetch']
         assert set(fetch) == {'read', 'refused', 'health', 'slots'}

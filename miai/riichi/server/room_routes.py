@@ -89,7 +89,7 @@ PLAYER_PATHS = [
 def check_table_capacity(body: TableRequest, tables: TableGateway) -> None:
     try:
         tables.capacity.check()
-        tables.seats.check_table(ROOM_PLAYERS[body.mode] - 1, tables = tables.promised_seats())
+        tables.seats.check("table", ROOM_PLAYERS[body.mode] - 1, tables = tables.promised_seats())
     except PlayerError as error:
         raise refused(error) from None
 
@@ -210,7 +210,7 @@ def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway,
         try:
             facts(request).setdefault("refs", {})["review"] = id
             payload = await asyncio.to_thread(stored_review, id)
-            tables.seats.check_table(len(payload["names"]) - 1, tables = tables.promised_seats())
+            tables.seats.check("table", len(payload["names"]) - 1, tables = tables.promised_seats())
             check_point(payload["events"], body.at)
             opened = await tables.from_review(
                 address = admission.address(request),

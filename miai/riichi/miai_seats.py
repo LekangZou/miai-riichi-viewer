@@ -21,6 +21,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 import logging
 import sqlite3
+from typing import Literal
 
 from miai.riichi.game_book import ROOM_PLAYERS
 from miai.riichi.seat_tasks import SEAT_POOLS
@@ -63,15 +64,15 @@ class MiaiSeats(ABC):
         self.capacity = capacity
         self.refused = 0
 
-    def check_table(self, requested: int, *, tables: int) -> None:
-        self._require(requested, available = self.capacity - tables)
+    def check(self, kind: Literal["table"], requested: int, *, tables: int) -> None:
+        self._require(kind, requested, available = self.capacity - tables)
 
     @abstractmethod
-    def admit_table_in(self, conn: sqlite3.Connection, requested: int) -> None:
+    def admit_in(self, conn: sqlite3.Connection, kind: Literal["table"], requested: int) -> None:
         """Include stored seats while the write transaction fences room changes and decision receipts."""
 
-    def _require(self, requested: int, *, available: int) -> None:
+    def _require(self, kind: str, requested: int, *, available: int) -> None:
         if requested > available:
             self.refused += 1
-            log.warning("Refused %d seats with %d available (capacity %d).", requested, available, self.capacity)
+            log.warning("Refused %d %s seats with %d available (capacity %d).", requested, kind, available, self.capacity)
             raise PlayerError("tables_full", "Every Miai seat is taken for now.")

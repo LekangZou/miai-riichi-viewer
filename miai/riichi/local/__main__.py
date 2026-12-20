@@ -26,7 +26,7 @@ import os
 from pathlib import Path
 import sqlite3
 import urllib.request
-from typing import AsyncIterator, Callable, Iterator
+from typing import AsyncIterator, Callable, Iterator, Literal
 
 from fastapi.staticfiles import StaticFiles
 
@@ -80,10 +80,10 @@ class LocalSeats(MiaiSeats):
         super().__init__(capacity = capacity)
         self.storage = storage
 
-    def admit_table_in(self, conn: sqlite3.Connection, requested: int) -> None:
+    def admit_in(self, conn: sqlite3.Connection, kind: Literal["table"], requested: int) -> None:
         seats = committed_table_ids_in(conn)
         seats.update(entry.seat_id for entry in self.storage['internal'].list())
-        self.check_table(requested, tables = len(seats))
+        self.check(kind, requested, tables = len(seats))
 
 
 class LocalRooms(InProcessNotifications):

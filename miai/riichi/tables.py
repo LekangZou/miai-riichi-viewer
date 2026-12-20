@@ -1246,11 +1246,11 @@ class TableService(ClockedTables):
         )
 
     def _admit_table_seats(self, creation: TableCreation | None, code: str, seats: int, conn: sqlite3.Connection) -> None:
-        self.seats.admit_table_in(conn, seats)
+        self.seats.admit_in(conn, "table", seats)
 
     async def _open_table(self, header: dict, shuffle: Shuffle, *, creation: TableCreation | None = None) -> dict:
         seats = len(header["styles"]) - 1
-        self.seats.check_table(seats, tables = self.promised_seats())
+        self.seats.check("table", seats, tables = self.promised_seats())
         branched = header.get("branch")
         source_length = branched["source_length"] if branched is not None else header["length"]
         seat = int(header["seat"])
