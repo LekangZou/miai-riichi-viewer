@@ -26,9 +26,10 @@ import logging
 import os
 from pathlib import Path
 import time
-from typing import AsyncIterator, Awaitable, Callable
+from typing import AsyncIterator, Callable
 
 from miai.riichi.review_store import ReviewStore
+from miai.riichi.worker.process import PoolProcess
 from miai.server.broker.client import Transport
 from miai.server.broker.runtime import Runtime
 from miai.server.broker.worker import Worker
@@ -148,29 +149,3 @@ async def preparation_pool(runtime: Runtime, client: Transport, worker_id: str, 
     yield Worker(client, 'prepare', worker_id, jobs = game.jobs, faults = game.faults,
         handlers = handlers.handlers(), warm_up = warm, identity = descriptor['identity'],
         state = dict(descriptor['state'], pid = os.getpid(), prepare = handlers.state), schemas = runtime.schemas)
-
-
-class PoolProcess:
-    """Own one maintenance loop beside the shared broker consumer."""
-
-    def __init__(self, worker: Worker, maintenance: Callable[[], Awaitable[None]]) -> None:
-        self.worker, self.maintenance, self.consumers = worker, maintenance, worker.consumers
-        self.background: asyncio.Task | None = None
-
-    async def start(self) -> None:
-        await self.worker.start()
-        self.background = asyncio.create_task(self.maintenance())
-        self.background.add_done_callback(self.maintenance_finished)
-
-    def maintenance_finished(self, task: asyncio.Task) -> None:
-        if not task.cancelled() and task.exception() is not None and not self.consumers.failure.done():
-            self.consumers.failure.set_result(task.exception())
-
-    async def stop_maintenance(self) -> None:
-        if self.background is not None:
-            self.background.cancel()
-            await asyncio.gather(self.background, return_exceptions = True)
-
-    async def stop(self) -> None:
-        await self.stop_maintenance()
-        await self.worker.stop()
