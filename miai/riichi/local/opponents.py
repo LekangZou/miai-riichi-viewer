@@ -48,6 +48,11 @@ class LocalBot:
         return hashlib.sha256(json.dumps([revision, self.model]).encode()).hexdigest()
 
 
+def remote_projection_bot(library, players: int) -> str:
+    """Project the remote player's legal moves with the local catalog for this table size."""
+    return library.bots(players)[0]
+
+
 @dataclass(frozen = True)
 class RemoteScoring:
     # MIAI Protocol v2 defines place bonuses in raw points and action values in pt.
@@ -185,9 +190,9 @@ class DesktopTables(TableService):
 class TableOpponents:
     """Only internal table calls may reach user bots. The public Action client stays integrated."""
 
-    def __init__(self, integrated, bindings: Bindings, new_id: Callable[[], str], connections: Connections) -> None:
+    def __init__(self, integrated, bindings: Bindings, new_id: Callable[[], str], connections: Connections, library) -> None:
         self.integrated, self.bindings, self.new_id = integrated, bindings, new_id
-        self.connections = connections
+        self.connections, self.library = connections, library
         self.bots: dict[str, BotSeat] = {}
         self.lock = Lock()
         self.opening: Counter[str] = Counter()
@@ -200,9 +205,11 @@ class TableOpponents:
         # take this interval for abandonment, even with two deliveries of the same start.
         with self.lock:
             if seat_id not in self.bots:
-                owner = self.integrated.seats[events[0]['num_players']]
+                players = events[0]['num_players']
+                projection = remote_projection_bot(self.library, players)
+                owner = self.integrated.seats[players, projection]
                 session = BotSession(opponent.endpoint, opponent.profile, self.new_id, self.connections)
-                self.bots[seat_id] = BotSeat(owner, session)
+                self.bots[seat_id] = BotSeat(owner, session, projection)
             bot = self.bots[seat_id]
             self.opening[seat_id] += 1
         try:

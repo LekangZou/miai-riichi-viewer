@@ -41,7 +41,7 @@ from miai.riichi.game_book import ROOM_PLAYERS
 from miai.riichi.local import majsoul
 from miai.riichi.local.bot_connection import BotError, Connections
 from miai.riichi.local.bots import BotSession
-from miai.riichi.local.opponents import Bindings, LocalBot, Opponent, selected_opponent
+from miai.riichi.local.opponents import Bindings, LocalBot, Opponent, remote_projection_bot, selected_opponent
 from miai.riichi.local.policy import review_policy
 from miai.riichi.messages import REVIEW_MODES, BotMode, EditReview, ReviewRun
 from miai.riichi.modes import BOT_IDS, bot_for, catalog_revision
@@ -115,7 +115,7 @@ class Engines:
         if isinstance(chosen, LocalBot):
             return chosen.model
         if isinstance(chosen, Opponent):
-            return library.bots(players)[0]
+            return remote_projection_bot(library, players)
         return bot_for(players, mode)
 
     def engine(self, id: str) -> LocalBot | Opponent | None:

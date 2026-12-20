@@ -149,7 +149,7 @@ async def workers(runtime: Runtime, client: LocalClient, rooms: LocalRooms, stor
         records.record_state()
         await start(fetch_worker(runtime, client, worker, records))
         internal = seats.seats['internal']
-        opponents = TableOpponents(internal, engines.bindings, engines.new_id, engines.connections)
+        opponents = TableOpponents(internal, engines.bindings, engines.new_id, engines.connections, analysis.library)
         seats.seats['internal'] = opponents
         stack.callback(seats.seats.__setitem__, 'internal', internal)
         stack.callback(opponents.shutdown)

@@ -200,11 +200,48 @@ class ProjectedEvents(EventCodec):
 
 
 class ProjectedSeats(Seats):
-    def __init__(self, storage, directory):
+    def __init__(self, storage, directory, models):
         self.directory = directory
         self.service = SeatService(ProjectedEvents(), storage = storage)
-        self.seats = {n: SimpleNamespace(storage = storage, identity = None, model = SimpleNamespace(
-            players = n, library = library(), layout = ProjectedEvents.layout)) for n in (3, 4)}
+        self.seats = {(n, bot): SimpleNamespace(storage = storage, identity = None, model = SimpleNamespace(
+            players = n, library = library(), layout = ProjectedEvents.layout)) for n, bot in models}
+
+
+@pytest.mark.parametrize("players", [3, 4])
+def test_remote_seat_projects_locally_and_keeps_the_chosen_remote_model(tmp_path, monkeypatch, players):
+    from riichi_runtime.seats.storage import MemoryStorage
+    from miai.riichi.action_examples import FIRST_DISCARD, sanma_opening
+    from miai.riichi.local.bot_connection import Connections, Endpoint
+    from miai.riichi.local.bots import BotSession, Recommendation
+    from miai.riichi.local.opponents import Bindings, Opponent, TableOpponents
+    from miai.riichi.seat_worker import VariantSeats
+    from miai.server.database import Database
+
+    events = sanma_opening() if players == 3 else FIRST_DISCARD
+    seat, request = "a" * 32, "b" * 32
+    endpoint = Endpoint("miai", "127.0.0.1", 1, "external")
+    calls = []
+
+    def decide(session, settings, history, delta, legal, *, role):
+        calls.append((session.endpoint, settings["bot"], role))
+        return Recommendation(next(move for move in legal if move["type"] == "dahai"), None, None)
+
+    monkeypatch.setattr(BotSession, "decide", decide)
+    storage = MemoryStorage()
+    local = library()
+    routes = {(n, bot): SimpleNamespace(storage = storage, identity = None, model = SimpleNamespace(
+        players = n, library = local, layout = ProjectedEvents.layout))
+        for n in (3, 4) for bot in reversed(local.bots(n))}
+    with closing(Database(tmp_path / "opponents.sqlite")) as database:
+        bindings = Bindings(database)
+        bindings.assign(seat, Opponent(endpoint, dict(players = players)))
+        opponents = TableOpponents(VariantSeats(routes, storage), bindings, Mock(), Connections(), local)
+        for _ in range(2):
+            opponents.start(seat, request, events, seat = 0, bot = endpoint.model, east = False, timelimit = None)
+        assert calls == [(endpoint, endpoint.model, "play")]
+        assert opponents.bots[seat].codec.model is routes[players, local.bots(players)[0]].model
+        opponents.close(seat)
+        assert not opponents.bots and not list(storage.list())
 
 
 @pytest.fixture
@@ -244,7 +281,7 @@ def viewer_server(tmp_path, monkeypatch):
         admission = SeatAdmission(storage, **budget, priority = CachePriority.RESERVED_SHARES,
                                   internal_reserve_seats = config['internal_reserve_seats'])
         return SimpleNamespace(admission = admission, hashes = hashes, errors = SeatErrors(StaleRequest, UnknownSeat, (SeatConflict,)),
-            seats = {origin: ProjectedSeats(owner, tmp_path) for origin, owner in storage.items()},
+            seats = {origin: ProjectedSeats(owner, tmp_path, models) for origin, owner in storage.items()},
             warm_up = lambda worker: None, close = lambda: None)
 
     def warm(service):
