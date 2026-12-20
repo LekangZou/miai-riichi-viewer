@@ -142,6 +142,42 @@ def test_distinct_packages_load_together_and_close_once(tmp_path, monkeypatch, f
     assert closed == (['4H', '4'] if fail else ['4H', '4', '3'])
 
 
+def test_shared_packages_bind_each_seat_route_to_its_own_storage(monkeypatch):
+    from miai.server.revision import ROOT
+    from riichi_runtime.rules.errors import MahjongInputError
+
+    def model(players):
+        return SimpleNamespace(identity = SimpleNamespace(at_pin = lambda pin: (players, pin)),
+                               seat_bytes = SimpleNamespace(state_bytes = 1 << 18, cache_bytes = 1 << 18))
+
+    def actor(model, *, storage, identity):
+        return SimpleNamespace(model = model, storage = storage, identity = identity)
+
+    monkeypatch.setattr('riichi_runtime.game.mikiri_seat_service.MikiriSeats', actor)
+    monkeypatch.setattr('miai.riichi.pool_descriptor.model_hashes', lambda models: {})
+    three, four = model(3), model(4)
+    models = {(3, 'B'): three, (4, 'A'): four, (4, 'C'): four}
+    storage = {origin: object() for origin in ORIGINS}
+    config = dict(seat_dir_mb = 256, cache_seats = 128, internal_reserve_seats = 100)
+    closed = Mock()
+    with ExitStack() as stack:
+        stack.callback(closed)
+        bound = viewer.assemble_seat_model(config, models, storage, stack)
+    with closing(bound):
+        closed.assert_not_called()
+        assert bound.warmup_bots == [(3, 'B'), (4, 'A')]
+        assert isinstance(bound.admission, SeatAdmission) and bound.admission.storage is storage
+        assert bound.errors == SeatErrors(StaleRequest, UnknownSeat, (SeatConflict, MahjongInputError))
+        pin = (ROOT / 'runtime.lock').read_text().strip()
+        for origin, owner in storage.items():
+            routes = bound.seats[origin]
+            assert routes.storage is owner and routes.seats.keys() == models.keys()
+            for route, seat in routes.seats.items():
+                assert seat.model is models[route] and seat.storage is owner
+                assert seat.identity == (route[0], pin)
+    closed.assert_called_once_with()
+
+
 class ProjectedEvents(EventCodec):
     """Choose a legal move from real native projections with no checkpoint."""
 

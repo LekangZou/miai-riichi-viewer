@@ -25,7 +25,6 @@ from functools import partial
 import os
 from pathlib import Path
 import sqlite3
-import time
 import urllib.request
 from typing import AsyncIterator, Callable, Iterator
 
@@ -207,8 +206,7 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
 
         @asynccontextmanager
         async def action_handler() -> AsyncIterator[SeatHandler]:
-            yield SeatHandler(seat_model.seats, admission = seat_model.admission, errors = seat_model.errors,
-                              faults = faults, clock = time.time)
+            yield SeatHandler.for_model(seat_model, faults)
 
         seats = SeatQueries(database = config['database'], seat_dir = config['seat_dir'],
                             open_handler = action_handler, batch_limit = 64)

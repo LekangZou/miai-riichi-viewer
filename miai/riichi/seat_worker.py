@@ -37,6 +37,7 @@ from miai.server.broker.client import Transport
 from miai.server.broker.runtime import Runtime
 from miai.server.seats.turns import Decisions
 from miai.server.broker.worker import Worker
+from miai.server.faults import Faults
 from miai.server.pin import read_pin
 
 
@@ -44,6 +45,10 @@ class SeatHandler(CompiledSeatHandler[SeatCall | TimedSeatCall]):
     call_type = SeatCall
     kind = Kind.SEAT
     fault_code = 'local_seat_failed'
+
+    @classmethod
+    def for_model(cls, model: SeatModel, faults: Faults) -> SeatHandler:
+        return cls(model.seats, admission = model.admission, errors = model.errors, faults = faults, clock = time.time)
 
     def decide(self, seats, call: SeatCall | TimedSeatCall, timelimit: float | None) -> dict:
         if call.op == 'start':
@@ -99,6 +104,15 @@ class VariantSeats:
     def __init__(self, seats: dict, storage) -> None:
         self.seats, self.storage = seats, storage
 
+    @classmethod
+    def by_origin(cls, models: dict, storage: dict, *, pin: str, seat_type: type) -> dict[str, VariantSeats]:
+        return {
+            origin: cls({
+                route: seat_type(model, storage = owner, identity = model.identity.at_pin(pin))
+                for route, model in models.items()
+            }, owner) for origin, owner in storage.items()
+        }
+
     def start(self, seat_id, request_id, events, **settings):
         players = events[0]['num_players']
         return self.seats[players, settings["bot"]].start(seat_id, request_id, events, **settings)
@@ -131,12 +145,7 @@ def assemble_seat_model(config: dict, models: dict, storage: dict, stack: ExitSt
     from miai.server.revision import ROOT
 
     pin = read_pin(ROOT / 'runtime.lock')
-    seats = {
-        origin: VariantSeats({
-            route: MikiriSeats(model, storage = owner, identity = model.identity.at_pin(pin))
-            for route, model in models.items()
-        }, owner) for origin, owner in storage.items()
-    }
+    seats = VariantSeats.by_origin(models, storage, pin = pin, seat_type = MikiriSeats)
     admission = SeatAdmission(storage, **seat_budget(config, models),
                               priority = CachePriority.RESERVED_SHARES, internal_reserve_seats = config['internal_reserve_seats'])
     errors = SeatErrors(StaleRequest, UnknownSeat, (SeatConflict, MahjongInputError))
@@ -154,7 +163,7 @@ async def seat_pool(runtime: Runtime, client: Transport, worker_id: str, *, pool
     seat_queue, = pool.queues
     decisions = Decisions.open(Path(game.settings["database"]), client, seat_queue, table_queue = TABLE_QUEUE)
     try:
-        handler = SeatHandler(model.seats, admission = model.admission, errors = model.errors, faults = game.faults, clock = time.time)
+        handler = SeatHandler.for_model(model, game.faults)
         worker = Worker(client, pool_name, worker_id, jobs = None, faults = game.faults,
             handlers = {queue: handler.handlers(decisions) for queue in pool.queues}, schemas = runtime.schemas,
             warm_up = lambda: model.warm_up(worker_id), identity = pool_identity(model.hashes), state = dict(models = model.hashes))
