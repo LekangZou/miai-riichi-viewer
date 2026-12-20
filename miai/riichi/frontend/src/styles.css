@@ -171,108 +171,6 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 .settings-sound-roles > button { padding-inline: 4px; }
 
 /* ---------- home ---------- */
-/* /understand: a site address wraps as a whole, not at its hyphens. */
-.understand-link { white-space: nowrap; }
-/* /understand: an evaluation's head as on /vs/<name>, the whole card a link there. Its text keeps the card's own inks
-   and figures, not the link's; the border takes the link's colour under the pointer. */
-.markdown-page a.understand-evaluation,
-.markdown-page a.understand-evaluation:hover { display: block; color: var(--text); text-decoration: none; font-variant-numeric: tabular-nums; }
-.understand-evaluation .dash-mirror-head { margin: 1em 0; line-height: 1.33; }
-/* The reading page's lists indent and space their items; the card's rows are a list too, and keep the card's own. */
-.understand-evaluation .dash-mirror { margin: 0; padding: 0; }
-.understand-evaluation .dash-mirror-row { margin: 0; }
-/* /understand: the style picked as on the home's form, between the text and the cards. */
-.understand-styles { margin-top: 1em; }
-.understand-evaluation:hover .dash-mirror-head { border-color: var(--link); }
-.eval-conditions .dash-ledger-row { grid-template-columns: repeat(2, minmax(0, 1fr)); text-wrap: pretty; }
-/* /vs/<name>: a sample's line beside its buttons, centred on them; on a phone the buttons go under the line. */
-.eval-sample-row { align-items: center; }
-.eval-sample-row dt.dash-ledger-value { color: var(--text); }
-.eval-sample-actions { display: inline-flex; align-items: center; gap: 8px; }
-@media (max-width: 560px) {
-  .eval-sample-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .eval-sample-row dd { text-align: left; }
-}
-/* /understand: the first figure of /houou as there, the card a link to it: off the marks, which show their own tips, the
-   border takes the link's colour and the hint shows. */
-.markdown-page a.understand-houou { display: block; color: var(--text); text-decoration: none; }
-.understand-houou:hover:not(:has([data-tip]:hover)) .houou-card { border-color: var(--link); }
-.tipped:has(.understand-houou [data-tip]:hover) .tip-line { display: none; }
-
-/* ---------- /houou: the report's figures, each a card over its caption ---------- */
-.markdown-page .houou-figure { margin: 1em 0 1.2em; }
-/* The figures draw at their own size on the reading column; a narrower card scrolls sideways, the page never. */
-.houou-card { overflow-x: auto; }
-.houou-card svg { display: block; }
-.houou-chart text {
-  fill: var(--text-secondary); font-variant-numeric: tabular-nums;
-  font-size: var(--type-label-size); font-weight: var(--type-label-weight);
-}
-.houou-chart .houou-ink { fill: var(--text); }
-.houou-chart .houou-name { fill: var(--text); paint-order: stroke; stroke: var(--bg-panel); stroke-width: 3px; stroke-linejoin: round; }
-.houou-grid { stroke: var(--chart-grid); stroke-width: 1; }
-.houou-limit { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 5 4; }
-.houou-leader { stroke: var(--border-strong); stroke-width: 1; }
-.houou-sigma { fill: var(--hover-wash); stroke: var(--border-strong); stroke-width: 1; stroke-dasharray: 4 3; }
-.houou-hit { fill: transparent; }
-.houou-halo { fill: none; stroke: var(--bg-panel); stroke-width: 5; stroke-linecap: round; }
-.houou-centre { fill: none; stroke: var(--text-secondary); stroke-width: 2; stroke-linecap: round; }
-.houou-centre-strong { stroke: var(--text); stroke-width: 2.5; }
-/* The kinds of player, one colour each for dots and swatches alike: regulars live, champions amber, named bots ink,
-   RiichiLab bots the chart blue; the humans by stable dan step from the panel towards the ink. */
-.houou-regular { fill: var(--series-3); background: var(--series-3); }
-.houou-champion { fill: var(--warn); background: var(--warn); }
-.houou-named { fill: var(--text); background: var(--text); }
-.houou-riichilab { fill: var(--series-1); background: var(--series-1); }
-.houou-dan-0 { fill: color-mix(in oklab, var(--text) 28%, var(--bg-panel)); background: color-mix(in oklab, var(--text) 28%, var(--bg-panel)); }
-.houou-dan-1 { fill: color-mix(in oklab, var(--text) 50%, var(--bg-panel)); background: color-mix(in oklab, var(--text) 50%, var(--bg-panel)); }
-.houou-dan-2 { fill: color-mix(in oklab, var(--text) 72%, var(--bg-panel)); background: color-mix(in oklab, var(--text) 72%, var(--bg-panel)); }
-.houou-dan-3 { fill: var(--text); background: var(--text); }
-.houou-chart .houou-ring { fill: none; stroke: var(--text-secondary); stroke-width: 1; }
-/* The one-game chart's ten dots a player, set back: overlap shows where they gather. */
-.houou-faint .houou-dot { opacity: var(--opacity-dim); }
-.houou-agree { background: var(--series-3); }
-.houou-bad { background: var(--bad); }
-.houou-rest { background: var(--border); }
-.houou-agree-band { fill: var(--live-wash); }
-.houou-bad-band { fill: var(--bad-wash); }
-.houou-agree-line, .houou-bad-line { fill: none; stroke-width: 2; stroke-linejoin: round; }
-.houou-agree-line { stroke: var(--series-3); }
-.houou-bad-line { stroke: var(--bad); }
-.houou-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; }
-.houou-legend:first-child { margin: 0 0 6px; }
-.houou-swatch-round { border-radius: 50%; }
-.houou-swatch-ring { box-sizing: border-box; width: 6px; height: 6px; border: 1px solid var(--text-secondary); border-radius: 50%; }
-/* The group rows: a name, one bar whose agreement ends at the centre line and whose bad moves end the bar, the figures. */
-.houou-rows-title { margin: 10px 0 2px; color: var(--text-secondary); font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
-.markdown-page .houou-rows { margin: 0; padding: 0; list-style: none; }
-.markdown-page .houou-row {
-  display: grid; grid-template-columns: 200px minmax(0, 1fr) 80px; gap: 10px; align-items: center; margin: 0; padding: 4px 0;
-  font-size: var(--type-small-size); font-weight: var(--type-small-weight); font-variant-numeric: tabular-nums;
-}
-.houou-row-name { overflow: hidden; color: var(--text); white-space: nowrap; text-overflow: ellipsis; }
-.houou-row-reference { color: var(--text-secondary); }
-.houou-row-bar { position: relative; height: 10px; }
-.houou-row-track { position: absolute; top: 0; bottom: 0; overflow: hidden; border-radius: 3px; }
-.houou-row-track > span { position: absolute; top: 0; bottom: 0; }
-.houou-row-mid { position: absolute; top: -3px; bottom: -3px; width: 1px; background: var(--text-secondary); }
-.houou-row-figures { display: grid; grid-template-columns: 1fr 1fr; text-align: right; }
-.houou-row-bad { color: var(--bad); }
-/* Hovers, on the page's own figures: a mark's outline, a name underlined, the tip beside the pointer. */
-.houou-live [data-tip] { cursor: default; }
-.houou-chart [data-tip] { stroke: transparent; stroke-width: 10; }
-.houou-chart .houou-sigma[data-tip] { stroke: var(--border-strong); stroke-width: 1; }
-.houou-chart .houou-ring[data-tip] { stroke: var(--text-secondary); stroke-width: 1; }
-.houou-chart text[data-tip] { stroke: var(--bg-panel); stroke-width: 3px; }
-.houou-live .houou-chart [data-tip]:hover { stroke: var(--text-secondary); stroke-width: 1.5; }
-.houou-live .houou-chart .houou-sigma[data-tip]:hover { stroke: var(--text-secondary); stroke-width: 1; }
-.houou-live .houou-chart .houou-ring[data-tip]:hover { stroke: var(--text); stroke-width: 1.5; }
-.houou-live .houou-chart text[data-tip]:hover { stroke: var(--bg-panel); stroke-width: 3px; text-decoration: underline; }
-.houou-live .houou-row:hover .houou-row-name { text-decoration: underline; }
-.houou-tip { position: fixed; z-index: 30; max-width: 280px; pointer-events: none; }
-/* The shown dot's standard errors: a cross in the dot's own colour, one standard error each way, set back so the dots
-   under it still show, never taking the pointer. */
-.houou-chart .houou-error { fill-opacity: var(--opacity-dim); pointer-events: none; }
 .riichi-home-heading {
   display: flex;
   align-items: center;
@@ -295,7 +193,6 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 @media (max-width: 399px) {
   .page-home .riichi-home-heading .header h1:last-child { flex-wrap: wrap; row-gap: 4px; }
 }
-.home-doc-links > p > a { display: inline-flex; align-items: center; min-height: 34px; }
 .page-home .field textarea {
   font-family: var(--font-mono); font-size: var(--type-small-size); font-weight: var(--type-small-weight); line-height: 1.45;
   resize: none; min-height: 0;
@@ -794,7 +691,6 @@ button.center-meta:hover .left { color: var(--text); }
 
 /* ---------- debug: every room state, each a full canvas scaled to the page ---------- */
 
-
 /* ---------- the end of a hand and of the game: one frame per kind, centred on the centre box ---------- */
 /* Every frame is the call block's width (532: five 100px slots and four 8px gaps) and centred on the centre box
    (319, 280), so its edges stand over the call block's; each kind keeps one height. */
@@ -906,9 +802,6 @@ button.center-meta:hover .left { color: var(--text); }
 .stat-help .tip-head ~ .tip-head { margin-top: 6px; }
 /* The values right-aligned in tabular figures, so their points stand in one column. */
 .stat-help .nav-help-row span { text-align: right; font-variant-numeric: tabular-nums; }
-
-/* ---------- the operator stats page (/stats); the grid and panels are @miai/ui/dashboard.css ---------- */
-.stats-empty { margin: 0; padding: 8px 0; font-size: var(--type-small-size); font-weight: var(--type-small-weight); color: var(--text-secondary); }
 
 /* every tile face drawn once, out of sight, so each stays decoded (Tile.tsx) */
 .tile-shelf { position: fixed; left: 0; bottom: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
@@ -1078,21 +971,7 @@ button.center-meta:hover .left { color: var(--text); }
 /* What the live table says to a screen reader: read out, never drawn, taking no room. */
 .live-said { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* ---- Service status: the home page's notice ---- */
 .page-home .card-panel { position: relative; }
-/* Only source hints size this row. The service notice points to the log field below. */
-.notice-anchor { position: relative; }
-.review-source { display: grid; }
-.review-source > span { grid-area: 1 / 1; }
-.review-source > [aria-hidden] { visibility: hidden; }
-.notice-anchor:has(.health-notice) .review-source { visibility: hidden; }
-.notice-anchor .health-notice { left: -10px; right: -10px; bottom: -6px; }
-.notice-anchor .health-notice::before { left: 20px; }
-
-/* The day a linked page last changed, on its own line under its link on the home page: quieter than the link. */
-/* Its own line under the link, a paragraph since the editor's link joined it: written within the links' block, so the
-   links' paragraph type (chrome.css) does not take it over. */
-.home-doc-links .home-doc-date { display: block; margin-top: 4px; color: var(--text-secondary); font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
 
 /* ---------- the editor: the review room's grid, the palette on the left, the edit on the right ---------- */
 /* The palette as the defence table stands: a head the game pane header's height naming the columns, then fourteen
