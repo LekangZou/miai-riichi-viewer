@@ -152,10 +152,11 @@ class Outbox:
         return [row[0] for row in queues], due
 
     def first(self, producer: str, queue: str) -> int | None:
+        # Ordinary producers record only INVALID. Keep this ordering on outbox_priority.
         with self.db.connection() as conn:
             row = conn.execute("""SELECT id FROM outbox WHERE producer = ? AND queue = ? AND due_at <= ?
-                ORDER BY reported & ?, priority DESC, due_at, id LIMIT 1""",
-                (producer, queue, time.time(), PublicationReport.INVALID)).fetchone()
+                ORDER BY reported, priority DESC, due_at, id LIMIT 1""",
+                (producer, queue, time.time())).fetchone()
         return None if row is None else row[0]
 
     def reported(self, producer: str, queue: str) -> list[int]:
