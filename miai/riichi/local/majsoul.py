@@ -148,8 +148,9 @@ async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins
                 try:
                     check(response)
                 except PlayerError as error:
-                    # A generic site error does not establish the outcome of this particular command.
-                    if error.code in get_args(AnalysisRefusal):
+                    # A record refusal or an unknown receipt ends polling. Keep the receipt on site errors.
+                    unknown = response.status_code == 404 and error.code == "invalid_request"
+                    if unknown or error.code in get_args(AnalysisRefusal):
                         await run_threaded(pending.release, key, started["receipt"])
                     raise
                 answer = READ_LINK.validate_json(response.content)

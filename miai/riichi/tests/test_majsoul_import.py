@@ -156,6 +156,15 @@ def test_business_refusals_keep_their_code_and_end_polling(read, local, status, 
     assert local['pending'].lookup(digest(LINK)) is None
 
 
+def test_unknown_receipt_allows_a_fresh_explicit_read_without_reposting(read, local):
+    with pytest.raises(PlayerError) as refusal:
+        read(httpx.Response(202, json = RECEIPT),
+             httpx.Response(404, json = error_envelope('invalid_request', 'Unknown receipt.')))
+    assert refusal.value.code == 'invalid_request'
+    assert local['pending'].lookup(digest(LINK)) is None
+    assert read(httpx.Response(200, json = RECORD)) == RECORD
+
+
 def test_a_failed_library_write_keeps_the_original_receipt(read, local, monkeypatch):
     with monkeypatch.context() as failed:
         failed.setattr(local['origins'], 'note', Mock(side_effect = OSError('disk full')))
