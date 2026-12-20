@@ -106,29 +106,47 @@ async def result(client: httpx.AsyncClient, receipt: str) -> httpx.Response:
         await asyncio.sleep(.1)
 
 
-async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str, key: bytes) -> Receipt | ReadLink:
-    """Serialize submission across windows. Once the POST starts, save its receipt even if the window closes."""
+async def check_read(response: httpx.Response, pending: PendingReads, key: bytes, token: str) -> None:
+    try:
+        check(response)
+    except PlayerError as error:
+        # A record refusal or an unknown receipt ends polling. Keep the receipt on site errors.
+        unknown = response.status_code == 404 and error.code == "invalid_request"
+        if unknown or error.code in get_args(AnalysisRefusal):
+            await run_threaded(pending.release, key, token)
+        raise
+
+
+async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str, key: bytes) -> tuple[str, ReadLink | None]:
+    """Save the signed receipt before sending. Other windows and later sessions only look up that read."""
     async with pending.database.exclusive("link:" + key.hex()):
         existing = await asyncio.to_thread(pending.lookup, key)
         if existing is not None:
-            return existing
+            return existing["receipt"], None
         body = {"link": link}
         offered = await client.post("/api/logs/challenge", json = body)
         check(offered)
         challenge = altcha.Challenge.from_dict(offered.json())
+        token = RECEIPT.validate_python(challenge.parameters.data)["receipt"]
         solution = await asyncio.to_thread(altcha.solve_challenge, challenge)
         if solution is None:
             raise PlayerError("human_check_failed", "The link check did not complete.")
         proof = altcha.Payload(challenge, solution).to_base64()
 
-        async def submit() -> Receipt | ReadLink:
-            response = await client.post("/api/logs", json = body, headers = {"X-Miai-Proof": proof})
-            check(response)
+        async def submit() -> tuple[str, ReadLink | None]:
+            await asyncio.to_thread(pending.save, key, token)
+            try:
+                response = await client.post("/api/logs", json = body, headers = {"X-Miai-Proof": proof})
+            except httpx.TransportError:
+                return token, None
+            if retry_receipt(response):
+                return token, None
+            await check_read(response, pending, key, token)
             if response.status_code != 202:
-                return READ_LINK.validate_json(response.content)
-            accepted = RECEIPT.validate_json(response.content)
-            await asyncio.to_thread(pending.save, key, accepted["receipt"])
-            return accepted
+                return token, READ_LINK.validate_json(response.content)
+            if RECEIPT.validate_json(response.content)["receipt"] != token:
+                raise ValueError("The site acknowledged a different read.")
+            return token, None
 
         sending = asyncio.create_task(submit())
         try:
@@ -142,20 +160,11 @@ async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins
     key = digest(link)
     try:
         async with httpx.AsyncClient(base_url = ORIGIN) as client:
-            started = await begin(client, pending, link, key)
-            if "receipt" in started:
-                response = await result(client, started["receipt"])
-                try:
-                    check(response)
-                except PlayerError as error:
-                    # A record refusal or an unknown receipt ends polling. Keep the receipt on site errors.
-                    unknown = response.status_code == 404 and error.code == "invalid_request"
-                    if unknown or error.code in get_args(AnalysisRefusal):
-                        await run_threaded(pending.release, key, started["receipt"])
-                    raise
+            token, answer = await begin(client, pending, link, key)
+            if answer is None:
+                response = await result(client, token)
+                await check_read(response, pending, key, token)
                 answer = READ_LINK.validate_json(response.content)
-            else:
-                answer = started
     except PlayerError:
         raise
     except (httpx.HTTPError, KeyError, AttributeError, TypeError, ValueError) as error:
@@ -164,8 +173,7 @@ async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins
     def keep() -> None:
         logs.put(answer["log"])
         origins.note(answer["log"], MAJSOUL)
-        if "receipt" in started:
-            pending.release(key, started["receipt"])
+        pending.release(key, token)
 
     await run_threaded(keep)
     return answer

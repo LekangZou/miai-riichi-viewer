@@ -461,6 +461,8 @@ def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submis
     share = link + '_a1'
     calls = []
     challenge = Mock()
+    challenge.Challenge.from_dict.side_effect = [
+        SimpleNamespace(parameters = SimpleNamespace(data = dict(receipt = token))) for token in ('first', 'second')]
     challenge.Payload.return_value.to_base64.return_value = 'test-proof'
     monkeypatch.setattr(majsoul, 'altcha', challenge)
     monkeypatch.setattr(majsoul, 'time', SimpleNamespace(monotonic = Mock(side_effect = [10., 41.])))
@@ -471,7 +473,9 @@ def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submis
         if request.url.path == '/api/logs/challenge':
             return httpx.Response(200, json = {})
         if request.url.path == '/api/logs':
-            return httpx.Response(202, json = dict(receipt = 'first' if body['link'] == share else 'second'))
+            if body['link'] == share:
+                raise httpx.ReadError('first acknowledgement lost')
+            return httpx.Response(202, json = dict(receipt = 'second'))
         if len(calls) <= 4:
             raise httpx.ReadTimeout('offline')
         return httpx.Response(200, json = dict(log = log, seat = 0 if request.headers['x-miai-receipt'] == 'first' else None))
@@ -492,7 +496,7 @@ def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submis
 def test_mahjong_soul_links_share_a_local_game_but_keep_their_own_seat(local_page, tmp_path, monkeypatch):
     log = json.loads(SAMPLES[0].read_text())
     answers = [dict(log = log, seat = seat) for seat in (0, None)]
-    read = AsyncMock(side_effect = [PlayerError('log_fetch_busy', 'Try again.'), *answers])
+    read = AsyncMock(side_effect = [PlayerError('log_fetch_busy', 'Try again.'), *(('saved', answer) for answer in answers)])
     monkeypatch.setattr(majsoul, 'begin', read)
     link = 'https://game.maj-soul.com/1/?paipu=fixture'
     games = tmp_path / 'library' / 'games'

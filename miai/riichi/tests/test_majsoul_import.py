@@ -43,6 +43,7 @@ RECEIPT = dict(receipt = 'pending')
 @pytest.fixture
 def local(monkeypatch, tmp_path):
     challenge = Mock()
+    challenge.Challenge.from_dict.return_value.parameters.data = RECEIPT
     challenge.Payload.return_value.to_base64.return_value = 'test-proof'
     monkeypatch.setattr(majsoul, 'altcha', challenge)
     with closing(Database(tmp_path / 'viewer.sqlite')) as database:
@@ -65,6 +66,7 @@ def read(monkeypatch, local):
                 assert json.loads(request.content) == dict(link = LINK)
                 assert 'x-miai-receipt' not in request.headers
                 if request.url.path == '/api/logs':
+                    assert local['pending'].lookup(digest(LINK)) == RECEIPT
                     assert request.headers['x-miai-proof'] == 'test-proof'
             else:
                 assert request.headers['x-miai-receipt'] == RECEIPT['receipt']
@@ -132,19 +134,50 @@ def test_continuous_outage_ends_with_busy_after_thirty_seconds(read, local, monk
     assert local['pending'].lookup(digest(LINK)) == RECEIPT
 
 
-def test_immediate_result_keeps_dealer_viewpoint(read):
+def test_immediate_result_keeps_dealer_viewpoint(read, local):
     answer = dict(RECORD, seat = 0)
     assert read(httpx.Response(200, json = answer)) == answer
+    assert local['pending'].lookup(digest(LINK)) is None
 
 
 @pytest.mark.parametrize('response', [
     httpx.ReadTimeout('lost acknowledgement'), httpx.Response(503, text = 'gateway unavailable'),
-    httpx.Response(202, json = {}), httpx.Response(200, json = {'log': RECORD['log']}),
+    httpx.Response(503, headers = {'X-Miai-Retry': 'handover'}),
 ])
-def test_uncertain_or_malformed_response_never_resubmits(read, response):
+def test_lost_submission_acknowledgement_resumes_the_signed_receipt(read, local, response):
+    assert read(response, httpx.Response(202, json = RECEIPT), httpx.Response(200, json = RECORD)) == RECORD
+    assert local['pending'].lookup(digest(LINK)) is None
+
+
+@pytest.mark.parametrize('response', [
+    httpx.Response(202, json = {}), httpx.Response(200, json = {'log': RECORD['log']}),
+    httpx.Response(202, json = dict(receipt = 'other')),
+])
+def test_malformed_acknowledgement_neither_resubmits_nor_replaces_the_receipt(read, local, response):
     with pytest.raises(PlayerError) as refusal:
         read(response)
     assert refusal.value.code == 'log_fetch_failed'
+    assert local['pending'].lookup(digest(LINK)) == RECEIPT
+
+
+@pytest.mark.parametrize(('status', 'code'), [(403, 'human_check_failed'), (429, 'link_limit'), (503, 'log_fetch_busy')])
+def test_explicit_refusal_does_not_leave_an_unissued_receipt(read, local, status, code):
+    with pytest.raises(PlayerError) as refusal:
+        read(httpx.Response(status, json = error_envelope(code, 'Refused')))
+    assert refusal.value.code == code
+    assert local['pending'].lookup(digest(LINK)) is None
+
+
+def test_no_submission_without_durable_receipt(local, monkeypatch):
+    paths = []
+    def site(request):
+        paths.append(request.url.path)
+        return httpx.Response(200, json = {})
+    monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
+    monkeypatch.setattr(local['pending'], 'save', Mock(side_effect = OSError('disk full')))
+    with pytest.raises(OSError):
+        asyncio.run(majsoul.read_link(LINK, **local))
+    assert paths == ['/api/logs/challenge']
 
 
 @pytest.mark.parametrize(('status', 'code'), [(404, 'log_not_found'), (429, 'link_limit'), (502, 'log_fetch_failed'),

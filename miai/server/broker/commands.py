@@ -48,6 +48,10 @@ class CommandError(PlayerError):
         self.status_code, self.headers = status_code, headers
 
 
+def new_receipt() -> str:
+    return token_urlsafe(32)
+
+
 def pending(token: str) -> JSONResponse:
     return JSONResponse(Receipt(receipt = token), status_code = 202, headers = {"Cache-Control": "no-store"})
 
@@ -95,8 +99,7 @@ class Commands:
         with self.db.write_transaction() as conn:
             return self.finish_in(conn, message_id, answer)
 
-    def accept_in(self, conn: sqlite3.Connection, queue: str, message: Message) -> Submission:
-        token = token_urlsafe(32)
+    def accept_in(self, conn: sqlite3.Connection, queue: str, message: Message, *, token: str) -> Submission:
         conn.execute("INSERT INTO command_receipts VALUES (?, ?)", (digest(token), message.message_id))
         row = self.outbox.stage_in(conn, "edge", queue, message, priority = MessagePriority.NORMAL,
                                    due_at = 0.)
@@ -104,7 +107,7 @@ class Commands:
 
     def stage(self, queue: str, message: Message) -> Submission:
         with self.db.write_transaction() as conn:
-            return self.accept_in(conn, queue, message)
+            return self.accept_in(conn, queue, message, token = new_receipt())
 
     async def submit(self, client: Publisher, queue: str, message: Message) -> None:
         row = await asyncio.to_thread(self.outbox.stage, "edge", queue, message,

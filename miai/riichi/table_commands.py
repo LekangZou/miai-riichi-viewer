@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import sqlite3
 from pathlib import Path
 
 from starlette.responses import Response
@@ -41,7 +42,8 @@ from miai.riichi.messages import (
 from miai.riichi.miai_seats import MiaiSeats, promised_table_seats
 from miai.server.bot import BotIdentity
 from miai.server.broker.client import Publisher
-from miai.server.broker.commands import Submission
+from miai.server.broker.commands import Submission, new_receipt
+from miai.server.broker.messages import Message
 from miai.server.errors import PlayerError
 from miai.server.room_store import RoomRow, RoomStore
 from miai.server.table_commands import TableCommandsBase
@@ -126,6 +128,9 @@ class TableGateway:
             log.warning("A table was refused: less than %d MB of memory is available.", self.min_available_mb)
             raise PlayerError("tables_full", "The server is short of memory for another table.")
 
+    def stage_open_in(self, conn: sqlite3.Connection, message: Message, address: str) -> Submission:
+        return self.store.commands.accept_in(conn, self.commands.queue, message, token = new_receipt())
+
     async def _open_table(
         self, op: str, args: TableOpen | TableFromReview, *, address: str, request_id: str
     ) -> Response:
@@ -135,7 +140,7 @@ class TableGateway:
 
         def stage() -> Submission:
             with self.store.db.write_transaction() as conn:
-                return self.store.commands.accept_in(conn, self.commands.queue, message)
+                return self.stage_open_in(conn, message, address)
 
         return await self.store.commands.send(client, await asyncio.to_thread(stage))
 
