@@ -24,7 +24,7 @@ import threading
 import time
 from typing import Callable, cast
 
-from miai.riichi.game_logs import GameLogs, GameSources, READ_LINK, SITE_TITLES
+from miai.riichi.game_logs import GameLogs, GameSources, SITE_TITLES
 from miai.riichi.messages import Kind, LogsFetch
 from miai.riichi.review_requests import LogOrigins, TENHOU, refused
 from miai.riichi.tenhou import LOG_ID, TenhouLink
@@ -78,11 +78,8 @@ class TenhouRecords:
     def fetch(self, message: Message, canonical: str) -> dict:
         body = cast(LogsFetch, message.body)
         try:
-            answer = READ_LINK.validate_python(self.read_game(message))
-            self.logs.keep_link(answer, body.source, self.origins)
-            with self.lock:
-                self.read[body.source] += 1
-            return answer
+            return self.logs.keep_fetched_link(self.read_game(message), body.source, self.origins,
+                                               read = self.read, lock = self.lock)
         except PlayerError as error:
             with self.lock:
                 self.refused[(error.code, body.source)] += 1

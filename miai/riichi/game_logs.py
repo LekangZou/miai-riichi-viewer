@@ -32,6 +32,7 @@ a bound SQL parameter or digested.
 
 from __future__ import annotations
 
+from collections import Counter
 import gzip
 import hashlib
 import json
@@ -39,6 +40,7 @@ import os
 from pathlib import Path
 import re
 import tempfile
+from threading import Lock
 import time
 from typing import Callable
 from urllib.parse import quote
@@ -112,6 +114,14 @@ class GameLogs:
         """Keep the validated game before making its source available to review admission."""
         self.put(answer["log"])
         origins.note(answer["log"], source)
+
+    def keep_fetched_link(self, result: dict, source: str, origins: LogOrigins, *, read: Counter, lock: Lock) -> ReadLink:
+        """Count each completed read, including a new view of an already kept game."""
+        answer = READ_LINK.validate_python(result)
+        self.keep_link(answer, source, origins)
+        with lock:
+            read[source] += 1
+        return answer
 
     def read(self, id: str) -> bytes | None:
         """The log kept under ``id`` as it was written; None when no game has that id. ``id`` may come from a visitor:
