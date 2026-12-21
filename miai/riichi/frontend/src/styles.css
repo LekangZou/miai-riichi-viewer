@@ -82,14 +82,6 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
   color: var(--text-secondary);
   background: none;
 }
-/* Extend only pointer hit testing. The toolbar, SVG and board keep their geometry. */
-.viewer-tools button::after {
-  content: "";
-  position: absolute;
-  inset: 100% 0 auto;
-  height: 100%;
-  app-region: no-drag;
-}
 .viewer-tools button:disabled { opacity: var(--opacity-dim); }
 .viewer-tools button:enabled:is(:hover, :focus-visible) { color: var(--button); background: var(--button-bg); }
 .viewer-tools [role="status"] {
@@ -274,6 +266,11 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
    one (red, labelled by its verdict) side by side. A section of the panel of its own, ruled off above and below
    like the panel's head and foot. One height on every step, blank off a decision. */
 .dcard { flex: none; height: 92px; min-width: 0; display: flex; padding: 12px; border-top: 1px solid var(--border); }
+.dcard.covered {
+  align-items: center; justify-content: center; text-align: center; color: var(--text-secondary);
+  font-size: var(--type-small-size); font-weight: var(--type-small-weight);
+}
+@media (any-hover: none) { .dcard.covered > span { display: none; } }
 .dcard > .dside { flex: 1; }
 .dcard.vs { display: grid; grid-template-columns: minmax(0, 1fr) 10px minmax(0, 1fr); gap: 4px; }
 .dvs-sep { align-self: center; text-align: center; color: var(--text-secondary); font-size: var(--type-tag-size); font-weight: var(--type-tag-weight); }
@@ -881,11 +878,15 @@ button.center-meta:hover .left { color: var(--text); }
 /* A switch with nothing to switch (the editor's, while it edits) stands dimmed in its place. */
 .od-switch:has(input:disabled) { cursor: default; }
 .od-switch input:disabled + .hand-sort-switch { opacity: var(--opacity-dim); }
-/* the review header's switches, in its own ink, the newest leftmost, each line level with the side panels' heads */
-.rr-room.review .header-right { align-self: stretch; align-items: flex-end; }
+/* The header switches line up with the side panels. Their tips open below the controls, inside the board. */
+.rr-room.review .header-right { align-self: stretch; align-items: flex-end; gap: 0; }
 /* 8–39, as in the side heads: it reaches 1px into the header's padding above and 2px below, so the header stays 45px */
-.header-right .od-switch { margin: -1px 0 -2px; color: var(--text-secondary); }
-.header-right .od-switch + .od-switch { margin-left: 8px; }
+.header-right .od-switch { width: 44px; margin: -1px 0 -2px; color: var(--text-secondary); }
+.header-right:has(.tipped:hover) .tipped:not(:hover) .tip-line { display: none; }
+.header-right .tip-line {
+  inset: calc(100% + 8px) 8px auto auto; transform: none; max-width: 280px;
+  white-space: normal; overflow-wrap: anywhere;
+}
 .side-panel.covered tbody, .side-panel.covered th:not(.head) { visibility: hidden; }
 
 /* the new panels */

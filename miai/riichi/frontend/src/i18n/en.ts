@@ -252,14 +252,19 @@ export const en = {
   turns: 'Turns',
   shortcutsLabel: 'Shortcuts',
   editShortcuts: 'Left click|Pick a tile; a hand cut\nRight click|Pick a tile; the drawn tile\nRight click a discard|Switch hand cut and drawn tile\nDouble-click a discard|Back to when it was discarded\nRight click a hand tile|Delete that tile\nWheel, ← →|Frame back or on\nDigits then m p s z|Type tiles, as 123m 0p 77z\n0|Red five\nCtrl + V|Paste tiles\nDelete, Backspace|Delete what the frame holds; at the “?”, the last step\nCtrl + Z|Undo; with Shift, redo\nEsc|Frame back to the next place to fill\nEnter|Analyse',  // one shortcut a line: its keys, a bar, what it does
-  shortcuts: 'Left click|Next step\nHold right button|Show hands\nWheel|Previous or next step\n← →|Previous or next step\n↑ ↓|Previous or next turn\nShift + ↑ ↓|Previous or next difference\nEsc key|Close the window',  // one shortcut a line: its keys, a bar, what it does
+  shortcuts: 'Left click|Next step\nHold right on table|Show hands\nHold right on DEF, ATK or Pick|Preview that panel\nWheel|Previous or next step\n← →|Previous or next step\n↑ ↓|Previous or next turn\nShift + ↑ ↓|Previous or next difference\nEsc key|Close the window',  // one shortcut a line: its keys, a bar, what it does
   colTurn: 'Turn',
   colWin: 'Win',
   colDeal: 'Deal-in',
   colPolicy: 'Probability',
   colPick: 'Pick',
   colPlayed: 'Played',
+  navDecision: 'Pick',
+  decisionHint: (model: string) => `Show the move ${model} recommends in the side panel`,
+  peekDecision: 'Hold the right mouse button to see the result',
   navOdds: 'Marks',
+  oddsHint: 'Highlight moves and their probabilities in your hand',
+  namesHint: 'Show player names at the table',
   navNames: 'Names',
   loading: 'Loading the review…',
   queued: (ahead: number) => ahead > 0 ? `Waiting to be reviewed · ${ahead} ahead` : 'Waiting to be reviewed',

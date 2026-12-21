@@ -53,7 +53,6 @@ export default function Room(props: RoomProps): JSX.Element {
   const check = useRequestCheck();
   const models = useModelReviews(props.id, main, { headers: check.headers, edit: null });
   const shownId = models?.current.id ?? props.id;
-  const shown = models?.current.review ?? null;
   const [offline, setOffline] = React.useState(false);
   // The table is drawn only with every tile face decoded, so no tile shows blank for a moment.
   const tilesReady = useTilesReady();
@@ -62,8 +61,7 @@ export default function Room(props: RoomProps): JSX.Element {
   const branching: BranchActions = {
     simulate: (at, belief) => `/r/${shownId}/simulate/${at}/${belief}`,
     takeOver: (at, belief) => `/r/${shownId}/take-over/${at}/${belief}`,
-    original: shown?.branch ? () => props.navigate(`/r/${shown.branch!.review}`)
-      : shown?.edited?.review ? () => props.navigate(`/r/${shown.edited!.review}`) : undefined,
+    original: id => props.navigate(`/r/${id}`),
     edit: at => `/e?review=${shownId}&at=${at}`,
   };
 
