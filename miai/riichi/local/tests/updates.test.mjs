@@ -159,3 +159,33 @@ test('download preference persists, cancels only automatic downloads and keeps t
   await updates.finish();
   assert.deepEqual(installed, [version]);
 });
+
+test('re-enabling automatic downloads waits for cancellation and stages the offer once', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'viewer-resume-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const events = [];
+  const cleanup = Promise.withResolvers();
+  const updates = createUpdates({
+    preference: join(folder, 'preference'), failure: join(folder, 'failure'),
+    feed: async () => ({ version }), write: t.mock.fn(), notify: t.mock.fn(),
+    stage: async (offer, signal) => {
+      events.push(offer.version);
+      if (events.length === 1) {
+        await cleanup.promise;
+        events.push('cancelled');
+        signal.throwIfAborted();
+      }
+      return { install() { events.push('installed'); } };
+    },
+  });
+  await updates.check();
+  const first = updates.automatic(true);
+  updates.automatic(false);
+  const second = updates.automatic(true);
+  assert.deepEqual(events, [version]);
+  cleanup.resolve();
+  await Promise.all([first, second]);
+  assert.deepEqual(events, [version, 'cancelled', version]);
+  await updates.finish();
+  assert.deepEqual(events, [version, 'cancelled', version, 'installed']);
+});

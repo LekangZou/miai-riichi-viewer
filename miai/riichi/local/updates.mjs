@@ -150,12 +150,14 @@ export function createUpdates({ preference, write, feed, stage, notify, failure 
       if (state.status !== 'available') return Promise.resolve(state);
       return run(false, prepare);
     },
-    automatic(enabled) {
+    async automatic(enabled) {
       if (closed || !feed || typeof enabled !== 'boolean') return state;
       write(preference, enabled);
       publish({ automatic: enabled });
-      if (enabled && state.status === 'available') return run(true, prepare);
       if (!enabled && running?.background && state.status === 'downloading') running.request.abort();
+      // A cancelled download owns the staging directory until cleanup completes.
+      if (enabled && running?.request.signal.aborted) await running.done;
+      if (state.automatic && state.status === 'available') return run(true, prepare);
       return state;
     },
     async finish() {
