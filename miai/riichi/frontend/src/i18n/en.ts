@@ -218,7 +218,7 @@ export const en = {
   conflictCopies: (tile: string, limit: number) => `Only ${limit === 3 ? 'three' : limit === 1 ? 'one' : 'four'} ${tile}: change one of them`,
   conflictHand: 'This tile is not in your hand: add it to the hand',
   conflictTurn: 'Not your turn yet: go on filling the rivers',
-  conflictCall: 'The call does not fit the discard: choose another on the left',
+  conflictCall: 'The call does not fit the discard: choose another',
   conflictRiichi: 'A seat in riichi has a call: remove the call or the riichi',
   conflictRiichiPending: 'The riichi discard is still to choose: pick a tile, or press Riichi again',
   conflictNoten: 'You are in riichi but your hand is not ready: change the hand, or take the riichi back',

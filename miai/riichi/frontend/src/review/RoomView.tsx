@@ -353,7 +353,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   const total = review.summary;
   const gamePoints = gameChange(review.events, hands, viewer);
   return (
-    <div className={`rr-room review playing${policy ? ' policy-only' : ''}`} style={props.layout.portrait ? { gridTemplateRows: portraitReviewTracks } : undefined}
+    <div className={`rr-room review playing${policy ? ' policy-only' : ''}`} style={props.layout.portrait ? { gridTemplateRows: portraitReviewTracks(props.layout.height) } : undefined}
       onMouseDown={e => {
         const panel = hiddenPanel(e.target);
         if (e.button === 2 && panel) setPeeking(panel);
