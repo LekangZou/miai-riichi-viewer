@@ -199,7 +199,7 @@ export function serveSettings(data, models, python, program, ready) {
   const updates = createUpdates({
     preference: join(data, 'auto-update.json'), write: writeSettings, failure,
     feed: app.isPackaged && existsSync(updateKey) ? signedFeed({
-      target, models, publicKey: readFileSync(updateKey), version: app.getVersion(),
+      target, publicKey: readFileSync(updateKey), version: app.getVersion(),
     }) : null,
     stage: stageRelease({ program, python, executable: process.execPath, failure }),
     notify(state) {
@@ -208,9 +208,8 @@ export function serveSettings(data, models, python, program, ready) {
       }
     },
   });
-  ipcMain.handle('updates:state', () => updates.read());
   ipcMain.handle('updates:automatic', (_, enabled) => updates.automatic(enabled));
   ipcMain.handle('updates:check', () => updates.check());
-  ipcMain.handle('updates:download', (_, kind) => updates.download(kind));
+  ipcMain.handle('updates:download', () => updates.download());
   return updates;
 }

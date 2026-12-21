@@ -23,12 +23,13 @@ from dataclasses import dataclass, field
 import hashlib
 import json
 import re
+from urllib.parse import SplitResult, parse_qs
 
 from fastapi import HTTPException
 
 from riichi_runtime.game.table_rules import tenhou_table
 
-from miai.riichi.messages import ReviewRun
+from miai.riichi.messages import EditReview, ReviewRun
 from miai.riichi.modes import bot_for
 from miai.riichi.frames import ReviewFrame
 from miai.server.database import Database
@@ -112,8 +113,30 @@ def _digest(named: dict) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:20]
 
 
+# Tenhou result labels, also written in romaji or English by Mahjong Soul exporters.
+# Read the stated outcome before asking legal actions to resolve omissions.
+_ENDINGS = {
+    "ryuukyoku": "流局", "ryukyoku": "流局", "ryūkyoku": "流局", "exhaustive draw": "流局",
+    "nagashi mangan": "流し満貫", "mangan at draw": "流し満貫",
+    "kyuushu kyuuhai": "九種九牌", "nine terminal abortion": "九種九牌",
+    "suufon renda": "四風連打", "four wind abortion": "四風連打",
+    "suucha riichi": "四家立直", "four riichi abortion": "四家立直",
+    "suukaikan": "四槓散了", "four kan abortion": "四槓散了",
+    "sanchahou": "三家和了", "three ron abortion": "三家和了", "三家和": "三家和了",
+}
+
+
+def _recorded_hand(hand: object) -> object:
+    result = recorded_result(hand)
+    if not result or not isinstance(result[0], str):
+        return hand
+    head = result[0].strip()
+    label = _ENDINGS.get(" ".join(head.casefold().split()), head)
+    return [*hand[:-1], [label, *result[1:]]]
+
+
 def recorded_fields(log: dict) -> dict:
-    """Group a flat result after the last seat before selecting a model or reading the play."""
+    """Group flat results and interpret exporter labels without modifying the submitted log."""
     def fields(entry):
         if isinstance(entry, list):
             for end in (13, 16):
@@ -123,12 +146,22 @@ def recorded_fields(log: dict) -> dict:
 
     if not isinstance(log.get("log"), list):
         return log.copy()
-    return dict(log, log = [fields(entry) for entry in log["log"]])
+    return dict(log, log = [_recorded_hand(fields(entry)) for entry in log["log"]])
 
 
-def recorded_model(log_json: dict, mode: str, models: dict[str, dict[str, str]]) -> str | None:
-    rules = tenhou_table(recorded_fields(log_json))
-    return models[str(rules.players)][bot_for(rules.players, mode)] if rules is not None else None
+def recorded_result(hand: object) -> list:
+    """Return the result after three or four seat slots, or an empty list for an unfinished hand."""
+    if isinstance(hand, list) and len(hand) in (14, 17) and isinstance(hand[-1], list):
+        return hand[-1]
+    return []
+
+
+def review_players(request: ReviewRun | EditReview) -> int | None:
+    """Use the same table for model selection and recovery of prepared frames."""
+    if isinstance(request, EditReview):
+        return len(request.events[1]["scores"])
+    rules = tenhou_table(recorded_fields(request.log))
+    return rules.players if rules is not None else None
 
 
 def recorded_bot(log_json: dict, mode: str, seat: int) -> str | None:
@@ -161,8 +194,16 @@ def game_id(log_json: dict) -> str:
     return _digest({"log": log_json.get("log"), "rule": log_json.get("rule"), "name": log_json.get("name")})
 
 
-WEB_ADDRESS = re.compile(r"(?:https?://|(?<![\w./])(?=(?:www\.)?tenhou\.net/|game\.maj-soul\.(?:com|net)/|"
-                         r"game\.mahjongsoul\.com/|mahjongsoul\.game\.yo-star\.com/))[^\s\"'<>，。、；！？（）「」【】]+")
+MAJSOUL_SHARE_HOST = "game.maj-soul.com"
+MAJSOUL_HOSTS = (MAJSOUL_SHARE_HOST, "game.maj-soul.net", "game.mahjongsoul.com", "mahjongsoul.game.yo-star.com")
+SHARE_HOSTS = "|".join(re.escape(host) for host in ("tenhou.net", "www.tenhou.net", *MAJSOUL_HOSTS))
+WEB_ADDRESS = re.compile(rf"(?:https?://|(?<![\w./])(?=(?:{SHARE_HOSTS})/))[^\s\"'<>，。、；！？（）「」【】]+")
+
+
+def majsoul_paipu(url: SplitResult) -> str:
+    """Keep the opaque share value, including the original viewing seat and anonymity flags."""
+    query = parse_qs(url.query or url.fragment.lstrip("?"))
+    return query.get("paipu", [""])[0]
 
 
 def link_in(text: str) -> str:

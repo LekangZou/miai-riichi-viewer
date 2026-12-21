@@ -17,18 +17,21 @@
 # Reserved.
 """A tiny viewer process for the Node and Electron lifecycle tests."""
 
+import asyncio
 from contextlib import asynccontextmanager
 import json
 from pathlib import Path
 import select
 import sys
 
-from fastapi import FastAPI, Request, WebSocket
+from fastapi import FastAPI, Request, Response, WebSocket
 from fastapi.responses import HTMLResponse
 import uvicorn
 
 from miai.riichi.local.bot_connection import Connections
 from miai.riichi.local.desktop import DesktopServer, bound_socket, parent_pipes
+from miai.server.errors import player_http_error
+from miai.server.protocol import PageProtocol, identity_for
 
 assert sys.argv[1:4] == ['-m', 'miai.riichi.local.desktop', '--data']
 data = Path(sys.argv[4])
@@ -62,6 +65,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan = lifespan)
+app.add_middleware(PageProtocol, protocol = identity_for('riichi'))
 
 
 @app.get('/')
@@ -72,7 +76,31 @@ async def home():
 
 @app.get('/api/human-check')
 async def services() -> dict:
-    return dict(site_key = None, majsoul_links = False, tenhou_dispatch = False, health = False)
+    return dict(site_key = None, majsoul_links = True, tenhou_dispatch = False, health = False)
+
+
+@app.post('/api/logs')
+async def logs(request: Request, response: Response, body: dict) -> dict:
+    assert 'x-miai-local-read' not in request.headers
+    with (data / 'links').open('a') as output:
+        print(body['link'], file = output)
+    while (data / 'hold-link').exists():
+        if await request.is_disconnected():
+            (data / 'cancelled').touch()
+            break
+        await asyncio.sleep(.01)
+    answer = json.loads((data / 'link-answer.json').read_bytes())
+    if answer is None:
+        raise player_http_error(502, 'log_fetch_failed', 'Cannot read this game.')
+    response.headers['X-Miai-Local-Delivery'] = 'chosen' if answer['seat'] is not None else 'unselected'
+    return answer
+
+
+@app.post('/desktop/received')
+async def received(request: Request) -> Response:
+    with (data / 'delivered').open('a') as output:
+        print(request.headers['x-miai-local-delivery'], file = output)
+    return Response(status_code = 204)
 
 
 @app.post('/probe')

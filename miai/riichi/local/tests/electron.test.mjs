@@ -19,14 +19,23 @@ import { _electron } from 'playwright-core';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { checkout } from '../viewer.mjs';
 
 const fixture = fileURLToPath(new URL('./viewer_fixture.py', import.meta.url));
+
+async function expectDeliveries(data, expected) {
+  const file = join(data, 'delivered');
+  const seen = () => existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : [];
+  const until = Date.now() + 4000;
+  while (seen().length < expected.length && Date.now() < until) await delay(10);
+  assert.deepEqual(seen(), expected);
+}
 
 test('a second launch cannot show an unpainted window and quit drains the service', { timeout: 30000 }, async t => {
   const data = mkdtempSync(join(tmpdir(), 'viewer-warmup-'));
@@ -74,6 +83,120 @@ test('the visible home accepts input before warm-up and keeps it when models arr
     await viewer.close();
   }
   assert.ok(existsSync(join(data, 'drained')));
+});
+
+test('a Mahjong Soul link fills the local form and only selects a seat the link names', { timeout: 30000 }, async t => {
+  const data = mkdtempSync(join(tmpdir(), 'viewer-logs-'));
+  t.after(() => rmSync(data, { recursive: true }));
+  const hold = join(data, 'hold');
+  writeFileSync(hold, '');
+  const viewer = await _electron.launch({
+    executablePath: process.env.ELECTRON, cwd: checkout, chromiumSandbox: true,
+    args: ['miai/riichi/local/main.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'],
+  });
+  try {
+    const page = await viewer.firstWindow();
+    const panel = page.locator('section:not([hidden])');
+    const input = panel.locator('textarea');
+    const reader = panel.locator('.log-actions button');
+    const link = 'https://game.maj-soul.com/1/?paipu=fixture';
+    const log = { name: ['East', 'South', 'West'], log: [Array(14).fill([])] };
+    const answer = join(data, 'link-answer.json');
+    writeFileSync(answer, JSON.stringify({ log, seat: 0 }));
+    // Paste while the local server is still warming up. The form should finish this read once it is ready.
+    await input.focus();
+    await viewer.evaluate(({ clipboard }, text) => clipboard.writeText(text), link + '_a1');
+    await page.keyboard.press('Control+v');
+    assert.equal(await input.inputValue(), link + '_a1');
+    rmSync(hold);
+    await panel.locator('button[title="East"][aria-pressed=true]').waitFor();
+    await expectDeliveries(data, ['chosen']);
+    assert.equal(await panel.locator('.choices-tag').count(), 3);
+    assert.ok(await reader.isDisabled());
+    await panel.locator('.model-pair').click();
+    assert.ok(await panel.locator('.primary-button').isEnabled());
+    writeFileSync(answer, 'null');
+    await input.fill(link);
+    await reader.click();
+    await panel.getByRole('alert').waitFor();
+    await expectDeliveries(data, ['chosen']);
+    assert.equal(await input.inputValue(), link);
+    writeFileSync(answer, JSON.stringify({ log, seat: null }));
+    await reader.click();
+    await panel.locator('button[title="East"]').waitFor();
+    await expectDeliveries(data, ['chosen', 'unselected']);
+    assert.equal(await panel.getByRole('alert').count(), 0);
+    assert.equal(await panel.locator('.choices button[aria-pressed=true]').count(), 0);
+    assert.ok(await panel.locator('.primary-button').isDisabled());
+    await input.fill(JSON.stringify({ name: ['One', 'Two', 'Three', 'Four'], log: [[]] }));
+    await panel.locator('button[title="Four"]').waitFor();
+    assert.deepEqual(readFileSync(join(data, 'links'), 'utf8').trim().split('\n'), [link + '_a1', link, link]);
+  } finally {
+    await viewer.close();
+  }
+});
+
+test('switching tabs and replacing a link cancel the read without losing the next seat', { timeout: 30000 }, async t => {
+  const data = mkdtempSync(join(tmpdir(), 'viewer-read-'));
+  t.after(() => rmSync(data, { recursive: true }));
+  const hold = join(data, 'hold-link');
+  const cancelled = join(data, 'cancelled');
+  const link = 'https://game.maj-soul.com/1/?paipu=fixture';
+  const log = { name: ['East', 'South', 'West'], log: [Array(14).fill([])] };
+  writeFileSync(join(data, 'link-answer.json'), JSON.stringify({ log, seat: 1 }));
+  const viewer = await _electron.launch({
+    executablePath: process.env.ELECTRON, cwd: checkout, chromiumSandbox: true,
+    args: ['miai/riichi/local/main.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'],
+  });
+  async function observed(file) {
+    const until = Date.now() + 4000;
+    while (!existsSync(file) && Date.now() < until) await delay(10);
+    assert.ok(existsSync(file), file);
+  }
+  try {
+    const page = await viewer.firstWindow();
+    const input = page.locator('textarea');
+    const reader = page.locator('.log-actions button');
+    await page.locator('section:not([hidden]) .model-pair').waitFor();
+    writeFileSync(hold, '');
+    await input.fill(link);
+    await reader.click();
+    await observed(join(data, 'links'));
+    await page.locator('.home-tabs button').last().click();
+    await observed(cancelled);
+    await page.locator('.home-tabs button').first().click();
+    assert.equal(await input.inputValue(), link);
+    assert.ok(await reader.isEnabled());
+    rmSync(cancelled);
+    rmSync(join(data, 'links'));
+    await reader.click();
+    await observed(join(data, 'links'));
+    await input.fill(link + '_a2');
+    await observed(cancelled);
+    assert.equal(await page.getByRole('alert').count(), 0);
+    rmSync(hold);
+    await reader.click();
+    await page.locator('button[title="South"][aria-pressed=true]').waitFor();
+    await expectDeliveries(data, ['chosen']);
+    assert.equal(await input.inputValue(), link + '_a2');
+
+    writeFileSync(hold, '');
+    for (const action of ['reload', 'quit']) {
+      rmSync(cancelled);
+      rmSync(join(data, 'links'));
+      await input.fill(link);
+      await reader.click();
+      await observed(join(data, 'links'));
+      if (action === 'reload') await page.reload();
+      else await viewer.evaluate(({ app }) => app.quit());
+      await observed(cancelled);
+    }
+    await observed(join(data, 'drained'));
+    await expectDeliveries(data, ['chosen']);
+  } finally {
+    rmSync(hold, { force: true });
+    await viewer.close();
+  }
 });
 
 test('Electron reuses one viewer, isolates windows and drains on quit', { timeout: 30000 }, async t => {
@@ -236,7 +359,7 @@ test('Electron reuses one viewer, isolates windows and drains on quit', { timeou
   assert.ok(existsSync(join(data, 'drained')));
 });
 
-test('Settings recovers the update offer and confirms the combined download', { timeout: 30000 }, async t => {
+test('Settings recovers from a failed check and offers one download for the release', { timeout: 30000 }, async t => {
   const data = mkdtempSync(join(tmpdir(), 'viewer-offer-'));
   t.after(() => rmSync(data, { recursive: true }));
   mkdirSync(join(data, 'models'));
@@ -249,18 +372,21 @@ test('Settings recovers the update offer and confirms the combined download', { 
     const page = await viewer.firstWindow();
     await page.waitForSelector('[data-tool=settings]');
     await viewer.evaluate(({ ipcMain }) => {
-      const offer = { automatic: true, kind: 'models', version: '0.94.build261220', modelVersion: '2612b', percent: 0 };
-      ipcMain.removeHandler('updates:state');
-      ipcMain.handle('updates:state', () => { throw Error('Initial read interrupted'); });
+      const offer = { automatic: false, version: '0.94.build261220', percent: 0 };
       ipcMain.removeHandler('updates:check');
+      let first = true;
       ipcMain.handle('updates:check', event => {
+        if (first) {
+          first = false;
+          throw Error('Initial check interrupted');
+        }
         const available = { ...offer, status: 'available' };
         event.sender.send('updates:changed', available);
         return available;
       });
       ipcMain.removeHandler('updates:download');
-      ipcMain.handle('updates:download', (event, kind) => {
-        const result = { ...offer, status: kind === 'models' ? 'ready' : 'failed' };
+      ipcMain.handle('updates:download', event => {
+        const result = { ...offer, status: 'ready' };
         event.sender.send('updates:changed', result);
         return result;
       });
@@ -270,13 +396,17 @@ test('Settings recovers the update offer and confirms the combined download', { 
     await page.click('[data-tool=settings]');
     const status = page.locator('#update-status');
     await status.filter({ hasText: 'Update failed. Try again.' }).waitFor();
-    await page.getByRole('button', { name: 'Check now' }).click();
-    await status.filter({ hasText: 'App 0.94.build261220 · Models 2612b' }).waitFor();
-    const confirm = page.getByRole('button', { name: 'Update both' });
-    assert.equal(await confirm.getAttribute('aria-describedby'), 'update-status');
-    await confirm.press('Enter');
+    const action = page.locator('button[aria-describedby="update-status"]');
+    assert.equal(await action.innerText(), 'Retry');
+    await action.click();
+    await status.filter({ hasText: '0.94.build261220' }).waitFor();
+    assert.equal(await action.innerText(), 'Download');
+    await page.reload();
+    await status.filter({ hasText: '0.94.build261220' }).waitFor();
+    assert.equal(await action.innerText(), 'Download');
+    await action.press('Enter');
     await status.filter({ hasText: 'Installs on exit' }).waitFor();
-    assert.ok(await confirm.isDisabled());
+    assert.ok(await action.isDisabled());
   } finally {
     await viewer.close();
   }

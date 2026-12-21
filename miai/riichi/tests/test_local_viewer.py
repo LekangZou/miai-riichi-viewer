@@ -17,26 +17,31 @@
 """Private package installation and the assembled offline server with constructed model owners."""
 
 import asyncio
-from contextlib import contextmanager, ExitStack
+from contextlib import closing, contextmanager, ExitStack
 from dataclasses import replace
+from functools import partial
 import hashlib
 from itertools import count
 import json
+import os
 import socket
+import sqlite3
 from threading import Barrier, Event
 import time
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 from fastapi.testclient import TestClient
 import httpx
 import pytest
 
 from miai.riichi.tests.test_local_bots import HELLO, PROFILE, choice_engine, listening, receive
-
 from miai.riichi.tests.table_fakes import fixed_branch_deal
 from miai.requests.middleware import RequestLogMiddleware
 from miai.riichi.local.records import LocalSender
-from miai.riichi.local import __main__ as viewer, packages
+from miai.riichi.local import __main__ as viewer, majsoul, packages
+from miai.riichi.local.library import entry as library_entry
+from miai.riichi.review_requests import MAJSOUL, game_id
 from miai.riichi.local.desktop import bound_socket, desktop_server
 from miai.riichi.tables import TableService
 from riichi_runtime.seats.decision import SeatConflict, StaleRequest, UnknownSeat
@@ -56,7 +61,15 @@ from miai.riichi.action_examples import sanma_record
 from miai.riichi.worker.warmup import SAMPLES
 from miai.riichi.tests.test_review_findings import position
 from miai.riichi.worker.pools import ReviewModel
-from miai.server.protocol import identity_for
+from miai.server.broker.commands import digest
+from miai.server.broker.worker import Worker
+from miai.riichi.broker_game import RIICHI
+from miai.riichi.server.room_routes import TableGatewayAdapter
+from miai.riichi.wire import CONSTANTS
+from miai.server.contract import contract_text, derive_contract, route_servers, shared_contract
+from miai.server.contract_ts import render_game
+from miai.server.errors import PLAYER_ERROR_CODES, PlayerError
+from miai.server.protocol import CONTRACT_OWNERS, GAMES, contract_path, identity_for, servers_path
 from miai.server.lifecycle import GameServer
 from miai.server.main import install_lifespan
 
@@ -130,6 +143,42 @@ def test_distinct_packages_load_together_and_close_once(tmp_path, monkeypatch, f
     assert closed == (['4H', '4'] if fail else ['4H', '4', '3'])
 
 
+def test_shared_packages_bind_each_seat_route_to_its_own_storage(monkeypatch):
+    from miai.server.revision import ROOT
+    from riichi_runtime.rules.errors import MahjongInputError
+
+    def model(players):
+        return SimpleNamespace(identity = SimpleNamespace(at_pin = lambda pin: (players, pin)),
+                               seat_bytes = SimpleNamespace(state_bytes = 1 << 18, cache_bytes = 1 << 18))
+
+    def actor(model, *, storage, identity):
+        return SimpleNamespace(model = model, storage = storage, identity = identity)
+
+    monkeypatch.setattr('riichi_runtime.game.mikiri_seat_service.MikiriSeats', actor)
+    monkeypatch.setattr('miai.riichi.pool_descriptor.model_hashes', lambda models: {})
+    three, four = model(3), model(4)
+    models = {(3, 'B'): three, (4, 'A'): four, (4, 'C'): four}
+    storage = {origin: object() for origin in ORIGINS}
+    config = dict(seat_dir_mb = 256, cache_seats = 128, internal_reserve_seats = 100)
+    closed = Mock()
+    with ExitStack() as stack:
+        stack.callback(closed)
+        bound = viewer.assemble_seat_model(config, models, storage, stack)
+    with closing(bound):
+        closed.assert_not_called()
+        assert bound.warmup_bots == [(3, 'B'), (4, 'A')]
+        assert isinstance(bound.admission, SeatAdmission) and bound.admission.storage is storage
+        assert bound.errors == SeatErrors(StaleRequest, UnknownSeat, (SeatConflict, MahjongInputError))
+        pin = (ROOT / 'runtime.lock').read_text().strip()
+        for origin, owner in storage.items():
+            routes = bound.seats[origin]
+            assert routes.storage is owner and routes.seats.keys() == models.keys()
+            for route, seat in routes.seats.items():
+                assert seat.model is models[route] and seat.storage is owner
+                assert seat.identity == (route[0], pin)
+    closed.assert_called_once_with()
+
+
 class ProjectedEvents(EventCodec):
     """Choose a legal move from real native projections with no checkpoint."""
 
@@ -152,11 +201,48 @@ class ProjectedEvents(EventCodec):
 
 
 class ProjectedSeats(Seats):
-    def __init__(self, storage, directory, routes):
+    def __init__(self, storage, directory, models):
         self.directory = directory
         self.service = SeatService(ProjectedEvents(), storage = storage)
         self.seats = {(n, bot): SimpleNamespace(storage = storage, identity = None, model = SimpleNamespace(
-            players = n, library = library(), layout = ProjectedEvents.layout)) for n, bot in routes}
+            players = n, library = library(), layout = ProjectedEvents.layout)) for n, bot in models}
+
+
+@pytest.mark.parametrize("players", [3, 4])
+def test_remote_seat_projects_locally_and_keeps_the_chosen_remote_model(tmp_path, monkeypatch, players):
+    from riichi_runtime.seats.storage import MemoryStorage
+    from miai.riichi.action_examples import FIRST_DISCARD, sanma_opening
+    from miai.riichi.local.bot_connection import Connections, Endpoint
+    from miai.riichi.local.bots import BotSession, Recommendation
+    from miai.riichi.local.opponents import Bindings, Opponent, TableOpponents
+    from miai.riichi.seat_worker import VariantSeats
+    from miai.server.database import Database
+
+    events = sanma_opening() if players == 3 else FIRST_DISCARD
+    seat, request = "a" * 32, "b" * 32
+    endpoint = Endpoint("miai", "127.0.0.1", 1, "external")
+    calls = []
+
+    def decide(session, settings, history, delta, legal, *, role):
+        calls.append((session.endpoint, settings["bot"], role))
+        return Recommendation(next(move for move in legal if move["type"] == "dahai"), None, None)
+
+    monkeypatch.setattr(BotSession, "decide", decide)
+    storage = MemoryStorage()
+    local = library()
+    routes = {(n, bot): SimpleNamespace(storage = storage, identity = None, model = SimpleNamespace(
+        players = n, library = local, layout = ProjectedEvents.layout))
+        for n in (3, 4) for bot in reversed(local.bots(n))}
+    with closing(Database(tmp_path / "opponents.sqlite")) as database:
+        bindings = Bindings(database)
+        bindings.assign(seat, Opponent(endpoint, dict(players = players)))
+        opponents = TableOpponents(VariantSeats(routes, storage), bindings, Mock(), Connections(), local)
+        for _ in range(2):
+            opponents.start(seat, request, events, seat = 0, bot = endpoint.model, east = False, timelimit = None)
+        assert calls == [(endpoint, endpoint.model, "play")]
+        assert opponents.bots[seat].codec.model is routes[players, local.bots(players)[0]].model
+        opponents.close(seat)
+        assert not opponents.bots and not list(storage.list())
 
 
 @pytest.fixture
@@ -243,6 +329,43 @@ def local_page(viewer_server):
                 yield page
 
     return opened
+
+
+def test_desktop_workers_handle_exactly_the_declared_messages(local_page, monkeypatch):
+    handled = set()
+    start = Worker.start
+
+    async def record_handlers(worker):
+        await start(worker)
+        for handlers in worker.handlers.values():
+            handled.update(handlers)
+
+    monkeypatch.setattr(Worker, 'start', record_handlers)
+    with local_page():
+        assert handled == set(RIICHI.schemas.table)
+
+
+def test_desktop_contract(local_page):
+    assert CONTRACT_OWNERS == GAMES == ('riichi',)
+    with local_page() as page:
+        apps = {'riichi': page.app}
+        contract = derive_contract(game = 'riichi', error_codes = PLAYER_ERROR_CODES, apps = apps.values(),
+                                   adapter = TableGatewayAdapter, constants = CONSTANTS)
+        routes = route_servers(apps)
+    assert {'/api/local/rooms', '/api/local/reviews', '/api/local/edits/review'} <= routes.keys()
+    assert not {'/api/stats', '/api/tenhou/dispatches', '/api/health/report', '/api/evaluations/{name}'} & routes.keys()
+    for name, schema in shared_contract()['schemas'].items():
+        assert contract['schemas'][name] == schema, name
+    path = contract_path('riichi')
+    files = {
+        path: contract_text(contract),
+        servers_path('riichi'): contract_text(routes),
+        path.parent / 'frontend/src/generated/contract.ts': render_game(contract),
+    }
+    for file, text in files.items():
+        if os.environ.get('MIAI_UPDATE_CONTRACTS') == '1':
+            file.write_text(text, encoding = 'utf-8')
+        assert file.read_text(encoding = 'utf-8') == text, file
 
 
 def test_desktop_owner_receives_the_local_viewer_only_after_listening(viewer_server, monkeypatch):
@@ -334,9 +457,13 @@ def test_desktop_exit_interrupts_catalog_before_http_drain(viewer_server, tmp_pa
 
 def receipt_result(page, response):
     assert response.status_code == 202, response.text
+    return read_receipt(page, response.json()['receipt'])
+
+
+def read_receipt(page, token):
     deadline = time.monotonic() + 5
     while True:
-        result = page.get('/api/commands', headers = {'X-Miai-Receipt': response.json()['receipt']})
+        result = page.get('/api/commands', headers = {'X-Miai-Receipt': token})
         if result.status_code != 202:
             assert result.status_code == 200, result.text
             return result.json()
@@ -345,12 +472,24 @@ def receipt_result(page, response):
 
 
 def test_viewer_serves_editor_receipt_through_local_workers_after_restart(local_page, tmp_path):
+    check = dict(seat = 0, east = True, events = position())
     with local_page() as page:
-        response = page.post('/api/edits/check', json = dict(seat = 0, east = True, events = position()))
+        response = page.post('/api/edits/check', json = check)
         assert receipt_result(page, response) == dict(conflict = None)
+    # A second command was accepted by an earlier desktop but had no result at shutdown.
+    path = tmp_path / 'library' / 'riichi.sqlite'
+    request = '1800000000.123-' + 'b' * 32
+    metadata = dict(request_id = request, enqueued_at_us = 1800000000123000, kind = 'edit.check', schema = 1)
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute('INSERT INTO command_receipts VALUES (?, ?)', (digest('pending'), 'check:' + request))
+        db.execute("""INSERT INTO local_deliveries (queue, message_id, headers, body, priority, deliveries)
+            VALUES ('riichi.prepare.interactive.v5', ?, ?, ?, 0, 1)""",
+            ('check:' + request, json.dumps(metadata), json.dumps(check).encode()))
     with local_page() as page:
         assert receipt_result(page, response) == dict(conflict = None)
-    assert (tmp_path / 'library' / 'riichi.sqlite').is_file()
+        assert read_receipt(page, 'pending') == dict(conflict = None)
+    with closing(sqlite3.connect(path)) as db:
+        assert not db.execute('SELECT 1 FROM local_deliveries WHERE message_id = ?', ('check:' + request,)).fetchone()
     assert list((tmp_path / 'logs' / 'requests').glob('*/*.jsonl'))
 
 
@@ -414,22 +553,135 @@ def test_offline_table_hand_and_review(local_page, players, tmp_path):
         assert list((tmp_path / 'library' / 'reviews').glob('*.json.gz'))
 
 
+def test_local_admission_counts_pending_and_stored_seats_once(monkeypatch):
+    conn = object()
+    committed = {conn: {"closing", "in-play"}}
+    monkeypatch.setattr(viewer, "committed_table_ids_in", lambda current: committed[current].copy())
+    catalog = [SimpleNamespace(seat_id = key) for key in ("in-play", "stored")]
+    seats = viewer.LocalSeats(capacity = 6, storage = {"internal": SimpleNamespace(list = lambda: catalog)})
+    seats.check("table", 4, tables = 2)
+    seats.admit_in(conn, "table", 3)
+    with pytest.raises(PlayerError) as full:
+        seats.admit_in(conn, "table", 4)
+    assert full.value.code == "tables_full" and seats.refused == 1
+    catalog.pop()
+    seats.admit_in(conn, "table", 4)
+
+
 def test_viewer_reports_only_its_configured_home_services(local_page):
     with local_page() as page:
         for route in ('/stats', '/api/stats', '/debug', '/health', '/internal/health', '/api/tenhou/dispatches'):
             assert page.get(route).status_code == 404
-        dispatches = page.app.state.tables.seats.dispatches
-        assert dispatches.promised_seats() == 0
+        assert not hasattr(page.app.state.backend, "pools")
+        seats = page.app.state.tables.seats
+        assert not hasattr(seats, "dispatches")
         with page.app.state.backend.jobs.database.write_transaction() as conn:
-            assert dispatches.promised_seats_in(conn, now = 0.) == 0
+            seats.admit_in(conn, "table", 3)
             assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name='tenhou_dispatches'").fetchall()
         fetch = page.app.state.backend.jobs.pool_descriptor('fetch')['state']['fetch']
-        assert fetch['kept'] == {} and fetch['probe_slots'] == {} and fetch['majsoul'] is None
+        assert set(fetch) == {'read', 'refused', 'health', 'slots'}
+        assert set(fetch['health']) == {'tenhou'}
         assert page.get('/media/riichi/favicon.ico').content == b'local icon'
         for url in ('/', '/play', '/settings'):
             assert 'constructed page' in page.get(url).text
         assert page.get('/api/human-check').json() == dict(
-            site_key = None, majsoul_links = False, tenhou_dispatch = False, health = False)
+            site_key = None, majsoul_links = True, tenhou_dispatch = False, health = False)
+
+
+def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submission(local_page, tmp_path, monkeypatch):
+    log = json.loads(SAMPLES[0].read_text())
+    link = 'https://game.maj-soul.com/1/?paipu=fixture'
+    share = link + '_a1_2'
+    pasted = '雀魂牌谱 game.maj-soul.net/2/#?paipu=fixture_a1_2&from=unrelated'
+    calls = []
+    challenge = Mock()
+    challenge.Challenge.from_dict.side_effect = [
+        SimpleNamespace(parameters = SimpleNamespace(data = dict(receipt = token), expires_at = 500)) for token in ('first', 'second')]
+    challenge.Payload.return_value.to_base64.return_value = 'test-proof'
+    monkeypatch.setattr(majsoul, 'altcha', challenge)
+    monkeypatch.setattr(majsoul, 'time', SimpleNamespace(monotonic = Mock(side_effect = [10., 41.])))
+
+    def site(request):
+        body = json.loads(request.content) if request.method == 'POST' else {}
+        calls.append((request.url.path, body.get('link'), request.headers.get('x-miai-receipt')))
+        if request.url.path == '/api/logs/challenge':
+            return httpx.Response(200, json = {})
+        if request.url.path == '/api/logs':
+            if body['link'] == share:
+                raise httpx.ReadError('first acknowledgement lost')
+            return httpx.Response(202, json = dict(receipt = 'second'))
+        if len(calls) <= 4:
+            raise httpx.ReadTimeout('offline')
+        return httpx.Response(200, json = dict(log = log, seat = 0 if request.headers['x-miai-receipt'] == 'first' else None))
+
+    monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
+    with local_page() as page:
+        assert page.post('/api/logs', json = dict(link = pasted)).status_code == 503
+    with local_page() as page:
+        assert len(calls) == 4  # Opening a viewer does not contact the site.
+        for url, seat in ((link, None), (share + '&more=x#ignored', 0)):
+            answer = page.post('/api/logs', json = dict(link = url))
+            assert answer.json() == dict(log = log, seat = seat)
+            delivery = answer.headers[majsoul.DELIVERY]
+            assert page.post('/desktop/received', headers = {majsoul.DELIVERY: delivery}).status_code == 204
+        assert page.app.state.gateway.origins.of(log) == MAJSOUL
+    assert [call[1] for call in calls if call[1] is not None] == [share, share, link, link]
+    assert [call[2] for call in calls if call[0] == '/api/commands'] == ['first', 'first', 'second', 'first']
+    assert len(list((tmp_path / 'library' / 'games').glob('*.json'))) == 1
+
+
+def test_mahjong_soul_links_share_a_local_game_but_keep_their_own_seat(local_page, tmp_path, monkeypatch):
+    log = json.loads(SAMPLES[0].read_text())
+    answers = [dict(log = log, seat = seat) for seat in (0, None)]
+    saved_read = majsoul.PendingRead('saved', 500)
+    read = AsyncMock(side_effect = [PlayerError('log_fetch_busy', 'Try again.'),
+                                    *((saved_read, httpx.Response(200, json = answer)) for answer in answers)])
+    monkeypatch.setattr(majsoul, 'begin', read)
+    link = 'https://game.maj-soul.com/1/?paipu=fixture'
+    games = tmp_path / 'library' / 'games'
+    with local_page() as page:
+        busy = page.post('/api/logs', json = dict(link = link))
+        assert busy.status_code == 503 and busy.json()['detail']['code'] == 'log_fetch_busy'
+        assert busy.headers['Retry-After'] == '5' and not list(games.glob('*.json'))
+        for text, expected in zip(('雀魂牌谱 ' + link + '_a1', link), answers, strict = True):
+            result = page.post('/api/logs', json = dict(link = text))
+            assert result.status_code == 200 and result.json() == expected
+        assert [call.args[2] for call in read.await_args_list] == [link, link + '_a1', link]
+        assert page.app.state.gateway.origins.of(log) == MAJSOUL
+    saved = games / f'{game_id(log)}.json'
+    assert list(games.glob('*.json')) == [saved]
+    assert json.loads(saved.read_bytes()) == log
+    assert library_entry(saved, library())['names'] == log['name'][:3]
+    diagnostics = tmp_path / 'logs' / 'requests'
+    assert not (diagnostics / 'blobs').exists()
+    records = [json.loads(line) for path in diagnostics.glob('*/*.jsonl') for line in path.read_bytes().splitlines()]
+    links = [row for row in records if row.get('route') == '/api/logs']
+    assert [row['status'] for row in links] == [503, 200, 200]
+    assert all('request' not in row and 'response' not in row for row in links)
+    assert link not in json.dumps(records)
+    assert not list((tmp_path / 'library' / 'reviews').glob('*.json.gz'))
+
+
+def test_tenhou_links_still_read_the_local_cache_without_the_site(local_page, monkeypatch):
+    read = AsyncMock()
+    monkeypatch.setattr(majsoul, 'read_link', read)
+    log_id = '2026010112gm-0001-0000-00000001'
+    fetched = []
+
+    def fetch(link, *, opener):
+        import urllib.request
+        assert not any(isinstance(handler, urllib.request.ProxyHandler) for handler in opener.handlers)
+        fetched.append(link.log_id)
+        return b'local mjlog'
+
+    monkeypatch.setattr(viewer, 'fetch_mjlog', fetch)
+    monkeypatch.setattr('miai.riichi.worker.records.read_mjlog', lambda record, id: json.loads(SAMPLES[1].read_text()))
+    with local_page() as page:
+        for text, seat in ((f'https://tenhou.net/0/?log={log_id}&tw=2', 2), (log_id, None)):
+            result = receipt_result(page, page.post('/api/logs', json = dict(link = text)))
+            assert result['seat'] == seat
+        assert fetched == [log_id]
+        read.assert_not_awaited()
 
 
 def test_local_collector_expires_idle_memory_and_retains_recent_seats(local_page, monkeypatch):
@@ -468,6 +720,60 @@ def test_local_collector_expires_idle_memory_and_retains_recent_seats(local_page
             assert {seat.seat_id: seat.cached for seat in owner.list()} == {cached: False, recent: True}
 
 
+@pytest.mark.parametrize("phase", ["seats", "opponents"])
+def test_shutdown_joins_the_active_seat_sweep_before_releasing_its_owners(viewer_server, monkeypatch, phase):
+    from threading import Event
+
+    entered, release = Event(), Event()
+    stopping = asyncio.Event()
+    events = []
+    stop = viewer.Connections.stop
+    shutdown = viewer.TableOpponents.shutdown
+
+    def block(*args):
+        entered.set()
+        assert release.wait(5)
+        events.append("collected")
+
+    def disconnect(connections):
+        stop(connections)
+        stopping.set()
+
+    class Database(viewer.Database):
+        def close(self):
+            events.append("database closed")
+            super().close()
+
+    def close_opponents(opponents):
+        events.append("opponents closed")
+        shutdown(opponents)
+
+    monkeypatch.setattr(viewer, "GC_SECONDS", 0)
+    monkeypatch.setattr(viewer, "Database", Database)
+    monkeypatch.setattr(viewer.Connections, "stop", disconnect)
+    monkeypatch.setattr(viewer.TableOpponents, "shutdown", close_opponents)
+    if phase == "seats":
+        monkeypatch.setattr(viewer, "collect_seats", block)
+    else:
+        monkeypatch.setattr(viewer.TableOpponents, "collect", block)
+
+    async def run(server):
+        async def serve():
+            async with server.started():
+                assert await asyncio.to_thread(entered.wait, 2)
+
+        task = asyncio.create_task(serve())
+        try:
+            await asyncio.wait_for(stopping.wait(), 5)
+        finally:
+            release.set()
+            await task
+
+    with viewer_server() as (server, _):
+        asyncio.run(run(server))
+    assert events == ["collected", "database closed", "opponents closed"]
+
+
 def test_local_model_pair_released_on_seat_binding_failure(viewer_server, monkeypatch):
     events = []
 
@@ -498,6 +804,59 @@ def save_models(directory, players, items):
 
 def entry(slot, roles, mode = 'custom'):
     return dict(label = 'Test', slot = slot, mode = mode, roles = roles)
+
+
+@pytest.mark.parametrize('kind', ['review', 'edit', 'simulation'])
+def test_selected_reviewer_commits_only_with_the_job(local_page, monkeypatch, kind):
+    from miai.riichi.local.opponents import Bindings, LocalBot
+    from miai.server.broker.limits import QueueFull
+
+    with local_page() as page:
+        reviews = page.app.state.reviews
+        engines = reviews.engines
+        if kind == 'edit':
+            route = '/api/local/edits/review'
+            events = position()
+            players = len(events[1]['scores'])
+            request = dict(names = ['P'] * players, seat = 0, east = True, mode = 'custom', events = events, focus = 0)
+        else:
+            route = '/api/local/reviews'
+            log = json.loads(SAMPLES[1].read_text())
+            log['log'] = log['log'][:1]
+            players = len(log['name'])
+            request = dict(log = log, seat = 0, mode = 'custom')
+        item = entry(dict(protocol = 'mikiri', model = 'B'), ['review'])
+        revision = save_models(engines.choices.parent, players, [item])
+        body = dict(request = request, index = 0, revision = revision)
+        if kind == 'simulation':
+            route, reviewed = finished_review(page, page.post(route, json = body))
+            route += '/simulate'
+            body = dict(at = reviewed['decisions'][0]['at'] + 1, belief = 'recorded-wall')
+        staged = []
+        assign = Bindings.assign_in
+
+        def interrupt(conn, key, engine):
+            staged.append(key.removeprefix('review/'))
+            assign(conn, key, engine)
+            assert conn.execute('SELECT 1 FROM jobs WHERE id = ?', (staged[0],)).fetchone()
+            raise QueueFull('review', 1)
+
+        with monkeypatch.context() as fault:
+            fault.setattr(Bindings, 'assign_in', staticmethod(interrupt))
+            rejected = page.post(route, json = body)
+        assert rejected.json()['detail']['code'] == 'review_queue_full'
+        job, = staged
+        assert engines.engine(job) is None and reviews.jobs.get(job) is None
+        assert not reviews.inputs.path(job).exists()
+        committed = Mock(wraps = assign)
+        monkeypatch.setattr(Bindings, 'assign_in', staticmethod(committed))
+        accepted = page.post(route, json = body)
+        assert accepted.status_code == 200 and accepted.json()['id'] == job
+        assert engines.engine(job) == LocalBot('B')
+        finished_review(page, accepted)
+        committed.assert_called_once()
+    with local_page() as page:
+        assert page.app.state.reviews.engines.engine(job) == LocalBot('B')
 
 
 @pytest.mark.parametrize('players', [3, 4])
@@ -578,6 +937,33 @@ def test_table_and_import_keep_their_own_bot_seats(local_page, tmp_path, library
             assert result['miai_seats'] == seats
             routes.add(route)
         assert len(routes) == 2
+
+
+@pytest.mark.parametrize('destination', [viewer.MAIN, viewer.EDIT])
+def test_desktop_progress_counts_only_jobs_for_the_same_reader(local_page, destination):
+    from miai.riichi.local.bot_connection import Endpoint
+    from miai.riichi.local.opponents import LocalBot, Opponent
+    from miai.riichi.messages import Kind
+    from miai.riichi.prepare_inputs import GENERAL, INTERACTIVE
+
+    remote = Opponent(Endpoint('miai', '127.0.0.1', 1, 'test'), PROFILE)
+    queue, source = (GENERAL, 'pasted') if destination == viewer.MAIN else (INTERACTIVE, 'edited')
+    with local_page() as page:
+        reviews = page.app.state.reviews
+        # Leave the jobs in preparation without publishing them so the same backlog is visible to every read.
+        with reviews.jobs.database.write_transaction() as conn:
+            for at, (key, engine, seconds) in enumerate([
+                ('a', remote, 20.), ('b', None, 5.), ('c', remote, 3.), ('d', LocalBot('B'), 2.),
+            ], 1):
+                job = key * 20
+                assert reviews.jobs.admit_in(conn, job, queue, Kind.PREPARE, accepted_at = at,
+                    final_destination = destination, capacity = 8, mode = 'balanced' if engine is None else 'custom',
+                    source = source, client = None, seat = 0, events = None, expected_seconds = seconds)
+                if engine is not None:
+                    viewer.Bindings.assign_in(conn, 'review/' + job, engine)
+        for key, ahead, remaining in [('b', 0, 0.), ('c', 1, 20.), ('d', 1, 5.)]:
+            progress = reviews.progress(key * 20, now = 10.)
+            assert (progress['ahead'], progress['estimate'] - progress['elapsed']) == (ahead, remaining)
 
 
 @pytest.mark.parametrize('editor', [False, True])

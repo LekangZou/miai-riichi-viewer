@@ -28,7 +28,7 @@ from miai.riichi.admission import Admission, Ask, Asker
 from miai.riichi.backend import Backend
 from miai.riichi.game_book import ROOM_PLAYERS
 from miai.riichi.messages import ReviewRun
-from miai.riichi.review_requests import TABLE, check_point, game_id, refused
+from miai.riichi.review_requests import TABLE, check_point, refused
 from miai.riichi.table_commands import TableGateway
 from miai.riichi.wire import (
     BranchRequest, KeptLog, LeftTable, OpenedTable, PageMessage, ReviewProgress, RoomInfo, SeatRequest,
@@ -88,7 +88,7 @@ PLAYER_PATHS = [
 
 def check_table_capacity(body: TableRequest, tables: TableGateway) -> None:
     try:
-        tables.check_capacity()
+        tables.capacity.check()
         tables.seats.check("table", ROOM_PLAYERS[body.mode] - 1, tables = tables.promised_seats())
     except PlayerError as error:
         raise refused(error) from None
@@ -180,16 +180,17 @@ def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway,
                 miai_seats = info["miai_seats"],
             )
             noted = backend.request_facts(request)
+            model, asker = await asyncio.to_thread(producer.table_model, asked, descriptor, room.header,
+                                                   Asker(admission.address(request), Ask.TABLE, noted))
             answer = await producer.review(
                 asked,
                 "riichi.prepared.v4",
-                await asyncio.to_thread(producer.table_model, asked, descriptor, room.header),
-                asker = Asker(admission.address(request), game_id(info["log"]), Ask.TABLE, noted),
+                model,
+                asker = asker,
                 request_id = noted["request_id"],
                 now = time.time(),
                 pace = descriptor["queues"]["riichi.prepared.v4"]["pace"],
             )
-            noted.setdefault("refs", {}).update(review = answer["id"], job = answer["id"])
         except QueueFull as error:
             raise refused(PlayerError("review_queue_full", f"{error.limit} reviews are waiting.")) from None
         except PlayerError as error:
@@ -202,7 +203,7 @@ def install_room_routes(page: PageRouter, app: FastAPI, *, tables: TableGateway,
         """A single-hand table from point ``at`` of the review's game."""
 
         try:
-            tables.check_capacity()
+            tables.capacity.check()
         except PlayerError as error:
             raise refused(error) from None
         await admission.check(request)

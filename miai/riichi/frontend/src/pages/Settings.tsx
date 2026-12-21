@@ -20,7 +20,7 @@ import about from '../../../local/about.json';
 import { strings } from '../i18n';
 import type { RiichiStrings } from '../i18n';
 import { desktop, sizeText } from '../desktop';
-import type { DesktopBridge, DesktopSettings, UpdateKind, UpdateState } from '../desktop';
+import type { DesktopBridge, DesktopSettings, UpdateState } from '../desktop';
 import { MiaiLogo } from '../MiaiLogo';
 import { ModelSettings } from './ModelSettings';
 
@@ -44,7 +44,7 @@ export interface SettingsViewProps {
   updateError: string | null;
   onAutoUpdate: (enabled: boolean) => void;
   onCheckUpdates: () => void;
-  onDownloadUpdate: (kind: UpdateKind) => void;
+  onDownloadUpdate: () => void;
   navigate: (path: string) => void;
 }
 
@@ -55,8 +55,7 @@ function updateText(t: RiichiStrings, update: UpdateState | null): string {
     case 'checking': return t.updateChecking;
     case 'failed': return t.updateFailed;
     case 'current': return t.updateCurrent;
-    case 'available': return update.kind === 'app'
-      ? t.version(update.version) : t.updateModelsVersion(update.version, update.modelVersion);
+    case 'available': return update.version;
     case 'downloading': return t.updateDownloading(Math.round(update.percent));
     case 'ready': return t.updateReady;
     case 'unavailable': return t.updateUnavailable;
@@ -83,8 +82,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
   const { info, update } = props;
   const updating = update !== null && update.status !== 'unavailable';
   const offered = props.updateError === null && update?.status === 'available';
-  const canCheck = update === null ? props.updateError !== null
-    : updating && !['checking', 'downloading', 'ready'].includes(update.status);
+  const retry = props.updateError !== null || update?.status === 'failed' || update?.status === 'idle';
   const size = (bytes: DesktopSettings['usage']['models'] | undefined) => {
     if (bytes === undefined) return '—';
     return bytes === 'unavailable' ? t.sizeUnavailable : sizeText(bytes);
@@ -148,12 +146,9 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
             <span role="status" id="update-status">{props.updateError ?? updateText(t, update)}</span>
           </Row>
           <div className="settings-actions">
-            <button type="button" className="secondary-button" onClick={props.onCheckUpdates} disabled={!canCheck}>
-              {t.checkUpdates}
-            </button>
-            <button type="button" className="secondary-button" disabled={!offered} aria-describedby="update-status"
-              onClick={() => props.onDownloadUpdate(update!.kind)}>
-              {update?.kind === 'models' ? t.downloadModels : t.downloadUpdate}
+            <button type="button" className="secondary-button" disabled={!offered && !retry} aria-describedby="update-status"
+              onClick={offered ? props.onDownloadUpdate : props.onCheckUpdates}>
+              {retry ? t.retryUpdate : t.downloadUpdate}
             </button>
           </div>
         </div>
@@ -193,7 +188,7 @@ function SettingsPage(props: { bridge: DesktopBridge; navigate: (path: string) =
     void bridge.settings().then(read => { if (live) setInfo(read); }, () => { if (live) setReadFailed(true); });
     return () => { live = false; };
   }, [bridge]);
-  // The pushed state is the truth; the first read only fills in until the first push.
+  // The opening check can publish progress before its IPC response arrives.
   React.useEffect(() => {
     let live = true;
     let pushed = false;
@@ -203,7 +198,7 @@ function SettingsPage(props: { bridge: DesktopBridge; navigate: (path: string) =
       setUpdate(next);
       setUpdateRefused(false);
     });
-    void bridge.updates().then(
+    void bridge.checkUpdates().then(
       read => { if (live && !pushed) setUpdate(read); },
       () => { if (live && !pushed) setUpdateRefused(true); },
     );
@@ -228,6 +223,6 @@ function SettingsPage(props: { bridge: DesktopBridge; navigate: (path: string) =
       update={update} updateError={updateRefused ? t.updateFailed : null}
       onAutoUpdate={enabled => ask(() => bridge.autoUpdate(enabled))}
       onCheckUpdates={() => ask(() => bridge.checkUpdates())}
-      onDownloadUpdate={kind => ask(() => bridge.downloadUpdate(kind))} />
+      onDownloadUpdate={() => ask(bridge.downloadUpdate)} />
   );
 }

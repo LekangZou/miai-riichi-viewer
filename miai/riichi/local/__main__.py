@@ -14,31 +14,31 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Serve one private Riichi data directory on loopback, without RabbitMQ."""
+"""Serve one private Riichi data directory on loopback."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
 from contextlib import AsyncExitStack, closing, asynccontextmanager, contextmanager, ExitStack
-from dataclasses import dataclass
 from functools import partial
 import os
 from pathlib import Path
 import sqlite3
-import time
-from typing import AsyncIterator, Callable, Iterator
+import urllib.request
+from typing import AsyncIterator, Callable, Iterator, Literal
 
 from fastapi.staticfiles import StaticFiles
 
 from miai.server.file_io import file_lock as lock_descriptor
 from miai.requests.middleware import facts
 from miai.requests.store import RequestStore
-from miai.riichi.admission import LocalAdmission
-from miai.riichi.local.analysis import DesktopBackend, DesktopHandlers, DesktopPrepare, Engines, install_model_routes
+from miai.riichi.local.analysis import (DesktopAdmission, DesktopBackend, DesktopHandlers, DesktopPrepare, Engines,
+                                        install_model_routes, read_desktop_link)
 from miai.riichi.local.bot_connection import Connections
 from miai.riichi.broker_game import RIICHI
 from miai.riichi.game_logs import GameLogs, GameSources
+from miai.riichi.local.majsoul import PendingReads, install_delivery
 from miai.riichi.local.opponents import Bindings, DesktopTables, TableOpponents
 from miai.riichi.local.packages import installed
 from miai.riichi.local.records import LocalSender, logging_to
@@ -47,22 +47,22 @@ from miai.riichi.review_store import review_stores
 from miai.riichi.seat_queries import SeatQueries
 from miai.riichi.seat_tasks import SEAT_POOLS
 from miai.riichi.seat_worker import assemble_seat_model, SeatHandler, SeatModel, seat_pool
-from miai.riichi.miai_seats import MiaiSeats
+from miai.riichi.miai_seats import MiaiSeats, committed_table_ids_in
 from miai.riichi.seat_identity import room_seat_ids_in
 from miai.riichi.table_commands import TableGateway, table_bots
 from miai.riichi.server.app import PLAYER_PATHS, create_app
 from miai.server.spa import mount_spa
-from miai.riichi.table_worker import table_resources
+from miai.riichi.table_worker import TableCommandHandler, table_resources
 from miai.riichi.worker.pools import ReviewModel, analysis_pool, assemble_review_model, preparation_pool
 from miai.riichi.worker.stage_messages import MAIN, EDIT
 from miai.riichi.worker.records import TenhouRecords, fetch_worker
+from miai.riichi.tenhou import TenhouLink
 from miai.riichi.worker.tenhou_mjlog import fetch_mjlog
-from miai.server.broker.client import BrokerUnavailable
 from miai.server.broker.events import JobEvents
 from miai.server.broker.jobs import JobTable
 from miai.server.broker.local import LocalClient
-from miai.server.broker.messages import Schemas
-from miai.server.broker.runtime import Game
+from miai.server.broker.runtime import Game, Runtime
+from miai.server.broker.schemas import Schemas
 from miai.server.broker.topology import Topology
 from miai.server.broker.worker import ConsumerProcess
 from miai.server.faults import Faults
@@ -74,20 +74,42 @@ from miai.server.room_store import RoomStore
 from miai.server.seats.admission import GC_SECONDS, ORIGINS
 from miai.server.database import Database
 from miai.server.seats.gc import collect_seats
+from miai.server.thread_work import finish_on_cancel, run_threaded
 
 
-@dataclass(frozen = True)
-class LocalRuntime:
-    games: dict[str, Game]
-    topology: Topology
-    events: JobEvents
-    schemas: Schemas
+class LocalSeats(MiaiSeats):
+    def __init__(self, *, capacity: int, storage: dict) -> None:
+        super().__init__(capacity = capacity)
+        self.storage = storage
+
+    def admit_in(self, conn: sqlite3.Connection, kind: Literal["table"], requested: int) -> None:
+        seats = committed_table_ids_in(conn)
+        seats.update(entry.seat_id for entry in self.storage['internal'].list())
+        self.check(kind, requested, tables = len(seats))
+
+
+def external_review_sql(job: Literal['jobs.id', 'local_deliveries.message_id', '?']) -> str:
+    """Progress and delivery select the same reader from the immutable engine binding."""
+    return f"""EXISTS (SELECT 1 FROM desktop_opponents
+                       WHERE seat = 'review/' || {job} AND json_type(binding, '$.endpoint') = 'object')"""
+
+
+class DesktopJobs(JobTable):
+    @staticmethod
+    def ahead_condition(target: dict) -> tuple[str, tuple]:
+        ahead, values = JobTable.ahead_condition(target)
+        same_reader = f"{external_review_sql('jobs.id')} = {external_review_sql('?')}"
+        return f"({ahead}) AND {same_reader}", (*values, target['id'])
 
 
 class DesktopClient(LocalClient):
     # Separate readers, one durable queue. Reopening a profile uses the same
     # immutable binding even if delivery was interrupted before acknowledgement.
     external = {queue: 'external/' + queue for queue in (MAIN, EDIT)}
+
+    def __init__(self, db: Database, topology: Topology, *, events: JobEvents, schemas: Schemas):
+        super().__init__(db, topology, events = events, schemas = schemas)
+        self.wake.update({name: asyncio.Event() for name in self.external.values()})
 
     def notify(self, queue: str) -> None:
         super().notify(queue)
@@ -100,21 +122,9 @@ class DesktopClient(LocalClient):
             queue = queue.removeprefix('external/')
         elif queue not in self.external:
             return super().next_id(conn, queue)
-        return conn.execute('''SELECT id FROM local_deliveries
-                               WHERE queue = ? AND EXISTS (
-                                   SELECT 1 FROM desktop_opponents
-                                   WHERE seat = 'review/' || message_id AND json_type(binding, '$.endpoint') = 'object'
-                               ) = ? ORDER BY priority DESC, id LIMIT 1''', (queue, remote)).fetchone()
-
-
-class LocalDispatches:
-    """Desktop games make no promises to external tables."""
-
-    def promised_seats(self) -> int:
-        return 0
-
-    def promised_seats_in(self, conn: sqlite3.Connection, *, now: float) -> int:
-        return 0
+        external = external_review_sql('local_deliveries.message_id')
+        return conn.execute(f'''SELECT id FROM local_deliveries WHERE queue = ? AND {external} = ?
+                                ORDER BY priority DESC, id LIMIT 1''', (queue, remote)).fetchone()
 
 
 class LocalRooms(InProcessNotifications):
@@ -126,35 +136,24 @@ class LocalRooms(InProcessNotifications):
         await store.commands.outbox.dispatch(self.client, output)
 
 
-@dataclass(frozen = True)
-class LocalPools:
-    jobs: JobTable
-    client: LocalClient
-
-    def current(self, pool: str, queue: str) -> dict:
-        row = self.jobs.pool_descriptor(pool)
-        if queue not in self.client.readers or row is None:
-            raise BrokerUnavailable(f"No active reader for {queue}.")
-        return row
-
-
-def occupancy(storage: dict) -> tuple[set[str], int]:
-    return {entry.seat_id for entry in storage['internal'].list()}, 0
+def fetch_tenhou(link: TenhouLink) -> bytes:
+    """Read from Tenhou directly, independently of the system proxy."""
+    return fetch_mjlog(link, opener = urllib.request.build_opener(urllib.request.ProxyHandler({})))
 
 
 async def sweep_seats(storage: dict, opponents: TableOpponents, database: Database) -> None:
     """One collector for all local workers and the Action API, on the hosted cadence."""
     while True:
         await asyncio.sleep(GC_SECONDS)
-        await asyncio.to_thread(collect_seats, storage, database, room_seat_ids_in)
-        await asyncio.to_thread(opponents.collect, storage['internal'])
+        await run_threaded(collect_seats, storage, database, room_seat_ids_in)
+        await run_threaded(opponents.collect, storage['internal'])
 
 
 @asynccontextmanager
-async def workers(runtime: LocalRuntime, client: DesktopClient, rooms: LocalRooms, storage: dict,
+async def workers(runtime: Runtime, client: DesktopClient, rooms: LocalRooms, storage: dict,
                   analysis: ReviewModel, seats: SeatModel, engines: Engines, admission: MiaiSeats) -> AsyncIterator[None]:
     game = runtime.games['riichi']
-    tables = LocalRuntime({'riichi': Game(game.settings, None, game.faults)}, runtime.topology, runtime.events, runtime.schemas)
+    tables = Runtime({'riichi': Game(game.settings, None, game.faults)}, runtime.topology, runtime.events, runtime.schemas)
     worker = runtime.events.sender.boot
     async with asyncio.TaskGroup() as group, AsyncExitStack() as stack:
         async def failed(process: ConsumerProcess) -> None:
@@ -187,12 +186,12 @@ async def workers(runtime: LocalRuntime, client: DesktopClient, rooms: LocalRoom
             await process.consumers.subscribe_separately(queue, client.external[queue])
         logs = GameLogs(Path(game.settings["game_log_dir"]))
         sources = stack.enter_context(closing(GameSources(Path(game.settings["database"]), logs)))
-        records = TenhouRecords(fetch_tenhou = partial(fetch_mjlog, proxy = None), sources = sources,
+        records = TenhouRecords(fetch_tenhou = fetch_tenhou, sources = sources,
                                 logs = logs, state = dict(pid = os.getpid()))
         records.record_state()
         await start(fetch_worker(runtime, client, worker, records))
         internal = seats.seats['internal']
-        opponents = TableOpponents(internal, analysis.library, engines.bindings, engines.new_id, engines.connections)
+        opponents = TableOpponents(internal, engines.bindings, engines.new_id, engines.connections, analysis.library)
         seats.seats['internal'] = opponents
         stack.callback(seats.seats.__setitem__, 'internal', internal)
         stack.callback(opponents.shutdown)
@@ -202,10 +201,16 @@ async def workers(runtime: LocalRuntime, client: DesktopClient, rooms: LocalRoom
                 tables, client, worker, pool_name = pool, model = seats)))
         await start(await stack.enter_async_context(table_resources(
             tables, client, worker, identity = running_commit(), seats = admission,
-            bus = rooms, make_service = tables_factory)))
+            bus = rooms, make_service = tables_factory, make_handler = TableCommandHandler)))
         database = stack.enter_context(closing(Database(Path(game.settings["database"]))))
         collector = group.create_task(sweep_seats(storage, opponents, database))
-        stack.callback(collector.cancel)
+
+        async def stop_collector() -> None:
+            # The task group reports failures, but exits after the database and opponents close.
+            collector.cancel()
+            await finish_on_cancel(asyncio.gather(collector, return_exceptions = True))
+
+        stack.push_async_callback(stop_collector)
         stack.callback(opponents.connections.stop)
         yield
 
@@ -218,9 +223,9 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
     faults = Faults(config['faults_dir'], service = 'riichi', request_log = sender)
     events = JobEvents(sender, faults, topology, classifiers = {'riichi': RIICHI.classify}, schemas = RIICHI.schemas)
     with ExitStack() as stack:
-        jobs = JobTable(config['database'])
+        jobs = DesktopJobs(config['database'])
         stack.callback(jobs.close)
-        runtime = LocalRuntime({'riichi': Game(config, jobs, faults)}, topology, events, RIICHI.schemas)
+        runtime = Runtime({'riichi': Game(config, jobs, faults)}, topology, events, RIICHI.schemas)
         client = DesktopClient(jobs.database, topology, events = events, schemas = RIICHI.schemas)
         rooms = LocalRooms(client)
         storage = {origin: MemoryStorage() for origin in ORIGINS}
@@ -236,9 +241,9 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
         publish_models(jobs, analysis.hashes)
         config['seat_dir'].mkdir(exist_ok = True)
 
-        admission = MiaiSeats(capacity = seat_model.admission.internal_capacity, reserve = 0, bots = 0,
-                              dispatches = LocalDispatches(), occupancy = partial(occupancy, storage))
-        engines = Engines(config['comparisons'], Bindings(jobs.database), Connections(), sender.request_id)
+        admission = LocalSeats(capacity = seat_model.admission.internal_capacity, storage = storage)
+        engines = Engines(config['comparisons'], Bindings(jobs.database), catalog_connections = Connections(),
+                          connections = Connections(), new_id = sender.request_id)
 
         engines.sync_catalog(analysis.library)
 
@@ -249,18 +254,20 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
 
         @asynccontextmanager
         async def action_handler() -> AsyncIterator[SeatHandler]:
-            yield SeatHandler(seat_model.seats, admission = seat_model.admission, errors = seat_model.errors,
-                              faults = faults, clock = time.time)
+            yield SeatHandler.for_model(seat_model, faults)
 
         seats = SeatQueries(database = config['database'], seat_dir = config['seat_dir'],
                             open_handler = action_handler, batch_limit = 64)
-        backend = DesktopBackend(jobs, review_stores(config), LocalPools(jobs, client), topology, faults, connect,
-                                 facts, sender.boot, events, seats, GameLogs(config['game_log_dir']), majsoul_links = False,
-                                 admission = LocalAdmission(), engines = engines)
+        backend = DesktopBackend(jobs, review_stores(config), topology, faults, connect,
+                                 facts, sender.boot, events, seats, GameLogs(config['game_log_dir']), majsoul_links = True,
+                                 admission = DesktopAdmission(), engines = engines)
         tables = TableGateway.from_settings(config, table_bots(config), admission)
         stack.callback(tables.store.close)
+        pending = PendingReads(jobs.database)
+        read_link = partial(read_desktop_link, pending = pending)
         server = create_app(request_log = sender, request_store = RequestStore(config['requests_dir']), backend = backend,
-                            tables = tables, room_bus = rooms, frontend_dist = None)
+                            tables = tables, room_bus = rooms, read_link = read_link)
+        install_delivery(server.app, pending)
         install_model_routes(server.app, tables, engines)
         server.app.mount('/media/riichi', StaticFiles(directory = frontend / 'media' / 'riichi'))
         mount_spa(server.app, frontend_dist = str(frontend), routes = [*PLAYER_PATHS, '/settings', '/library'])

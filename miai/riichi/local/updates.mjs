@@ -18,8 +18,6 @@
 // confirm the offered item, never supply a download address or a local path.
 import { createHash, verify } from 'node:crypto';
 import { createWriteStream, existsSync, readFileSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { pipeline } from 'node:stream/promises';
 
 export function buildNumber(version) {
@@ -50,15 +48,7 @@ async function get(url, signal) {
   return response;
 }
 
-export function modelSet(read) {
-  return { version: read('release.txt'), sha256: JSON.parse(read('sha256.json')) };
-}
-
-export function installedModels(directory) {
-  return modelSet(name => readFileSync(join(directory, name), 'utf8'));
-}
-
-export function signedFeed({ target, publicKey, version, models }) {
+export function signedFeed({ target, publicKey, version }) {
   return async signal => {
     const response = await get(releases + '/latest/download/updates.json', signal);
     const { payload, signature } = await response.json();
@@ -75,8 +65,7 @@ export function signedFeed({ target, publicKey, version, models }) {
     // Pin the asset to the signed tag even if Latest changes before the click.
     const name = archiveName(release.version, target);
     const url = releases + '/download/' + release.version + '/' + name;
-    const kind = isDeepStrictEqual(archive.models, installedModels(models)) ? 'app' : 'models';
-    return { kind, version: release.version, archive, url };
+    return { version: release.version, archive, url };
   };
 }
 
@@ -96,16 +85,11 @@ export async function downloadArchive({ url, archive }, path, signal, progress) 
   if (received !== archive.bytes || hash.digest('hex') !== archive.sha256) throw Error('Update content mismatch');
 }
 
-/** One owner for all windows. Only an opted-in launch schedules an automatic check. */
+/** One owner for all windows. Opening Settings checks for a release. Automatic downloads are opt-in. */
 export function createUpdates({ preference, write, feed, stage, notify, failure }) {
   const automatic = feed !== null && existsSync(preference) && readFileSync(preference, 'utf8') === 'true';
-  const empty = { kind: 'app', version: '', modelVersion: '', percent: 0 };
+  const empty = { version: '', percent: 0 };
   let state = { ...empty, automatic, status: feed === null ? 'unavailable' : 'idle' };
-  if (feed && existsSync(failure)) {
-    console.error('Last desktop installation failed', readFileSync(failure, 'utf8'));
-    state.status = 'failed';
-    unlinkSync(failure);
-  }
   let offer;
   let pending;
   let running;
@@ -116,7 +100,7 @@ export function createUpdates({ preference, write, feed, stage, notify, failure 
     return state;
   }
   async function prepare(signal) {
-    publish({ status: 'downloading', percent: 0 });
+    publish({ status: 'downloading', version: offer.version, percent: 0 });
     pending = await stage(offer, signal, percent => {
       if (state.percent !== percent) publish({ percent });
     });
@@ -132,7 +116,10 @@ export function createUpdates({ preference, write, feed, stage, notify, failure 
         await work(request.signal);
       } catch (error) {
         if (!request.signal.aborted) console.error('Desktop update failed', error);
-        publish({ ...empty, status: request.signal.aborted ? 'idle' : 'failed' });
+        if (!closed) {
+          if (request.signal.aborted) publish({ status: 'available', version: offer.version, percent: 0 });
+          else publish({ ...empty, status: 'failed' });
+        }
       } finally {
         running = null;
       }
@@ -141,29 +128,35 @@ export function createUpdates({ preference, write, feed, stage, notify, failure 
     active.done = done;
     return done;
   }
-  function check(background) {
-    return run(background, async signal => {
+  function check() {
+    return run(true, async signal => {
+      if (existsSync(failure)) {
+        console.error('Last desktop installation failed', readFileSync(failure, 'utf8'));
+        unlinkSync(failure);
+        return publish({ ...empty, status: 'failed' });
+      }
       publish({ ...empty, status: 'checking' });
       offer = await feed(signal);
       signal.throwIfAborted();
       if (!offer) return publish({ status: 'current' });
-      publish({ status: 'available', kind: offer.kind, version: offer.version, modelVersion: offer.archive.models.version });
-      if (background && state.automatic && offer.kind === 'app') await prepare(signal);
+      if (state.automatic) await prepare(signal);
+      else publish({ status: 'available', version: offer.version });
     });
   }
   return {
-    read: () => state,
-    start: () => state.automatic && state.status === 'idle' ? check(true) : Promise.resolve(state),
-    check: () => check(false),
-    download(kind) {
-      if (state.status !== 'available' || kind !== offer.kind) return Promise.resolve(state);
+    start: () => state.automatic && state.status === 'idle' && !existsSync(failure) ? check() : Promise.resolve(state),
+    check,
+    download() {
+      if (state.status !== 'available') return Promise.resolve(state);
       return run(false, prepare);
     },
     automatic(enabled) {
       if (closed || !feed || typeof enabled !== 'boolean') return state;
       write(preference, enabled);
-      if (!enabled && running?.background) running.request.abort();
-      return publish({ automatic: enabled });
+      publish({ automatic: enabled });
+      if (enabled && state.status === 'available') return run(true, prepare);
+      if (!enabled && running?.background && state.status === 'downloading') running.request.abort();
+      return state;
     },
     async finish() {
       closed = true;

@@ -26,7 +26,8 @@ from miai.riichi.review_requests import review_id
 from miai.riichi.review_store import REVIEW_ID, ReviewStore, file_lock, write_payload
 from miai.server.broker.jobs import JobTable
 from miai.riichi.messages import EditReview, Kind, PrepareRun
-from miai.server.broker.messages import Message, Schemas
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import Schemas
 
 GENERAL, INTERACTIVE = 'riichi.prepare.v4', 'riichi.prepare.interactive.v5'
 PREPARE_QUEUES = (GENERAL, INTERACTIVE)

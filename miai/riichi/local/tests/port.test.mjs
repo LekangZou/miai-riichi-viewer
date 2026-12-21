@@ -20,7 +20,7 @@ import { _electron } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -31,7 +31,7 @@ import { checkout } from '../viewer.mjs';
 const fixture = fileURLToPath(new URL('./viewer_fixture.py', import.meta.url));
 const origin = 'http://127.0.0.1:17867';
 
-function portable(root) {
+async function portable(root) {
   const dist = dirname(process.env.ELECTRON);
   const executablePath = join(root, 'Viewer');
   linkSync(process.env.ELECTRON, executablePath);
@@ -40,14 +40,23 @@ function portable(root) {
   }
   mkdirSync(join(root, 'resources/python/bin'), { recursive: true });
   symlinkSync(fixture, join(root, 'resources/python/bin/python3'));
-  symlinkSync(checkout, join(root, 'resources/app'));
-  return { executablePath, env: { ...process.env, XDG_CONFIG_HOME: root }, chromiumSandbox: true };
+  const resources = join(root, 'resources');
+  const app = join(resources, 'app');
+  const version = '0.90.build261217';
+  await promisify(execFile)(process.execPath, [join(checkout, 'scripts/stage_desktop.mjs'), version, resources]);
+  assert.equal(JSON.parse(readFileSync(join(app, 'package.json'), 'utf8')).version, version);
+  assert.deepEqual(readFileSync(join(resources, 'updates.pem')), readFileSync(join(checkout, 'scripts/updates.pem')));
+  for (const name of ['server/contract.py', 'server/contract_ts.py', 'riichi/servers.json',
+    'riichi/local/tests', 'riichi/frontend/src', 'riichi/frontend/dist/assets/entry.html', 'ui']) {
+    assert.equal(existsSync(join(app, 'miai', name)), false, name);
+  }
+  return { executablePath, env: { ...process.env, XDG_CONFIG_HOME: root, PYTHONPATH: app }, chromiumSandbox: true };
 }
 
 test('portable windows retain the installed origin while only the child receives traffic', { timeout: 30000 }, async t => {
   const root = mkdtempSync(join(checkout, 'node_modules/viewer-'));
   t.after(() => rmSync(root, { recursive: true }));
-  const options = portable(root);
+  const options = await portable(root);
   const data = join(root, 'Miai Riichi Preview/Miai');
   const drained = join(data, 'drained');
   const stores = buildSync({

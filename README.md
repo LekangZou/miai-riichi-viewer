@@ -14,6 +14,16 @@ The inference engine and model weights are available in [Mikiri](https://github.
 
 You can paste a game log and select a seat as soon as the desktop window opens. The model list appears when the app is ready to review or play.
 
+Opening Settings checks GitHub for a new release. Choose **Download** to update the app and its built-in models together. **Download updates automatically** also checks at startup. Updates install on exit.
+
+## Open a Mahjong Soul game
+
+Paste a Mahjong Soul replay link into the review form. The desktop app sends the extracted link to [riichi.miai.moe](https://riichi.miai.moe/) and saves the returned game to your local library. If the link identifies a player, the form selects their seat. You can change the seat before starting a review.
+
+The app solves a short challenge on your computer for each new request. Once the site accepts the request, the app saves the receipt locally. If you close the app or lose your connection while waiting, paste the same link again to resume the request. Changing the player in the link starts a separate request.
+
+Opening a link needs an internet connection. You can use a saved game or import an exported game file offline.
+
 ## Import local game logs
 
 In the desktop **Game library**, choose **Bulk import** and select one or more JSON files, each containing one tenhou.net/6 game. This includes Mahjong Soul exports in that format. The library shows how many games it added, skipped as duplicates or could not import. Expand the result to see failed filenames.

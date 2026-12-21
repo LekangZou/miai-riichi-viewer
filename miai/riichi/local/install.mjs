@@ -17,12 +17,12 @@
 // Portable installs live in a dedicated writable directory. Stage beside that
 // directory, so publishing a verified tree never copies over a running program.
 import { execFile, spawn } from 'node:child_process';
-import { isDeepStrictEqual, promisify } from 'node:util';
+import { promisify } from 'node:util';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { copyFile, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { dirname, join, relative, resolve } from 'node:path';
-import { downloadArchive, installedModels } from './updates.mjs';
+import { downloadArchive } from './updates.mjs';
 
 const run = promisify(execFile);
 
@@ -56,7 +56,7 @@ export async function replaceProgram({ program, python, failure }, next, previou
   await run(python, ['-I', helper, program, next], { cwd: dirname(program) });
 }
 
-async function unpack(paths, work, archive, offer, signal) {
+async function unpack(paths, work, archive, version, signal) {
   const mac = process.platform === 'darwin';
   const options = { signal, windowsHide: true };
   if (mac) {
@@ -72,10 +72,7 @@ async function unpack(paths, work, archive, offer, signal) {
     throw Error('Missing Windows updater');
   }
   const info = JSON.parse(await readFile(join(resources, 'app/package.json'), 'utf8'));
-  if (info.version !== offer.version) throw Error('Wrong packaged application version');
-  if (!isDeepStrictEqual(installedModels(join(resources, 'app/models')), offer.archive.models)) {
-    throw Error('Wrong packaged models');
-  }
+  if (info.version !== version) throw Error('Wrong packaged application version');
   for (const file of [join(next, relative(paths.program, paths.executable)),
     join(next, relative(paths.program, paths.python)), join(resources, 'app', info.main),
     join(resources, 'updates.pem')]) {
@@ -91,7 +88,7 @@ export function stageRelease(paths) {
     try {
       const archive = join(work, 'application');
       await downloadArchive(offer, archive, signal, progress);
-      const next = await unpack(paths, work, archive, offer, signal);
+      const next = await unpack(paths, work, archive, offer.version, signal);
       signal.throwIfAborted();
       return { install: () => replaceProgram(paths, next, join(work, 'previous')) };
     } catch (error) {

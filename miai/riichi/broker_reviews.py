@@ -20,14 +20,15 @@ from typing import Callable
 
 from miai.riichi.admission import Admission, Asker, Entry
 from miai.riichi.edit_requests import edit_id
-from miai.riichi.modes import bot_for
+from miai.riichi.modes import catalog_revision
 from miai.riichi.prepare_inputs import PREPARE_QUEUES, PrepareInputs
-from miai.riichi.review_requests import EDITED, PACE, SIMULATION, SIMULATION_PACE, UNREAD_EVENTS, check_analysis_size, recorded_model, review_id, simulation_id
+from miai.riichi.review_requests import EDITED, PACE, SIMULATION, SIMULATION_PACE, UNREAD_EVENTS, check_analysis_size, game_id, review_id, review_players, simulation_id
 from miai.riichi.review_store import REVIEW_ID, ReviewStore, shown
 from miai.server.broker.jobs import JobTable
 from miai.server.broker.client import Publisher
 from miai.server.broker.liveness import pool_descriptor
-from miai.server.broker.messages import Body, Message, Schemas
+from miai.server.broker.messages import Message
+from miai.server.broker.schemas import Body, Schemas
 from miai.riichi.messages import REVIEW_QUEUE, SIMULATION_QUEUE, EditReview, Kind, PrepareRun, ReviewRun, SimulationRun
 from miai.server.broker.limits import QueueFull
 import asyncio
@@ -51,18 +52,18 @@ class BrokerReviews:
         catalog = pool_descriptor(self.jobs, "analysis", queue)
         return dict(state, models = catalog["state"]["models"])
 
-    def simulation_model(self, review: str, mode: str, players: int, models: dict) -> str:
-        return models[str(players)][bot_for(players, mode)]
+    def simulation_model(self, review: str, mode: str, players: int, pool: dict, asker: Asker) -> tuple[str, Asker]:
+        return catalog_revision(players, mode, pool["models"]), asker
 
-    def table_model(self, request: ReviewRun, pool: dict, header: dict) -> str | None:
-        return self.analysis_model(request, pool)
+    def table_model(self, request: ReviewRun, pool: dict, header: dict, asker: Asker) -> tuple[str | None, Asker]:
+        return self.analysis_model(request, pool, asker)
 
-    def analysis_model(self, request: ReviewRun | EditReview, pool: dict) -> str | None:
+    def analysis_model(self, request: ReviewRun | EditReview, pool: dict, asker: Asker) -> tuple[str | None, Asker]:
         models = pool["models"]
-        if isinstance(request, EditReview):
-            players = len(request.events[1]["scores"])
-            return models[str(players)][bot_for(players, request.mode)]
-        return recorded_model(request.log, request.mode, models)
+        players = review_players(request)
+        if players is None:
+            return None, asker
+        return catalog_revision(players, request.mode, models), asker
 
     def _payload_store(self, id: str) -> ReviewStore | None:
         for store in self.archives:
@@ -73,7 +74,7 @@ class BrokerReviews:
     def progress(self, id: str, *, now: float) -> dict:
         if REVIEW_ID.fullmatch(id) is None:
             raise PlayerError('review_not_found', f'No review {id}.')
-        row = self.jobs.get(id)
+        row, ahead, remaining = self.jobs.position(id, PREPARE_QUEUES, now = now)
         result = id if row is None or row['result'] is None else row['result']
         if self._payload_store(result) is not None:
             return {'id': id, 'status': 'done'}
@@ -86,7 +87,6 @@ class BrokerReviews:
             if row['conflict'] is not None:
                 failed['conflict'] = row['conflict']
             return failed
-        ahead, remaining = self.jobs.ahead(row, PREPARE_QUEUES, now = now)
         final_start = row['started_at'] if row['queue'] not in PREPARE_QUEUES else None
         if final_start is None:
             elapsed = max(0., now - row['accepted_at'])
@@ -132,6 +132,7 @@ class BrokerReviews:
             pool_descriptor(self.jobs, 'prepare', queue)
         # Simulation runs directly on its own queue but reserves a slot in the main review class.
         destination = body.target if isinstance(body, PrepareRun) else REVIEW_QUEUE
+        game = game_id(body.request.log) if isinstance(body, PrepareRun) and isinstance(body.request, ReviewRun) else id
         store = self.stores[destination]
         with store.locked(), self.inputs.locked():
             current = self.jobs.get(id)
@@ -141,7 +142,7 @@ class BrokerReviews:
             retain = kind == Kind.PREPARE and not existing
             if retain:
                 self.inputs.write(id, queue, message)
-            entry = Entry(id = id, queue = queue, kind = kind.value, message = message, destination = destination,
+            entry = Entry(id = id, game = game, queue = queue, kind = kind.value, message = message, destination = destination,
                           capacity = self.publisher.topology.queues[destination].admission_limit, existing = existing,
                           mode = mode, source = source, client = client, seat = seat, events = events,
                           expected_seconds = expected_seconds, now = now)
@@ -156,6 +157,7 @@ class BrokerReviews:
     async def publish(self, id: str, queue: str, kind: Kind, body: Body, *, asker: Asker, request_id: str, now: float,
                       mode: str, source: str, client: str | None, seat: int, events: int | None,
                       expected_seconds: float) -> dict:
+        asker.facts.setdefault("refs", {}).update(review = id, job = id)
         row = await asyncio.to_thread(
             self._admit_sync, id, queue, kind, body, asker = asker, request_id = request_id, now = now,
             mode = mode, source = source, client = client, seat = seat, events = events,

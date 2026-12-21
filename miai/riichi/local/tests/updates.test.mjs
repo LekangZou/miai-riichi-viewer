@@ -30,20 +30,10 @@ const privateKey = createPrivateKey({
 const publicKey = createPublicKey(privateKey);
 const version = '0.91.build261217';
 
-const original = { version: '2612', sha256: { 3: 'a'.repeat(64), 4: 'b'.repeat(64) } };
-
-async function installation(t) {
-  const folder = await mkdtemp(join(tmpdir(), 'viewer-update-'));
-  t.after(() => rm(folder, { recursive: true, force: true }));
-  await writeFile(join(folder, 'release.txt'), original.version);
-  await writeFile(join(folder, 'sha256.json'), JSON.stringify(original.sha256));
-  return folder;
-}
-
-function signed(models) {
+function signed() {
   const archives = {};
   for (const target of ['win32-x64', 'linux-x64']) {
-    archives[target] = { models, bytes: target.length, sha256: createHash('sha256').update(target).digest('hex') };
+    archives[target] = { bytes: target.length, sha256: createHash('sha256').update(target).digest('hex') };
   }
   const payload = JSON.stringify({ version, archives });
   return { payload, signature: sign(null, Buffer.from(payload), privateKey).toString('base64') };
@@ -51,20 +41,21 @@ function signed(models) {
 
 for (const [target, suffix] of [['win32-x64', 'win-x64.zip'], ['linux-x64', 'linux-x64.tar.gz']]) {
   test(target + ' checks Latest and downloads the signed tag after confirmation', async t => {
-    const folder = await installation(t);
+    const folder = await mkdtemp(join(tmpdir(), 'viewer-update-'));
+    t.after(() => rm(folder, { recursive: true, force: true }));
     const asset = join(folder, 'archive');
     const urls = [];
     t.mock.method(globalThis, 'fetch', async (url, options) => {
       assert.equal(options.redirect, 'follow');
       assert.equal(options.credentials, 'omit');
       urls.push(url);
-      return urls.length === 1 ? Response.json(signed(original)) : new Response(target);
+      return urls.length === 1 ? Response.json(signed()) : new Response(target);
     });
     let installed = false;
     const states = [];
     const updates = createUpdates({
       preference: join(folder, 'preference'), failure: join(folder, 'failure'),
-      feed: signedFeed({ target, models: folder, version: '0.90.build261217', publicKey }),
+      feed: signedFeed({ target, version: '0.90.build261217', publicKey }),
       stage: async (offer, signal, progress) => {
         await downloadArchive(offer, asset, signal, progress);
         return { install() { installed = true; } };
@@ -75,7 +66,7 @@ for (const [target, suffix] of [['win32-x64', 'win-x64.zip'], ['linux-x64', 'lin
     assert.equal(urls.length, 0);
     assert.equal((await updates.check()).status, 'available');
     assert.deepEqual(urls, [releases + '/latest/download/updates.json']);
-    assert.equal((await updates.download('app')).status, 'ready');
+    assert.equal((await updates.download()).status, 'ready');
     assert.equal(urls[1], releases + '/download/' + version + '/Miai-Riichi-Viewer-' + version + '-' + suffix);
     assert.equal(await readFile(asset, 'utf8'), target);
     assert.ok(states.includes('downloading'));
@@ -86,10 +77,9 @@ for (const [target, suffix] of [['win32-x64', 'win-x64.zip'], ['linux-x64', 'lin
 }
 
 test('current and newer installations do not downgrade and tampering fails verification', async t => {
-  const models = await installation(t);
-  const manifest = signed(original);
+  const manifest = signed();
   t.mock.method(globalThis, 'fetch', async () => Response.json(manifest));
-  const feed = installed => signedFeed({ target: 'linux-x64', publicKey, models, version: installed });
+  const feed = installed => signedFeed({ target: 'linux-x64', publicKey, version: installed });
   const signal = new AbortController().signal;
   assert.equal(await feed(version)(signal), null);
   assert.equal(await feed('0.92.build261217')(signal), null);
@@ -109,43 +99,63 @@ test('a changed or truncated download cannot be installed', async t => {
   }
 });
 
-
-for (const [name, bundle, confirm] of [
-  ['unchanged models', original, false],
-  ['new release', { ...original, version: '2612b' }, false],
-  ['changed weights under the same release', { ...original, sha256: { ...original.sha256, 4: 'c'.repeat(64) } }, true],
-]) {
-  test('automatic app updates with ' + name, async t => {
-    const folder = await installation(t);
-    const preference = join(folder, 'preference');
-    await writeFile(preference, 'true');
-    const manifest = signed(bundle);
-    t.mock.method(globalThis, 'fetch', async () => Response.json(manifest));
-    const staged = [], installed = [];
-    const updates = createUpdates({
-      preference, failure: join(folder, 'failure'),
-      feed: signedFeed({ target: 'linux-x64', models: folder, publicKey, version: '0.90.build261217' }),
-      stage: async offer => {
-        staged.push(offer.kind);
-        return { install() { installed.push(offer.kind); } };
-      },
-      notify: t.mock.fn(),
-    });
-    const state = await updates.start();
-    assert.equal(state.version, version);
-    assert.equal(state.modelVersion, bundle.version);
-    if (bundle === original) {
-      assert.equal(state.status, 'ready');
-      assert.deepEqual(staged, ['app']);
-    } else {
-      assert.equal(state.kind, 'models');
-      assert.equal(state.status, 'available');
-      assert.equal((await updates.download('app')).status, 'available');
-      assert.deepEqual(staged, []);
-      if (confirm) assert.equal((await updates.download('models')).status, 'ready');
-    }
-    assert.deepEqual(installed, []);
-    await updates.finish();
-    assert.deepEqual(installed, bundle === original ? ['app'] : confirm ? ['models'] : []);
+test('automatic updates stage the entire release on launch and install on exit', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'viewer-auto-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const preference = join(folder, 'preference');
+  await writeFile(preference, 'true');
+  const target = 'linux-x64';
+  t.mock.method(globalThis, 'fetch', async () => Response.json(signed()));
+  const events = [];
+  const updates = createUpdates({
+    preference, failure: join(folder, 'failure'),
+    feed: signedFeed({ target, version: '0.90.build261217', publicKey }),
+    stage: async offer => {
+      assert.equal(offer.version, version);
+      events.push('staged');
+      return { install() { events.push('installed'); } };
+    },
+    notify: state => events.push(state.status),
   });
-}
+  const state = await updates.start();
+  assert.equal(state.version, version);
+  assert.deepEqual(events, ['checking', 'downloading', 'staged', 'ready']);
+  await updates.finish();
+  assert.equal(events.at(-1), 'installed');
+});
+
+test('download preference persists, cancels only automatic downloads and keeps the offer', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'viewer-download-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const preference = join(folder, 'preference');
+  const saved = [];
+  const checks = t.mock.fn(async () => ({ version }));
+  const installed = [];
+  const updates = createUpdates({
+    preference, failure: join(folder, 'failure'), feed: checks,
+    write: (path, enabled) => {
+      assert.equal(path, preference);
+      saved.push(enabled);
+    },
+    stage: async (offer, signal) => {
+      if (saved.at(-1)) {
+        await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+      }
+      return { install() { installed.push(offer.version); } };
+    },
+    notify: t.mock.fn(),
+  });
+  assert.equal((await updates.start()).status, 'idle');
+  assert.equal(checks.mock.callCount(), 0);
+  assert.equal((await updates.check()).status, 'available');
+  const automatic = updates.automatic(true);
+  assert.equal((await updates.check()).status, 'downloading');
+  updates.automatic(false);
+  assert.equal((await automatic).status, 'available');
+  assert.deepEqual(saved, [true, false]);
+  assert.equal((await updates.download()).status, 'ready');
+  assert.equal((await updates.check()).status, 'ready');
+  assert.equal(checks.mock.callCount(), 1);
+  await updates.finish();
+  assert.deepEqual(installed, [version]);
+});

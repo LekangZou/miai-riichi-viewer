@@ -33,7 +33,7 @@ from websockets.sync.server import serve
 from miai.riichi.local.bot_connection import BotError, Connections, Endpoint, HELLO, discover, exchange
 from miai.riichi.local.bots import BotSession
 from miai.riichi.local.opponents import selected_opponent
-from miai.server.broker.messages import PROBE
+from miai.server.broker.schemas import PROBE
 from miai.server.broker.watchdog import WATCHDOG_EXIT, Watchdog
 
 
@@ -201,7 +201,7 @@ def test_timeout_retry_resends_the_recorded_hand_on_a_new_session():
     with listening(engine) as port:
         session = BotSession(Endpoint('miai', '127.0.0.1', port, 'test'), profile, session_id, Connections())
         owner = SimpleNamespace(model = SimpleNamespace(players = 4, library = library()), identity = None)
-        codec = BotCodec(owner, session)
+        codec = BotCodec(owner, session, owner.model.library.bots(4)[0])
         history = position()
         state = SimpleNamespace(settings = dict(SETTINGS, seat = 0),
                                 opening = dict(history[0], id = 0, num_players = 4, aka_flag = True),
