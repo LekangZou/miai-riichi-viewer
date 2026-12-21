@@ -30,12 +30,6 @@ import { checkout } from '../viewer.mjs';
 
 const fixture = fileURLToPath(new URL('./viewer_fixture.py', import.meta.url));
 
-async function observed(file) {
-  const until = Date.now() + 4000;
-  while (!existsSync(file) && Date.now() < until) await delay(10);
-  assert.ok(existsSync(file), file);
-}
-
 async function expectDeliveries(data, expected) {
   const file = join(data, 'delivered');
   const seen = () => existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : [];
@@ -155,6 +149,11 @@ test('switching tabs and replacing a link cancel the read without losing the nex
     executablePath: process.env.ELECTRON, cwd: checkout, chromiumSandbox: true,
     args: ['miai/riichi/local/main.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'],
   });
+  async function observed(file) {
+    const until = Date.now() + 4000;
+    while (!existsSync(file) && Date.now() < until) await delay(10);
+    assert.ok(existsSync(file), file);
+  }
   try {
     const page = await viewer.firstWindow();
     const input = page.locator('textarea');
@@ -219,28 +218,28 @@ async function openTestReview(t) {
 }
 
 test('the editor keeps the original in the open tab and shares only seat labels', { timeout: 30000 }, async t => {
-  const { page, data } = await openTestReview(t);
+  const { page } = await openTestReview(t);
   const source = '0123456789abcdef0123';
-  const checked = join(data, 'checked-edit.json');
+  const initialCheck = page.waitForRequest('**/api/edits/check');
   await page.goto(new URL(`/e?review=${source}&at=3`, page.url()).href);
   await page.waitForSelector('.header-original');
-  await page.waitForFunction(() => location.hash.startsWith('#d='));
-  const hash = new URL(page.url()).hash;
+  const { hash, search } = new URL(page.url());
+  assert.equal(search, '');
+  assert.ok(hash.startsWith('#d='));
   const shared = JSON.parse(inflateRawSync(Buffer.from(hash.slice(3), 'base64url')));
   assert.equal(shared.source, null);
   assert.deepEqual(shared.events[0].names, ['A', 'B', 'C', 'D']);
   assert.equal(await page.locator('.header-original').getAttribute('href'), `/r/${source}`);
-  await observed(checked);
-  rmSync(checked);
+  await initialCheck;
 
   // Names and a source in an incoming link stay out of both the automatic check and the next share.
   const incoming = structuredClone(shared);
   incoming.events[0].names = ['Iris', 'Rose', 'Reed', 'Lily'];
   incoming.source = source;
   const encoded = deflateRawSync(JSON.stringify(incoming)).toString('base64url');
+  const incomingCheck = page.waitForRequest('**/api/edits/check');
   await page.goto(new URL(`/e#d=${encoded}`, page.url()).href);
-  await observed(checked);
-  assert.deepEqual(JSON.parse(readFileSync(checked)).events, shared.events);
+  assert.deepEqual((await incomingCheck).postDataJSON().events, shared.events);
   await page.waitForFunction(expected => location.hash === expected, hash);
   assert.equal(await page.locator('.header-original').count(), 0);
 });

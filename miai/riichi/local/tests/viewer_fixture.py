@@ -103,8 +103,7 @@ async def review(id: str) -> dict:
 
 
 @app.post('/api/edits/check')
-async def check_edit(request: Request) -> dict:
-    (data / 'checked-edit.json').write_text(json.dumps(await request.json()))
+async def check_edit() -> dict:
     return dict(conflict = None)
 
 
