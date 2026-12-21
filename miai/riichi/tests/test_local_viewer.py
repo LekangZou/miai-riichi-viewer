@@ -26,7 +26,7 @@ import json
 import os
 import socket
 import sqlite3
-from threading import Barrier
+from threading import Barrier, Event
 import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -35,6 +35,7 @@ from fastapi.testclient import TestClient
 import httpx
 import pytest
 
+from miai.riichi.tests.test_local_bots import HELLO, PROFILE, choice_engine, listening, receive
 from miai.riichi.tests.table_fakes import fixed_branch_deal
 from miai.requests.middleware import RequestLogMiddleware
 from miai.riichi.local.records import LocalSender
@@ -410,6 +411,48 @@ def test_desktop_owner_receives_the_local_viewer_only_after_listening(viewer_ser
                         await writer.wait_closed()
             assert server.should_exit
     asyncio.run(run())
+
+
+def test_desktop_exit_interrupts_catalog_before_http_drain(viewer_server, tmp_path):
+    seen = Event()
+    release = Event()
+
+    def peer(ws):
+        assert receive(ws) == HELLO
+        seen.set()
+        release.wait(8)
+
+    async def run(bot):
+        owner, child = socket.socketpair()
+        with owner, child, viewer_server() as (game, _):
+            pipes = child.fileno(), child.fileno()
+            server = desktop_server(game, pipes, 0)
+            with bound_socket(pipes, 0) as listener:
+                serving = asyncio.create_task(server.serve(sockets = [listener]))
+                reader, writer = await asyncio.open_connection(sock = owner)
+                port = int.from_bytes(await reader.readexactly(2), 'big')
+                assert await reader.readexactly(1) == b'R'
+                slot = dict(protocol = 'miai', model = 'test', host = '127.0.0.1', port = bot)
+                revision = save_models(tmp_path, 4, [entry(slot, ['play'])])
+                body = dict(revision = revision, index = 0, request = dict(
+                    mode = '1h-3b', east = False, single = True, style = 'custom', display_name = 'P'))
+                async with httpx.AsyncClient(trust_env = False) as client:
+                    call = asyncio.create_task(client.post(f'http://127.0.0.1:{port}/api/local/rooms', json = body))
+                    try:
+                        assert await asyncio.to_thread(seen.wait, 3)
+                        writer.close()
+                        await writer.wait_closed()
+                        call.cancel()
+                        await asyncio.gather(call, return_exceptions = True)
+                        await asyncio.wait([serving], timeout = 3)
+                        assert serving.done()
+                    finally:
+                        writer.close()
+                        release.set()
+                        await serving
+
+    with listening(peer) as bot:
+        asyncio.run(run(bot))
 
 
 def receipt_result(page, response):
@@ -814,3 +857,154 @@ def test_selected_reviewer_commits_only_with_the_job(local_page, monkeypatch, ki
         committed.assert_called_once()
     with local_page() as page:
         assert page.app.state.reviews.engines.engine(job) == LocalBot('B')
+
+
+@pytest.mark.parametrize('players', [3, 4])
+def test_external_table_uses_local_rules_for_each_seat(local_page, players, tmp_path):
+    profile = dict(PROFILE, players = players, policy = 'choice')
+    streams = []
+    closed = Barrier(players, timeout = 4)
+
+    def peer(ws):
+        stream = []
+        streams.append(stream)
+        choice_engine(ws, profile, stream.extend, disconnect = False)
+        if stream:
+            closed.wait()
+
+    with listening(peer) as port, local_page() as page:
+        slot = dict(protocol = 'miai', model = 'test', host = '127.0.0.1', port = port)
+        revision = save_models(tmp_path, players, [entry(slot, ['play'])])
+        opened = receipt_result(page, page.post('/api/local/rooms', json = dict(
+            revision = revision, index = 0, request = dict(
+                mode = f'1h-{players - 1}b', east = False, single = True, style = 'custom', display_name = 'P'))))
+        steps = play_the_hand(page, opened['room_id'], opened['your_token'])
+        assert steps[-1]['view']['over']
+        closed.wait()
+        assert sum(bool(stream) for stream in streams) == players - 1
+    assert not list((tmp_path / 'logs' / 'faults').rglob('*.json'))
+
+
+def test_edited_review_keeps_its_own_source(local_page):
+    with local_page() as page:
+        log = json.loads(SAMPLES[1].read_bytes())
+        log['log'] = log['log'][:1]
+        sources = []
+        for mode in ('balanced', 'first'):
+            route, record = finished_review(page, page.post('/api/reviews', json = dict(log = log, seat = 0, mode = mode)))
+            sources.append(route.rsplit('/', 1)[-1])
+        from riichi_runtime.game.mjai_events import private
+
+        events = [private(e, 0) for e in record['events'][:3]]
+        drawn = events[-1]['pai']
+        events[-1].update(tehai_seat = 0, tehai_drawn = drawn, tehai = [*events[1]['tehais'][0], drawn])
+        routes = {}
+        for source, focus in [(sources[0], 2), (sources[1], 2), (None, 2), (None, 1), (sources[0], 2)]:
+            body = dict(events = events, source = source, seat = 0, east = record['east'],
+                        names = list('ABCD'), mode = 'balanced', focus = focus, results = [])
+            route, result = finished_review(page, page.post('/api/edits/review', json = body))
+            assert result['edited']['review'] == source
+            assert result['edited']['focus'] == focus
+            assert routes.setdefault((source, focus), route) == route
+        assert len(set(routes.values())) == 4
+    with local_page() as page:
+        for (source, focus), route in routes.items():
+            origin = page.get(route).json()['review']['edited']
+            assert (origin['review'], origin['focus']) == (source, focus)
+
+
+@pytest.mark.parametrize('library_first', [True, False])
+def test_table_and_import_keep_their_own_bot_seats(local_page, tmp_path, library_first):
+    with local_page() as page:
+        revision = save_models(tmp_path, 4, [entry(dict(protocol = 'integrated'), ['play', 'review'], 'balanced')])
+        opened = receipt_result(page, page.post('/api/local/rooms', json = dict(
+            revision = revision, index = 0, request = dict(
+                mode = '1h-3b', east = False, single = True, style = 'balanced', display_name = 'P'))))
+        code, token = opened['room_id'], opened['your_token']
+        assert play_the_hand(page, code, token)[-1]['view']['over']
+        header = page.app.state.tables.store.get(code).header
+        log = json.loads((tmp_path / 'library' / 'games' / (header['log_id'] + '.json')).read_bytes())
+        original = header['review_input']
+        request = dict(log = log, seat = original['seat'], mode = original['mode'])
+        submissions = [
+            ('/api/local/reviews', dict(revision = revision, index = 0, request = request), []),
+            (f'/api/rooms/{code}/review', dict(player_token = token), original['miai_seats']),
+        ]
+        assert len(original['miai_seats']) == 3
+        routes = set()
+        for path, body, seats in submissions if library_first else reversed(submissions):
+            route, result = finished_review(page, page.post(path, json = body))
+            assert result['miai_seats'] == seats
+            routes.add(route)
+        assert len(routes) == 2
+
+
+@pytest.mark.parametrize('destination', [viewer.MAIN, viewer.EDIT])
+def test_desktop_progress_counts_only_jobs_for_the_same_reader(local_page, destination):
+    from miai.riichi.local.bot_connection import Endpoint
+    from miai.riichi.local.opponents import LocalBot, Opponent
+    from miai.riichi.messages import Kind
+    from miai.riichi.prepare_inputs import GENERAL, INTERACTIVE
+
+    remote = Opponent(Endpoint('miai', '127.0.0.1', 1, 'test'), PROFILE)
+    queue, source = (GENERAL, 'pasted') if destination == viewer.MAIN else (INTERACTIVE, 'edited')
+    with local_page() as page:
+        reviews = page.app.state.reviews
+        # Leave the jobs in preparation without publishing them so the same backlog is visible to every read.
+        with reviews.jobs.database.write_transaction() as conn:
+            for at, (key, engine, seconds) in enumerate([
+                ('a', remote, 20.), ('b', None, 5.), ('c', remote, 3.), ('d', LocalBot('B'), 2.),
+            ], 1):
+                job = key * 20
+                assert reviews.jobs.admit_in(conn, job, queue, Kind.PREPARE, accepted_at = at,
+                    final_destination = destination, capacity = 8, mode = 'balanced' if engine is None else 'custom',
+                    source = source, client = None, seat = 0, events = None, expected_seconds = seconds)
+                if engine is not None:
+                    viewer.Bindings.assign_in(conn, 'review/' + job, engine)
+        for key, ahead, remaining in [('b', 0, 0.), ('c', 1, 20.), ('d', 1, 5.)]:
+            progress = reviews.progress(key * 20, now = 10.)
+            assert (progress['ahead'], progress['estimate'] - progress['elapsed']) == (ahead, remaining)
+
+
+@pytest.mark.parametrize('editor', [False, True])
+def test_local_review_finishes_while_external_bot_is_waiting(local_page, tmp_path, editor):
+    waiting, resume = Event(), Event()
+    profile = dict(PROFILE, players = 4, roles = ['review'], policy = 'choice')
+
+    observations = []
+
+    def observe(events):
+        observations.extend(events)
+        waiting.set()
+        assert resume.wait(12)
+
+    def peer(ws):
+        choice_engine(ws, profile, observe, disconnect = False)
+
+    with listening(peer) as port, local_page() as page:
+        slot = dict(protocol = 'miai', model = 'test', host = '127.0.0.1', port = port)
+        revision = save_models(tmp_path, 4, [entry(slot, ['review'])])
+        if editor:
+            path = '/edits/review'
+            body = dict(seat = 0, events = position(), east = True, source = None, names = list('ABCD'), focus = 2, results = [])
+        else:
+            path = '/reviews'
+            log = json.loads(SAMPLES[1].read_bytes())
+            log['log'] = log['log'][:1]
+            body = dict(seat = 0, log = log)
+        remote = page.post('/api/local' + path, json = dict(revision = revision, index = 0, request = dict(body, mode = 'custom')))
+        try:
+            assert waiting.wait(3), remote.text
+            _, local = finished_review(page, page.post('/api' + path, json = dict(body, mode = 'balanced')))
+            assert local['mode'] == 'balanced'
+        finally:
+            resume.set()
+        _, external = finished_review(page, remote)
+        assert external['decisions']
+        for decision in external['decisions']:
+            assert sum(o['p'] for o in decision['options']) == 1 and decision['options'][0]['p'] == 1
+        for event in observations:
+            if event['type'] == 'start_kyoku':
+                assert all(set(hand) == {'?'} for hand in event['tehais'][1:])
+            if event['type'] == 'tsumo' and event['actor'] != 0:
+                assert event['pai'] == '?'

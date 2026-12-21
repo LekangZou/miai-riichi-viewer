@@ -54,6 +54,7 @@ from miai.riichi.server.app import PLAYER_PATHS, create_app
 from miai.server.spa import mount_spa
 from miai.riichi.table_worker import TableCommandHandler, table_resources
 from miai.riichi.worker.pools import ReviewModel, analysis_pool, assemble_review_model, preparation_pool
+from miai.riichi.worker.stage_messages import MAIN, EDIT
 from miai.riichi.worker.records import TenhouRecords, fetch_worker
 from miai.riichi.tenhou import TenhouLink
 from miai.riichi.worker.tenhou_mjlog import fetch_mjlog
@@ -61,6 +62,7 @@ from miai.server.broker.events import JobEvents
 from miai.server.broker.jobs import JobTable
 from miai.server.broker.local import LocalClient
 from miai.server.broker.runtime import Game, Runtime
+from miai.server.broker.schemas import Schemas
 from miai.server.broker.topology import Topology
 from miai.server.broker.worker import ConsumerProcess
 from miai.server.faults import Faults
@@ -86,6 +88,45 @@ class LocalSeats(MiaiSeats):
         self.check(kind, requested, tables = len(seats))
 
 
+def external_review_sql(job: Literal['jobs.id', 'local_deliveries.message_id', '?']) -> str:
+    """Progress and delivery select the same reader from the immutable engine binding."""
+    return f"""EXISTS (SELECT 1 FROM desktop_opponents
+                       WHERE seat = 'review/' || {job} AND json_type(binding, '$.endpoint') = 'object')"""
+
+
+class DesktopJobs(JobTable):
+    @staticmethod
+    def ahead_condition(target: dict) -> tuple[str, tuple]:
+        ahead, values = JobTable.ahead_condition(target)
+        same_reader = f"{external_review_sql('jobs.id')} = {external_review_sql('?')}"
+        return f"({ahead}) AND {same_reader}", (*values, target['id'])
+
+
+class DesktopClient(LocalClient):
+    # Separate readers, one durable queue. Reopening a profile uses the same
+    # immutable binding even if delivery was interrupted before acknowledgement.
+    external = {queue: 'external/' + queue for queue in (MAIN, EDIT)}
+
+    def __init__(self, db: Database, topology: Topology, *, events: JobEvents, schemas: Schemas):
+        super().__init__(db, topology, events = events, schemas = schemas)
+        self.wake.update({name: asyncio.Event() for name in self.external.values()})
+
+    def notify(self, queue: str) -> None:
+        super().notify(queue)
+        if queue in self.external:
+            super().notify(self.external[queue])
+
+    def next_id(self, conn: sqlite3.Connection, queue: str) -> sqlite3.Row | None:
+        remote = queue in self.external.values()
+        if remote:
+            queue = queue.removeprefix('external/')
+        elif queue not in self.external:
+            return super().next_id(conn, queue)
+        external = external_review_sql('local_deliveries.message_id')
+        return conn.execute(f'''SELECT id FROM local_deliveries WHERE queue = ? AND {external} = ?
+                                ORDER BY priority DESC, id LIMIT 1''', (queue, remote)).fetchone()
+
+
 class LocalRooms(InProcessNotifications):
     def __init__(self, client: LocalClient) -> None:
         super().__init__()
@@ -109,7 +150,7 @@ async def sweep_seats(storage: dict, opponents: TableOpponents, database: Databa
 
 
 @asynccontextmanager
-async def workers(runtime: Runtime, client: LocalClient, rooms: LocalRooms, storage: dict,
+async def workers(runtime: Runtime, client: DesktopClient, rooms: LocalRooms, storage: dict,
                   analysis: ReviewModel, seats: SeatModel, engines: Engines, admission: MiaiSeats) -> AsyncIterator[None]:
     game = runtime.games['riichi']
     tables = Runtime({'riichi': Game(game.settings, None, game.faults)}, runtime.topology, runtime.events, runtime.schemas)
@@ -136,10 +177,13 @@ async def workers(runtime: Runtime, client: LocalClient, rooms: LocalRooms, stor
 
             map_hands(warm, samples(first_hand = True))
 
-        for pool, warm_up in (('review', warm_review), ('edit', None)):
-            await start(await stack.enter_async_context(analysis_pool(
+        for pool, queue, warm_up in (('review', MAIN, warm_review), ('edit', EDIT, None)):
+            process = await stack.enter_async_context(analysis_pool(
                 runtime, client, worker, pool_name = pool, model = analysis, warm_up = warm_up,
-                make_handlers = partial(DesktopHandlers, engines = engines))))
+                make_handlers = partial(DesktopHandlers, engines = engines)))
+            await start(process)
+            # A bot awaiting a network reply must never own the local model's slot.
+            await process.consumers.subscribe_separately(queue, client.external[queue])
         logs = GameLogs(Path(game.settings["game_log_dir"]))
         sources = stack.enter_context(closing(GameSources(Path(game.settings["database"]), logs)))
         records = TenhouRecords(fetch_tenhou = fetch_tenhou, sources = sources,
@@ -179,10 +223,10 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
     faults = Faults(config['faults_dir'], service = 'riichi', request_log = sender)
     events = JobEvents(sender, faults, topology, classifiers = {'riichi': RIICHI.classify}, schemas = RIICHI.schemas)
     with ExitStack() as stack:
-        jobs = JobTable(config['database'])
+        jobs = DesktopJobs(config['database'])
         stack.callback(jobs.close)
         runtime = Runtime({'riichi': Game(config, jobs, faults)}, topology, events, RIICHI.schemas)
-        client = LocalClient(jobs.database, topology, events = events, schemas = RIICHI.schemas)
+        client = DesktopClient(jobs.database, topology, events = events, schemas = RIICHI.schemas)
         rooms = LocalRooms(client)
         storage = {origin: MemoryStorage() for origin in ORIGINS}
         # The application owns native handles outside every consumer and Action request.
@@ -198,7 +242,8 @@ def application(config: dict, sender: LocalSender, frontend: Path) -> Iterator[G
         config['seat_dir'].mkdir(exist_ok = True)
 
         admission = LocalSeats(capacity = seat_model.admission.internal_capacity, storage = storage)
-        engines = Engines(config['comparisons'], Bindings(jobs.database), Connections(), sender.request_id)
+        engines = Engines(config['comparisons'], Bindings(jobs.database), catalog_connections = Connections(),
+                          connections = Connections(), new_id = sender.request_id)
 
         engines.sync_catalog(analysis.library)
 

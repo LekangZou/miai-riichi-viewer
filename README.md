@@ -14,6 +14,8 @@ The inference engine and model weights are available in [Mikiri](https://github.
 
 You can paste a game log and select a seat as soon as the desktop window opens. The model list appears when the app is ready to review or play.
 
+Opening Settings checks GitHub for a new release. Choose **Download** to update the app and its built-in models together. **Download updates automatically** also checks at startup. Updates install on exit.
+
 ## Open a Mahjong Soul game
 
 Paste a Mahjong Soul replay link into the review form. The desktop app sends the extracted link to [riichi.miai.moe](https://riichi.miai.moe/) and saves the returned game to your local library. If the link identifies a player, the form selects their seat. You can change the seat before starting a review.

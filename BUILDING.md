@@ -102,7 +102,7 @@ The Linux port test needs `127.0.0.1:17867` free to seed a temporary profile. It
 
 ## Publishing desktop updates
 
-The Windows and Linux builds update the application and its three bundled models together. Settings checks the signed `updates.json` asset of the [latest stable GitHub release](https://github.com/nanomena/miai-riichi-viewer/releases/latest). After confirmation the app downloads the archive for that exact tag and platform. It verifies the size and SHA-256 before unpacking. A finished download installs when the last window closes and the local server exits. Automatic checks and downloads on launch are opt-in.
+Ship the latest model weights with each Windows and Linux release. The application and its bundled models share one signed archive per platform. Opening Settings checks the signed `updates.json` asset of the [latest stable GitHub release](https://github.com/nanomena/miai-riichi-viewer/releases/latest). Select **Download** to get the available release. Automatic downloads are off by default. Enable **Download updates automatically** to download an available release and check for new releases at startup. Existing download preferences carry over. The app verifies the archive size and SHA-256 before unpacking. A finished download installs when the last window closes and the local server exits.
 
 Keep the application in its own writable directory. The old program remains in a sibling `.miai-*` directory after the swap. If needed, close the app and restore the previous program from that directory. User data stays separate.
 
