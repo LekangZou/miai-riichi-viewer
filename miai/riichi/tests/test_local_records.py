@@ -18,9 +18,12 @@
 
 import asyncio
 import json
+import tomllib
+from types import SimpleNamespace
 
 from fastapi import FastAPI, Request
 import httpx
+import pytest
 
 from miai.requests.middleware import facts, RequestLogMiddleware
 from miai.requests.store import RequestStore
@@ -28,9 +31,19 @@ from miai.riichi.action_inputs import MJAI_HISTORY
 from miai.riichi.local.records import LocalSender, logging_to
 from miai.server.action_follow import CallHistory, FollowStats
 from miai.server.faults import Faults
+from miai.server.revision import ROOT
 
 
-def test_diagnostics_keep_route_templates_and_action_statistics(tmp_path):
+@pytest.mark.parametrize("free_delta, expected", [
+    (0, dict(answered = 2, followed = 1, departed = 1)),
+    (-1, dict(answered = None, followed = None, departed = None)),
+])
+def test_diagnostics_keep_route_templates_and_action_statistics(tmp_path, monkeypatch, free_delta, expected):
+    # Check both sides of the diagnostics threshold independently of the runner's disk.
+    with (ROOT / "miai/deploy.toml").open("rb") as stream:
+        reserve = tomllib.load(stream)["requests"]["free_disk_bytes"]
+    usage = SimpleNamespace(free = reserve + free_delta)
+    monkeypatch.setattr("miai.riichi.local.records.shutil", SimpleNamespace(disk_usage = lambda path: usage))
     root = tmp_path / 'logs' / 'requests'
     now = 1800000000
     sender = LocalSender(clock = lambda: now)
@@ -54,7 +67,7 @@ def test_diagnostics_keep_route_templates_and_action_statistics(tmp_path):
         async with logging_to(root, sender), httpx.AsyncClient(
                 transport = httpx.ASGITransport(app = app), base_url = 'http://viewer') as client:
             response = await client.post('/api/reviews/private-id/simulate?url=private-link',
-                headers = {'X-Miai-Proof': 'private-proof', 'X-Miai-Receipt': 'private-receipt', 'User-Agent': 'private-agent'},
+                headers = {'X-Human-Check': 'altcha private-proof', 'X-Miai-Receipt': 'private-receipt', 'User-Agent': 'private-agent'},
                 json = dict(log = ['private-game'], player_token = 'private-token'))
             assert response.json()['log'] == ['private-game'] and response.headers['x-request-id']
             start = dict(type = 'start_game', id = 0, num_players = 3, aka_flag = True, names = ['private-name'])
@@ -75,7 +88,7 @@ def test_diagnostics_keep_route_templates_and_action_statistics(tmp_path):
     assert row['route'] == '/api/reviews/{review}/simulate' and 'request' not in row and 'response' not in row
     assert CallHistory(store, 'riichi').read(now + 1).counts() == dict(calls = 3, addresses = 1)
     report = FollowStats(store, 'riichi', MJAI_HISTORY).compute(now + 1)
-    assert report.counts() == dict(answered = 2, followed = 1, departed = 1)
+    assert report.counts() == expected
 
 
 def test_full_log_preserves_existing_files_and_drains_on_shutdown(tmp_path):
@@ -105,7 +118,6 @@ def test_disk_full_does_not_stop_the_viewer_or_replace_old_diagnostics(tmp_path,
 
 
 def test_socket_capture_only_records_the_local_route_and_counts():
-    from types import SimpleNamespace
     from unittest.mock import AsyncMock
 
     async def run(accepted):
