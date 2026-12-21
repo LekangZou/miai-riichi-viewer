@@ -37,10 +37,11 @@ export const portraitReviewTracks = (height: number) => `${TABLE}px ${PORTRAIT_C
 
 // A portrait editor's two columns are each ruled in three: a line (the status, the tabs' switch); the open tab's half,
 // six of the palette's ten lines on the left and four on the right; then two lines of declarations on the left and
-// the controls' four on the right. Nine lines each.
+// the controls' four on the right. Nine lines each. The column is as tall as the review's own tracks under the table
+// for five lines, so the analysis of a position keeps the controls where the editor has them.
 export const PALETTE_LINES = 10;
 export const PALETTE_SPLIT = 6;
-const COLUMN = LINE + RULE + 2 * 3 + (PALETTE_LINES - PALETTE_SPLIT) * LINE + FOOT; // 3 over the palette's first line and under its last
+const COLUMN = (1 + PALETTE_LINES - PALETTE_SPLIT) * LINE + ATTACK_FOOT + FOOT; // the first line holds its own rule; 3 over the palette's first line and under its last
 export const EDITOR_PORTRAIT = { height: BELOW_TABLE + COLUMN };
 export const portraitEditorTracks = `${TABLE}px ${COLUMN}px`;
 
