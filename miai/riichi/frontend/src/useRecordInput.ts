@@ -24,7 +24,7 @@ import { canReadLink, logPlayers, pastedKind, pastedLog, pastedReview } from './
 import type { Players, TenhouLog } from './review/review';
 
 type Tab = 'play' | 'review';
-type OpenReview = (path: string, signal: AbortSignal) => void | Promise<{ log: TenhouLog; seat: number }>;
+export type OpenReview = (path: string, signal: AbortSignal) => void | Promise<{ log: TenhouLog; seat: number }>;
 
 /** Both forms own exactly one read. Opening a review navigates on the site and imports its game on desktop. */
 export function useRecordInput(initial: Tab, check: RequestCheck, services: RequestCheck['services'],
