@@ -210,7 +210,7 @@ export const zhHant: RiichiStrings = {
   conflictCopies: (tile: string, limit: number) => `${tile}最多只有${limit}張：改掉其中一張`,
   conflictHand: '手裡沒有這張牌：把它加進手牌',
   conflictTurn: '還沒輪到自家：接著填牌河',
-  conflictCall: '這次鳴牌和那張捨牌對不上：在左邊改選鳴法',
+  conflictCall: '這次鳴牌和那張捨牌對不上：改選鳴法',
   conflictRiichi: '立直的這家有副露：刪去副露，或取消立直',
   conflictRiichiPending: '立直宣言牌還沒選：選一張牌，或再按一次立直',
   conflictNoten: '自家立直了，手牌卻沒有聽牌：改手牌，或取消立直',

@@ -17,12 +17,13 @@
 import { useEditorKeys } from '../editor/useEditorKeys';
 import { useEditorState } from '../editor/useEditorState';
 import { useEditorAnalysis } from '../editor/useEditorAnalysis';
-import { EditorPalette } from '../editor/EditorPalette';
+import { EditorPalette, PaletteActions, PaletteTiles } from '../editor/EditorPalette';
+import { PairSwitch } from './PlayerSwitch';
 import type { Choice } from '../editor/EditorPalette';
 import React from 'react';
 import { CanvasFrame, ErrorBubble, GamePaneHeader, useErrorText, usePlayerErrorText, useStrings } from '@miai/ui';
-import type { PlayerErrorCode } from '@miai/ui';
-import { ATTACK_ROWS, DEFENCE_ROWS, EDITOR_PORTRAIT } from '../review/roomLayout';
+import type { CanvasLayout, PlayerErrorCode } from '@miai/ui';
+import { EDITOR_PORTRAIT, PALETTE_LINES, PALETTE_SPLIT, portraitEditorTracks, portraitReviewTracks, roomRows } from '../review/roomLayout';
 import { AttackPanel, DecisionBoard, DecisionZoom, DefencePanel, MiaiCard, useDecisionView } from '../review/DecisionView';
 import { getReview } from '../api';
 import { useEditorCheck } from '../editor/editorCheck';
@@ -37,7 +38,7 @@ import {
   sameTarget, seatLines, seen, setCut as setCutAt, settleDraw, stepSeatWind, setTile, stateOf, streamOf,
   rulesOf, tilesAt, turnStepOf, waitsOnClaim,
 } from '../editor/editor';
-import { EditorControls, RoundTable } from '../editor/EditorPanels';
+import { EditorControls, RoundFields, RoundScores } from '../editor/EditorPanels';
 import type { ConflictReason, Discard, Position, Step as PlayStep, Target } from '../editor/editor';
 import { strings } from '../i18n';
 import type { RiichiStrings } from '../i18n';
@@ -168,13 +169,21 @@ function OpenedPosition(props: {
       </CanvasFrame>
     );
   }
-  return <CanvasFrame portrait={EDITOR_PORTRAIT}><Editor initial={position} navigate={props.navigate} analysed={null} declaring={false} onPosition={props.onPosition} /></CanvasFrame>;
+  return (
+    <CanvasFrame portrait={EDITOR_PORTRAIT}>
+      {layout => <Editor layout={layout} tab="position" initial={position} navigate={props.navigate} analysed={null} declaring={false} onPosition={props.onPosition} />}
+    </CanvasFrame>
+  );
 }
 
+/** A portrait editor's two tabs: the palette, or the round. */
+type Tab = 'position' | 'round';
+
 /** The editor on a position. `analysed` is an analysis already made for it, shown at once (the debug page's), and
- *  `declaring` its riichi already looked into; `onPosition` hears every position the editor stands on. */
-export function Editor(props: { initial: Position; navigate: (path: string) => void; analysed: Review | null; declaring: boolean;
-  onPosition: (p: Position) => void }): JSX.Element {
+ *  `declaring` its riichi already looked into; `onPosition` hears every position the editor stands on. A portrait
+ *  `layout` opens `tab` first. */
+export function Editor(props: { layout: CanvasLayout; tab: Tab; initial: Position; navigate: (path: string) => void; analysed: Review | null;
+  declaring: boolean; onPosition: (p: Position) => void }): JSX.Element {
   const t = useStrings(strings);
   const errorText = useErrorText();
   const playerErrorText = usePlayerErrorText();
@@ -198,6 +207,7 @@ export function Editor(props: { initial: Position; navigate: (path: string) => v
   const [choosing, setChoosing] = React.useState<Choice | null>(null);
   // The next discard's cut, at a "?".
   const [cutNext, setCutNext] = React.useState(false);
+  const [tab, setTab] = React.useState(props.tab);
   const leave = () => { result.leave(); ui.leave(); setChoosing(null); };
   // Every edit ends with the draw slot settled: a tile set aside there is drawn once play reaches the viewer's turn.
   const edit: typeof state.edit = (next, target, options) => {
@@ -359,7 +369,11 @@ export function Editor(props: { initial: Position; navigate: (path: string) => v
     let copies = -1;
     return { kind: 'hand', index: displayed.findIndex(tile => tile === name && (copies += 1) === nth) };
   };
-  const frame = (target: Target | null) => { setSelected(target); setChoosing(null); setCutNext(false); setNotice(null); };
+  // A place framed is one to fill: a portrait editor opens the palette for it.
+  const frame = (target: Target | null) => {
+    setSelected(target); setChoosing(null); setCutNext(false); setNotice(null);
+    if (target !== null) setTab('position');
+  };
   // A river tile double-clicked: back to the moment it was discarded, the frame on it.
   const jumpTo = (at: number) => {
     if (at === NEXT_AT || view.play[at]?.kind !== 'discard') return;
@@ -427,68 +441,118 @@ export function Editor(props: { initial: Position; navigate: (path: string) => v
   // the analysis shows, the table has no slot to fill.
   const policy = analysed !== null && policyOnly(analysed.review);
   const shownNames = seatsOf(rules.players).map(relName);
-  return (
-    <div className={`rr-room review editor${policy ? ' policy-only' : ''}`}>
-      {analysed !== null ? (
-        !policy && <DefencePanel count={DEFENCE_ROWS} at={analysed} ui={ui} />
-      ) : <EditorPalette p={p} focus={focus} place={place} counts={counts} seats={seats} choosing={choosing} setChoosing={setChoosing}
-          cutNext={cutNext} cutAt={cutAt} pickAll={pickAll} deletable={deletable} del={del} undo={undoAction}
-          edit={edit} cutBy={cutBy} relName={relName} />}
-
-      <div className="game-table">
-        <GamePaneHeader brand={t.brand} connected onHome={() => props.navigate('/')}
-          links={[
-            ...(analysed !== null && analysed.review.edited?.belief ? [{ label: t.editHistory, value: t.editOwnDraws }] : []),
-            ...(p.source ? [{ label: t.edited, value: <a href={`/r/${p.source}`} className="header-original"
-              onClick={e => { e.preventDefault(); props.navigate(`/r/${p.source}`); }}>{t.original}</a> }] : []),
-          ]} />
-        <div className="table-area" ref={tableArea} onClick={ev => {
-          if (!analysing && !(ev.target as Element).closest('button')) frame(null);
-        }}>
-          {analysed !== null ? <DecisionBoard at={analysed} ui={ui} names={shownNames} models={oddsAt(models, analysed.decision?.at ?? null)} open={false} />
-            : <Board sorted={false} state={st} viewer={viewer} names={shownNames} decision={null} models={[]} open={false} hover={ui.hover} onHover={ui.setHover} edit={boardEdit} />}
-        </div>
+  const { portrait } = props.layout;
+  const rows = roomRows(props.layout);
+  const statusLine = status !== null && <p className={status.bad ? 'edit-conflict' : 'edit-hint'}>{status.text}</p>;
+  // Keyed, since the table stands at another place among its siblings under a portrait editor: one element throughout.
+  const table = (
+    <div className="game-table" key="table">
+      <GamePaneHeader brand={t.brand} connected onHome={() => props.navigate('/')}
+        links={[
+          ...(analysed !== null && analysed.review.edited?.belief ? [{ label: t.editHistory, value: t.editOwnDraws }] : []),
+          ...(p.source ? [{ label: t.edited, value: <a href={`/r/${p.source}`} className="header-original"
+            onClick={e => { e.preventDefault(); props.navigate(`/r/${p.source}`); }}>{t.original}</a> }] : []),
+        ]} />
+      <div className="table-area" ref={tableArea} onClick={ev => {
+        if (!analysing && !(ev.target as Element).closest('button')) frame(null);
+      }}>
+        {analysed !== null ? <DecisionBoard at={analysed} ui={ui} names={shownNames} models={oddsAt(models, analysed.decision?.at ?? null)} open={false} />
+          : <Board sorted={false} state={st} viewer={viewer} names={shownNames} decision={null} models={[]} open={false} hover={ui.hover} onHover={ui.setHover} edit={boardEdit} />}
       </div>
-
+    </div>
+  );
+  const foot = (
+    <div className="side-foot">
+      {check.slot}
+      {requestError !== null && <ErrorBubble text={requestError} above className="branch-error" />}
+      <EditorControls p={p} models={analysed !== null ? selectedModels : null} onPreview={preview} analysable={analysable} filling={submission?.status === 'waiting' ? submission.fill : null} onGame={q => edit(q, null)}
+        turn={{ back: going(-1), on: going(1) }}
+        stops={stops} frame={frame} selection={result.selection} decisionAt={analysed?.attack?.at ?? null}
+        undo={undoAction} redo={state.canRedo ? redo : null}
+        onClearHand={view.hand.every(tile => tile === EMPTY) && view.drawn === EMPTY && p.drawSlot === null ? null
+          : () => { setHandOrder(null); edit(clearHand(p), { kind: 'hand', index: 0 }); }}
+        onClearPlay={view.play.length === 0 && !view.riichiNext ? null
+          : () => edit(clearPlay(p), { kind: 'next' }, { notice: t.editPlayCleared })}
+        onCheckAgain={checked.status === 'failed' && !busy ? checked.retry : null}
+        onAnalyse={() => void submit()} onEdit={() => { result.leave(); ui.leave(); }} />
+    </div>
+  );
+  // The analysis stands as a review's decision does, in the review room's own places.
+  if (analysed !== null) {
+    return (
+      <div className={`rr-room review editor playing${policy ? ' policy-only' : ''}`} style={portrait ? { gridTemplateRows: portraitReviewTracks(props.layout.height) } : undefined}>
+        {!policy && <DefencePanel count={rows.defence} at={analysed} ui={ui} />}
+        {table}
+        <div className="side-col">
+          {!policy && <AttackPanel count={rows.attack} at={analysed} ui={ui} />}
+          <div className="side-panel controls">
+            {models !== null ? <MiaiCard name={models.current.name} at={analysed} ui={ui} />
+              : <div className="dcard edit-status" role="status">{statusLine}</div>}
+            {foot}
+          </div>
+        </div>
+        <DecisionZoom ui={ui} />
+      </div>
+    );
+  }
+  const palette = { p, focus, place, counts, seats, choosing, setChoosing, cutNext, cutAt, pickAll, deletable, del, undo: undoAction, edit, cutBy, relName };
+  const onRound = (q: Position, merge?: string) => edit(q, null, { merge });
+  const fields = (
+    <RoundFields p={p} onChange={onRound} onSeat={by => {
+      // Openings are kept by the dealer's seat relative to the viewer.
+      const n = rules.players;
+      const dealer = (n - seatWindOf(p)) % n;
+      remembered.current.set(dealer, openingTurn(p));
+      const q = stepSeatWind(p, by, remembered.current.get((dealer + (by === 1 ? n - 1 : 1)) % n) ?? null);
+      const turn = openingTurn(q).events;
+      const discard = turn.find(e => e.type === 'dahai');
+      edit(q, by === 1 && discard?.pai === EMPTY ? { kind: 'step', k: 0 }
+        : !discard && turn[0]?.actor === q.seat ? { kind: 'drawn' } : null);
+    }} />
+  );
+  const scores = <RoundScores p={p} name={relName} onChange={onRound} />;
+  const leaveHand = () => { if (inHand(selected)) setSelected(null); };
+  // Under a portrait table two panels stand side by side, each ruled in three: a strip (the status, the switch between
+  // the tabs), the open tab, a half in each, and below it the palette's declarations on the left and on the right the
+  // controls, which no tab moves.
+  if (portrait) {
+    return (
+      <div className="rr-room review editor" style={{ gridTemplateRows: portraitEditorTracks }}>
+        {table}
+        <div className="edit-col">
+          <div className="edit-strip" role="status">{statusLine}</div>
+          {tab === 'position'
+            ? <div className="edit-half" role="group" aria-label={t.editPalette}><PaletteTiles {...palette} from={0} to={PALETTE_SPLIT} /></div>
+            : <div className="edit-half" role="group" aria-label={t.editRound} onFocusCapture={leaveHand}>{fields}</div>}
+          {tab === 'position' && <div className="edit-calls"><PaletteActions {...palette} lines="turn" /></div>}
+        </div>
+        <div className="edit-col">
+          <div className="edit-strip">
+            <PairSwitch<Tab> label={t.navEdit} value={tab} onChange={setTab}
+              options={[{ key: 'position', label: t.editPositionTitle }, { key: 'round', label: t.editRound }]} />
+          </div>
+          {tab === 'position'
+            ? <div className="edit-half" role="group" aria-label={t.editPalette}><PaletteTiles {...palette} from={PALETTE_SPLIT} to={PALETTE_LINES} /></div>
+            : <div className="edit-half" role="group" aria-label={t.editScores} onFocusCapture={leaveHand}>{scores}</div>}
+          {foot}
+        </div>
+        <DecisionZoom ui={ui} />
+      </div>
+    );
+  }
+  return (
+    <div className="rr-room review editor">
+      <EditorPalette {...palette} lines="seat" />
+      {table}
       <div className="side-col">
-        {analysed !== null ? (
-          !policy && <AttackPanel count={ATTACK_ROWS} at={analysed} ui={ui} />
-        ) : (
-          <div className="side-panel edit-panel" onFocusCapture={() => { if (inHand(selected)) setSelected(null); }}>
-            <div className="edit-title">{t.editRound}</div>
-            <RoundTable p={p} name={relName} onChange={(q, merge) => edit(q, null, { merge })} onSeat={by => {
-              // Openings are kept by the dealer's seat relative to the viewer.
-              const n = rules.players;
-              const dealer = (n - seatWindOf(p)) % n;
-              remembered.current.set(dealer, openingTurn(p));
-              const q = stepSeatWind(p, by, remembered.current.get((dealer + (by === 1 ? n - 1 : 1)) % n) ?? null);
-              const turn = openingTurn(q).events;
-              const discard = turn.find(e => e.type === 'dahai');
-              edit(q, by === 1 && discard?.pai === EMPTY ? { kind: 'step', k: 0 }
-                : !discard && turn[0]?.actor === q.seat ? { kind: 'drawn' } : null);
-            }} />
-          </div>
-        )}
+        <div className="side-panel edit-panel" onFocusCapture={leaveHand}>
+          <div className="edit-title">{t.editRound}</div>
+          {fields}
+          {scores}
+        </div>
         <div className="side-panel controls">
-          {analysed !== null && models !== null ? <MiaiCard name={models.current.name} at={analysed} ui={ui} /> : (
-            <div className="dcard edit-status" role="status">
-              {status !== null && <p className={status.bad ? 'edit-conflict' : 'edit-hint'}>{status.text}</p>}
-            </div>
-          )}
-          <div className="side-foot">
-            {check.slot}
-            {requestError !== null && <ErrorBubble text={requestError} above className="branch-error" />}
-            <EditorControls p={p} models={analysed !== null ? selectedModels : null} onPreview={preview} analysable={analysable} filling={submission?.status === 'waiting' ? submission.fill : null} onGame={q => edit(q, null)}
-              turn={{ back: going(-1), on: going(1) }}
-              stops={stops} frame={frame} selection={result.selection} decisionAt={analysed?.attack?.at ?? null}
-              undo={undoAction} redo={state.canRedo ? redo : null}
-              onClearHand={view.hand.every(tile => tile === EMPTY) && view.drawn === EMPTY && p.drawSlot === null ? null
-                : () => { setHandOrder(null); edit(clearHand(p), { kind: 'hand', index: 0 }); }}
-              onClearPlay={view.play.length === 0 && !view.riichiNext ? null
-                : () => edit(clearPlay(p), { kind: 'next' }, { notice: t.editPlayCleared })}
-              onCheckAgain={checked.status === 'failed' && !busy ? checked.retry : null}
-              onAnalyse={() => void submit()} onEdit={() => { result.leave(); ui.leave(); }} />
-          </div>
+          <div className="dcard edit-status" role="status">{statusLine}</div>
+          {foot}
         </div>
       </div>
       <DecisionZoom ui={ui} />

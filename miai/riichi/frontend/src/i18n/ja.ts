@@ -210,7 +210,7 @@ export const ja: RiichiStrings = {
   conflictCopies: (tile: string, limit: number) => `${tile}は${limit}枚までです：どれか一枚を変えてください`,
   conflictHand: '手牌にこの牌がありません：手牌に加えてください',
   conflictTurn: 'まだ自家の手番ではありません：河を続けて埋めてください',
-  conflictCall: '鳴きが捨て牌と合いません：左で鳴き方を選び直してください',
+  conflictCall: '鳴きが捨て牌と合いません：鳴き方を選び直してください',
   conflictRiichi: 'リーチした席に鳴きがあります：鳴きかリーチを外してください',
   conflictRiichiPending: 'リーチの宣言牌がまだです：牌を選ぶか、もう一度リーチを押してください',
   conflictNoten: '自家がリーチしていますが聴牌していません：手牌を直すか、リーチを外してください',
