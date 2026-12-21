@@ -26,13 +26,11 @@ const NUMERALS = '一二三四五六七八九';
 const SUIT_WORDS: Readonly<Record<Suit, string>> = { m: '萬', p: '筒', s: '索' };
 const HONOUR_WORDS: Readonly<Record<Honour, string>> = { E: '東', S: '南', W: '西', N: '北', P: '白', F: '發', C: '中' };
 
-
 export const ja: RiichiStrings = {
   documentTitle: 'リーチ麻雀 · Miai',
   ...reviewerLabels['ja'],
 
   homeTitle: 'Miai リーチ麻雀',
-  beta: 'ベータ',
   localEdition: 'ローカル版',
   homeTabs: '検討か対局',
   tabPlay: '対局',
@@ -41,23 +39,12 @@ export const ja: RiichiStrings = {
   tenhouReviewHint: 'Miai の検討リンク、天鳳のリンク、天鳳形式の牌譜',
   majsoulLogOnly: 'ここでは雀魂のリンクを読み込めません。天鳳形式の牌譜を貼り付けてください。',
   gameLog: '牌譜',
-  logPlaceholder: 'https://tenhou.net/… または {"title": …}',
   readLink: '読み込む',
   readingLink: '読み込み中…',
-  majsoulPasteHint: '雀魂の牌譜読み込みは上限に達しやすいようなので、牌譜を直接貼り付けていただけるととても助かります~',
   notALog: '牌譜を読み込めません：天鳳形式の牌譜を全文貼り付けてください。',
   notALink: '牌譜リンクではありません：https:// で始まるリンクを貼り付けてください。',
 
-  // Service status
-  noticeAnalysis: '検討は現在利用できません。対局はご利用いただけます。',
-  noticeBoth: '検討と対局は現在利用できません。',
-  noticeLinks: 'リンクを読み込めません。天鳳形式の牌譜を貼り付けてください。',
-  noticeMajsoul: '雀魂リンクを読み込めません。天鳳形式の牌譜を貼り付けてください。',
-  noticeTenhou: '天鳳リンクを読み込めません。天鳳形式の牌譜を貼り付けてください。',
-  noticeTables: '対局は現在利用できません。検討はご利用いただけます。',
-
   player: 'プレイヤー',
-  scoring: '配点',
   modeHuman: '（試験版）ラス回避',
   modeFirst: 'トップ\u200B狙い', // a zero-width space: where the name takes two lines, it breaks between its words
   modeBalanced: 'バランス',
@@ -73,8 +60,6 @@ export const ja: RiichiStrings = {
   opponents: '対戦相手',
   rulesLine: 'ルール：赤3枚・喰いタンあり・喰い替えなし・ダブロンあり・トビあり',
   rulesLineThree: 'ルール：赤2枚・ツモ損・喰いタン・喰い替えなし・ダブロン・トビあり',
-  reviewRulesLine: '対応ルール：四麻は赤3枚・三麻は赤2枚・喰いタンあり・喰い替えなし・トビあり',
-  understandLink: 'Miai について →',
   editorLink: '局面エディタ',
   libraryLoadFailed: 'この対局を開けません。データフォルダーを確認してから、もう一度お試しください。',
   windowTools: 'ウィンドウ操作',
@@ -162,26 +147,8 @@ export const ja: RiichiStrings = {
   checkUpdates: '更新を確認',
   downloadUpdate: '更新を取得',
   downloadModels: 'モデルを取得',
-  understandUpdated: (date: Date) => `${date.getUTCMonth() + 1}月${date.getUTCDate()}日更新`,
   playStart: '対局開始',
   starting: '開始中…',
-
-  // 天鳳の個室への派遣
-  dispatchTitle: '天鳳個室に派遣',
-  dispatchRoom: '個室番号',
-  dispatchCount: 'Miai の人数',
-  dispatchSpeed: '打牌速度',
-  dispatchFast: '速い',
-  dispatchNormal: '普通',
-  dispatchSlow: '遅い',
-  dispatchRules: (players: 3 | 4, east: boolean) => `天鳳のルール：${players === 3 ? '三' : '四'}般${east ? '東' : '南'}喰赤`,
-  dispatchNoSingle: '天鳳の個室は東風戦か半荘戦のみで、1 局だけの対局はできません~',
-  dispatchStart: '派遣',
-  dispatchJoining: '入室中…',
-  dispatchWaiting: (seconds: number) => `待機中… ${seconds} 秒`,
-  dispatchPlaying: '対局中',
-  dispatchUnfilled: '2 分以内に卓が揃わなかったため、Miai は個室を出ました~',
-  dispatchFailed: 'Miai は個室に入れませんでした。もう一度派遣してください~',
 
   scoreboard: '局一覧',
   openHands: '手牌公開',

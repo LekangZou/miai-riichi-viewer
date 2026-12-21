@@ -27,7 +27,7 @@ from typing import Callable
 
 from miai.server.broker.compute_time import ComputeTime, current
 from miai.server.broker.jobs import JobTable, Stage
-from miai.server.broker.messages import PROBE
+from miai.server.broker.schemas import PROBE
 
 WATCHDOG_EXIT = 75
 ATTRIBUTION_WAIT_SECONDS = .1

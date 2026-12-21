@@ -20,10 +20,11 @@ other processes wrote."""
 from __future__ import annotations
 
 import asyncio
+from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass
 import json
 import time
-from typing import Awaitable, Callable
+from typing import TYPE_CHECKING, Awaitable, Callable
 import urllib.parse
 
 from fastapi import FastAPI, Request, Response
@@ -32,15 +33,15 @@ from starlette.responses import JSONResponse
 
 from miai.riichi.admission import Admission, Ask, Asker
 from miai.riichi.broker_reviews import BrokerReviews
-from miai.riichi.edit_requests import checked_stream, edit_id
+from miai.riichi.edit_requests import checked_stream
 from miai.riichi.frames import ReviewFrame
 from miai.riichi.game_logs import GameLogs, round_links
 from miai.server.broker.commands import Commands, Receipt
-from miai.riichi.review_requests import LinkCounters, LogOrigins, TENHOU, game_id, link_in, refused, review_id, simulation_id
+from miai.riichi.review_requests import LinkCounters, LogOrigins, TENHOU, link_in, refused
 from miai.riichi.wire import (BranchRequest, CheckedEdit, EditCheck, EditRequest, HumanCheck, LinkRequest, ReadLink, ReviewProgress,
                               ReviewRequest, ReviewStatus)
 from miai.riichi.tenhou import parse_link
-from miai.server.broker.client import BrokerClient, BrokerUnavailable
+from miai.server.broker.client import BrokerUnavailable, Publisher
 from miai.server.broker.limits import QueueFull
 from miai.server.broker.liveness import pool_descriptor
 from miai.riichi.messages import (SIMULATION_QUEUE, EditOrigin, EditReview, Kind, LogsFetch,
@@ -50,30 +51,54 @@ from miai.server.errors import PlayerError, service_unavailable_response
 from miai.server.protocol import PageRouter
 from miai.server.faults import Faults
 
+if TYPE_CHECKING:
+    from miai.riichi.backend import Backend
+    from miai.riichi.table_commands import TableGateway
+
 MAIN, FETCH = "riichi.prepared.v4", "riichi.fetch.v2"
 EDIT = "riichi.prepared.edit.v4"
 INTERACTIVE = 'riichi.prepare.interactive.v5'
+
+
+BranchDeal = Callable[[list[dict], int, str], dict[str, list[int]]]
 
 
 @dataclass
 class GatewayState:
     reviews: BrokerReviews
     commands: Commands
-    client: BrokerClient
+    client: Publisher
     admission: Admission
     counters: LinkCounters
     origins: LogOrigins
     logs: GameLogs
     faults: Faults
     request_facts: Callable[[Request], dict]
-    branch_deal: Callable[[list[dict], int, str], dict[str, list[int]]]
+    branch_deal: BranchDeal
     clock: Callable[[], float] = time.time
 
-    def asker(self, request: Request, game: str, ask: Ask) -> Asker:
-        return Asker(self.admission.address(request), game, ask, self.request_facts(request))
+    def asker(self, request: Request, ask: Ask) -> Asker:
+        return Asker(self.admission.address(request), ask, self.request_facts(request))
 
 
-AnalysisModel = Callable[[ReviewRun | EditReview, dict], str | None]
+async def open_gateway(connections: AsyncExitStack, app: FastAPI, backend: Backend, *, tables: TableGateway | None,
+                       counters: LinkCounters, branch_deal: BranchDeal) -> Publisher:
+    """Open the shared publisher before table subscriptions and keep it until they have closed."""
+    reviews = await connections.enter_async_context(backend.connected())
+    publisher = reviews.publisher
+    commands = tables.store.commands if tables is not None else Commands(backend.jobs.database)
+    await connections.enter_async_context(commands.outbox.serving(publisher, "edge"))
+    app.state.reviews = reviews
+    app.state.gateway = GatewayState(reviews, commands, publisher, backend.admission,
+                                     counters, LogOrigins(backend.jobs.database), backend.logs, backend.faults,
+                                     backend.request_facts, branch_deal)
+    if tables is not None and tables.commands.client is None:
+        tables.commands.connect(publisher)
+        connections.callback(tables.commands.disconnect, publisher)
+    return publisher
+
+
+AnalysisModel = Callable[[ReviewRun | EditReview, dict, Asker], tuple[str | None, Asker]]
 
 
 async def checked(request: Request, body: ReviewRequest | EditRequest) -> str:
@@ -89,10 +114,8 @@ async def submit_review(body: ReviewRequest, request: Request, model_for: Analys
         noted = state.request_facts(request)
         asked = ReviewRun(log = body.log, seat = body.seat, mode = body.mode, client = client,
                           source = await asyncio.to_thread(state.origins.of, body.log), miai_seats = [])
-        model = await asyncio.to_thread(model_for, asked, descriptor)
-        id = review_id(body.log, body.seat, body.mode, model)
-        noted.setdefault("refs", {}).update(review = id, job = id)
-        return await state.reviews.review(asked, MAIN, model, asker = state.asker(request, game_id(body.log), Ask.REVIEW),
+        model, asker = await asyncio.to_thread(model_for, asked, descriptor, state.asker(request, Ask.REVIEW))
+        return await state.reviews.review(asked, MAIN, model, asker = asker,
             request_id = noted["request_id"], now = state.clock(), pace = descriptor["queues"][MAIN]["pace"])
     except QueueFull as error:
         state.counters.queue_full += 1
@@ -115,11 +138,9 @@ async def submit_edit_review(body: EditRequest, request: Request, model_for: Ana
     asked = EditReview(events = events, seat = body.seat, east = body.east, names = body.names, mode = body.mode,
         results = body.results, edited = EditOrigin(review = body.source, focus = body.focus, edited = []),
         client = client, miai_seats = seats)
-    model = await asyncio.to_thread(model_for, asked, descriptor)
-    id = edit_id(events, body.names, body.seat, body.east, body.mode, model, history_belief = belief)
-    noted.setdefault("refs", {}).update(review = id, job = id)
+    model, asker = await asyncio.to_thread(model_for, asked, descriptor, state.asker(request, Ask.EDIT))
     try:
-        return await state.reviews.edit(asked, model, history_belief = belief, asker = state.asker(request, id, Ask.EDIT),
+        return await state.reviews.edit(asked, model, history_belief = belief, asker = asker,
                                        request_id = noted["request_id"], now = state.clock())
     except QueueFull as error:
         state.counters.queue_full += 1
@@ -139,8 +160,9 @@ def fetch_message(request: Request, source: str, link: dict) -> tuple[Message, d
 
 async def read_tenhou(request: Request, text: str) -> Response:
     state = request.app.state.gateway
+    await state.admission.check(request)
     message, _ = fetch_message(request, TENHOU, asdict(parse_link(text)))
-    return await state.commands.accept(state.client, FETCH, message)
+    return await state.commands.accept(FETCH, message)
 
 
 def install_capabilities(page: PageRouter, features: HumanCheck) -> None:
@@ -186,17 +208,15 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
             frame = ReviewFrame.read(payload["events"], body.at)
             record = frame.record
             descriptor = await asyncio.to_thread(state.reviews.descriptor, "review", SIMULATION_QUEUE)
-            model = await asyncio.to_thread(state.reviews.simulation_model, id, payload["mode"],
-                                            len(payload["events"][1]["scores"]), descriptor["models"])
+            model, asker = await asyncio.to_thread(state.reviews.simulation_model, id, payload["mode"],
+                len(payload["events"][1]["scores"]), descriptor, state.asker(request, Ask.REVIEW))
             deal = await asyncio.to_thread(state.branch_deal, record, frame.point, body.belief)
-            job = simulation_id(id, body.at, deal, body.belief, model)
             events = payload["events"][:frame.first] + record[1:]
             asked = SimulationRun(simulate = SimulationParameters(review = id, events = events,
                 east = payload["east"], seat = payload["seat"], mode = payload["mode"], at = body.at, deal = deal,
                 belief = body.belief), client = client)
             noted = state.request_facts(request)
-            noted.setdefault("refs", {}).update(review = job, job = job)
-            return await state.reviews.simulate(asked, model, asker = state.asker(request, job, Ask.REVIEW),
+            return await state.reviews.simulate(asked, model, asker = asker,
                 request_id = noted["request_id"], now = state.clock(), pace = descriptor["queues"][SIMULATION_QUEUE]["pace"])
         except QueueFull as error:
             state.counters.queue_full += 1
@@ -216,12 +236,11 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
         message = Message('check:' + noted['request_id'], noted['request_id'], state.clock(), Kind.EDIT_CHECK,
             PrepareCheck(**body.model_dump()), schemas = state.client.schemas)
         noted.setdefault("refs", {}).update(job = message.message_id)
-        return await state.commands.accept(state.client, INTERACTIVE, message)
+        return await state.commands.accept(INTERACTIVE, message)
 
     @page.post("/api/logs", response_model = ReadLink, responses = {202: {"model": Receipt}})
     async def logs(body: LinkRequest, request: Request) -> Response:
         state = request.app.state.gateway
-        await state.admission.check(request)
         text = link_in(body.link)
         try:
             return await read_link(request, text)

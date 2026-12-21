@@ -14,18 +14,26 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""The Riichi evaluation API's second entry: one query whose answer says what it chose among."""
+"""Install the Riichi Action API and its single-query options route."""
 
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, FastAPI, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from miai.requests.middleware import facts
+from miai.requests.sender import RequestLogSender
+from miai.requests.store import RequestStore
+from miai.riichi.action_inputs import MJAI_HISTORY
 from miai.riichi.seat_queries import SeatQueries
-from miai.server.inference import ActionAnswer, ActionBatchResponse, ActionQuery, ActionQueryService
+from miai.riichi.server.action_docs import ACTION_API_DESCRIPTION, EXAMPLE_INPUTS
+from miai.server.action_follow import FollowStats
+from miai.server.inference import ActionAnswer, ActionBatchResponse, ActionQuery, ActionQueryService, build_action_router
+
+if TYPE_CHECKING:
+    from miai.riichi.backend import Backend
 
 
 class ActionOptionsRequest(BaseModel):
@@ -57,3 +65,32 @@ def add_options_route(router: APIRouter, service: ActionQueryService, seats: Sea
         },
         responses = {422: {"description": "Invalid request"}, 429: {"description": "Too many requests, or queue full"}},
     )
+
+
+def install_actions(app: FastAPI, backend: Backend, *, request_log: RequestLogSender, request_store: RequestStore,
+                    batch_seconds: float) -> ActionQueryService:
+    """Both entries use the same queries, follow counters and seat budget."""
+    action_follow = FollowStats(request_store, "riichi", MJAI_HISTORY)
+    action_queries = ActionQueryService(
+        backend.seats,
+        follow_stats = action_follow,
+        max_pending = backend.seats.batch_limit,
+        batch_seconds = batch_seconds,
+    )
+    app.state.action_queries = action_queries
+    action_router = build_action_router(
+        action_queries,
+        request_log = request_log,
+        follow_stats = action_follow,
+        description = ACTION_API_DESCRIPTION,
+        example_inputs = EXAMPLE_INPUTS,
+    )
+    add_options_route(
+        action_router,
+        action_queries,
+        backend.seats,
+        check = backend.admission.check_options,
+        example_inputs = EXAMPLE_INPUTS,
+    )
+    app.include_router(action_router)
+    return action_queries

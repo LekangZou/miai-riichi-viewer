@@ -14,7 +14,7 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Backend dependencies: shared archives/jobs, table publication and operator reads."""
+"""Gateway dependencies for shared archives, jobs and table publication."""
 
 from __future__ import annotations
 
@@ -24,7 +24,6 @@ from typing import AsyncContextManager, Callable
 
 from fastapi import Request
 
-from miai.server.broker.outbox import Outbox
 from miai.riichi.admission import Admission
 from miai.riichi.broker_reviews import BrokerReviews
 from miai.riichi.review_store import ReviewStore
@@ -33,7 +32,6 @@ from miai.server.broker.client import Publisher
 from miai.server.broker.events import JobEvents
 from miai.riichi.game_logs import GameLogs
 from miai.server.broker.jobs import JobTable
-from miai.server.broker.liveness import LivePools
 from miai.server.broker.topology import Topology
 from miai.server.faults import Faults
 
@@ -42,7 +40,6 @@ from miai.server.faults import Faults
 class Backend:
     jobs: JobTable
     stores: dict[str, ReviewStore]
-    pools: LivePools
     topology: Topology
     faults: Faults
     connect: Callable[[], AsyncContextManager[Publisher]]
@@ -60,6 +57,5 @@ class Backend:
     @asynccontextmanager
     async def connected(self):
         async with self.connect() as publisher, self.seats.opened():
-            async with (self.jobs.outbox.serving(publisher, "analysis"),
-                        Outbox(self.jobs.database).serving(publisher, "edge")):
+            async with self.jobs.outbox.serving(publisher, "analysis"):
                 yield self.make_reviews(publisher)

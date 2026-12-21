@@ -47,7 +47,6 @@ class Asker:
     """Who asked for a job and what it is of."""
 
     address: str
-    game: str  # what the job is of: a game's id, or the job's own
     ask: Ask
     facts: dict  # the request's record
 
@@ -57,6 +56,7 @@ class Entry:
     """A requested job on its way into its queue."""
 
     id: str
+    game: str  # A recorded game's id, or the job's own for edits and simulations.
     queue: str
     kind: str
     message: Message
