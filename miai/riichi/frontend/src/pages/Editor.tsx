@@ -111,32 +111,46 @@ export default function EditorPage(props: { navigate: (path: string) => void }):
       cancelWrite();
     };
   }, [settle]);
+  const replaceAddress = React.useCallback((hash: string) => {
+    if (window.location.href !== address.current) return;
+    if (window.location.hash === hash && !window.location.search) return;
+    window.history.replaceState(null, '', `/e${hash}`);
+    address.current = window.location.href;
+  }, []);
   const keepAddress = React.useCallback((p: Position) => {
     const mine = ++latest.current;
-    const opened = window.location.href;
     settle.after(() => {
       encodeLink(p).then(hash => {
-        if (mine === latest.current && window.location.href === opened) {
-          window.history.replaceState(null, '', `/e${hash}`);
-          address.current = window.location.href;
-        }
+        if (mine === latest.current) replaceAddress(hash);
       }).catch(() => undefined);
     });
-  }, [settle]);
-  return <OpenedPosition key={visit} navigate={props.navigate} onPosition={keepAddress} />;
+  }, [replaceAddress, settle]);
+  return <OpenedPosition key={visit} navigate={props.navigate} onOpen={replaceAddress} onPosition={keepAddress} />;
 }
 
-function OpenedPosition(props: { navigate: (path: string) => void; onPosition: (p: Position) => void }): JSX.Element {
+function OpenedPosition(props: {
+  navigate: (path: string) => void;
+  onOpen: (hash: string) => void;
+  onPosition: (p: Position) => void;
+}): JSX.Element {
   const t = useStrings(strings);
   const errorText = useErrorText();
   const [position, setPosition] = React.useState<Position | null>(null);
   const [failed, setFailed] = React.useState<string | null>(null);
   React.useEffect(() => {
     let active = true;
-    opening(t).then(
-      p => { if (active) setPosition(p); },
-      e => { if (active) setFailed(e instanceof Error && e.message === t.editLinkUnreadable ? e.message : errorText(e)); },
-    );
+    // Replace an incoming review ID or position link before the board is available to share.
+    async function open() {
+      const p = await opening(t);
+      if (p.source !== null || window.location.hash) {
+        const hash = await encodeLink(p);
+        if (active) props.onOpen(hash);
+      }
+      if (active) setPosition(p);
+    }
+    open().catch(e => {
+      if (active) setFailed(e instanceof Error && e.message === t.editLinkUnreadable ? e.message : errorText(e));
+    });
     return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Opens the address once per visit (keyed by visit); t and errorText change only with the language, which the editor cannot switch.
   }, []);
@@ -409,7 +423,7 @@ export function Editor(props: { initial: Position; navigate: (path: string) => v
   };
 
 
-  // Every seat is named by where it sits from the viewer, a review's too: a position carries no players' names. While
+  // Every seat is named by where it sits from the viewer, a review's too: player names stay off the board. While
   // the analysis shows, the table has no slot to fill.
   const policy = analysed !== null && policyOnly(analysed.review);
   const shownNames = seatsOf(rules.players).map(relName);

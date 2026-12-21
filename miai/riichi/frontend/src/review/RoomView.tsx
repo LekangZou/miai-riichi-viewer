@@ -20,7 +20,7 @@ import type { CanvasLayout } from '@miai/ui';
 import type { ReviewHover } from '../board/handInteraction';
 import { portraitReviewTracks, roomRows } from './roomLayout';
 import { ReviewReport } from './Report';
-import { AttackPanel, DecisionBoard, DecisionZoom, DefencePanel, MiaiCard, OddsSwitch, useDecisionView } from './DecisionView';
+import { AttackPanel, DecisionBoard, DecisionZoom, DefencePanel, MiaiCard, useDecisionView } from './DecisionView';
 import { decisionAt, readReview } from './reviewStep';
 import { strings } from '../i18n';
 import type { RiichiStrings } from '../i18n';
@@ -32,7 +32,7 @@ import { closeness, modeName, policyOnly } from './review';
 import type { Belief } from './review';
 import { DrawPanel, FinalPanel, NagashiPanel, WinPanel } from '../board/Settlement';
 import { placeNames, tableNames } from '../board/live';
-import { NamesSwitch, useNamesShown } from '../seatNames';
+import { useNamesShown } from '../seatNames';
 import { NewTabMark } from '../newTab';
 import { HoldButton } from './HoldButton';
 import { ModelSwitch } from './ModelSwitch';
@@ -50,7 +50,7 @@ export interface RoomViewProps {
   initialStep?: number;
   initialOpen?: boolean;
   initialHands?: boolean;
-  /** Debug frames can start with both panels covered, without changing stored preferences. */
+  /** Debug frames can start with the panels and decision covered, without changing stored preferences. */
   initialAnalysis?: boolean;
   /** Debug frames can start with the hand's marks off, the same way. */
   initialOdds?: boolean;
@@ -81,8 +81,8 @@ export interface BranchActions {
   simulate: (at: number, belief: Belief) => string | null;
   /** The player takes the review's seat over at a single-hand table. Its page's address, the same way. */
   takeOver: (at: number, belief: Belief) => string | null;
-  /** A simulation's way back to the review it played on from. */
-  original?: () => void;
+  /** Return to the review that a simulation or an edit started from. */
+  original: (id: string) => void;
   /** The editor on the frame, the seat's own view of the game to be edited: its address, opened in a new tab. */
   edit?: (at: number) => string;
 }
@@ -167,6 +167,17 @@ function tone(n: number | null): string {
   return n > 0 ? 'pos' : n < 0 ? 'neg' : '';
 }
 
+/** The review header keeps these controls available even on steps with no decision. */
+function ReviewSwitch({ label, ...input }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>): JSX.Element {
+  return (
+    <label className="od-switch">
+      <input type="checkbox" {...input} />
+      <span className="hand-sort-switch" aria-hidden="true" />
+      <span>{label}</span>
+    </label>
+  );
+}
+
 export function RoomView(props: RoomViewProps): JSX.Element {
   const t = useStrings(strings);
   // Identity comes from the review, including inherited seats in an edited game.
@@ -177,9 +188,12 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   const { view, byStep } = read;
   const { steps, hands, stepAt } = view;
   const [namesShown, changeNames] = useNamesShown();
+  // Simulations name the bot in every seat. Edits can retain player names, so match the editor's seat labels.
+  const original = seating.branch?.review ?? seating.edited?.review;
+  const showNames = original == null ? namesShown : seating.branch !== undefined;
   const review = React.useMemo(() => ({ ...shown.review,
-    names: namesShown ? tableNames(steps[0], seating.names, seating.seat, seating.miai_seats, t)
-      : placeNames(steps[0], seating.names.length, seating.seat, t) }), [shown.review, steps, seating, namesShown, t]);
+    names: showNames ? tableNames(steps[0], seating.names, seating.seat, seating.miai_seats, t)
+      : placeNames(steps[0], seating.names.length, seating.seat, t) }), [shown.review, steps, seating, showNames, t]);
   const viewer = review.seat;
   // Walk in replay order so a dealer's opening decision can only be a stop once.
   const { handStarts, turnStops, differStops } = React.useMemo(() => {
@@ -204,11 +218,11 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   const [open, setOpen] = React.useState(props.initialOpen ?? false);
   const [showHands, setShowHands] = React.useState(props.initialHands ?? false);
   const [showTurns, setShowTurns] = React.useState(false);
-  const [peeking, setPeeking] = React.useState(false); // the right button held down: open hands until it is let go
   const handRows = React.useRef<HTMLDivElement>(null);
   // The decision on the table: any move to a step, this one again included, leaves its pointer, zoom and riichi.
   const ui = useDecisionView({ hover: props.initialHover, analysis: props.initialAnalysis, odds: props.initialOdds, declaring: props.initialDeclaring });
 
+  const { peeking, setPeeking } = ui;
   const st = steps[idx];
   const branchable = !external && props.branching !== undefined && !ENDED.has(st.kind);
   // A branch opens in a new tab at its own address at once, the review staying where it is: that page runs the host's
@@ -224,6 +238,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   }, [showHands]);
   // One value a step: the panels' rows, and the zoom they name, hold while it does.
   const at = React.useMemo(() => decisionAt(read, idx), [read, idx]);
+  const decisionCovered = !ui.shown.decision && at.attack !== null;
   const go = (i: number | undefined) => { if (i !== undefined) { setIdx(i); ui.leave(); props.onStep?.(i); } };
   // Every way to step runs round: past the review summary it starts again from the top, and before the
   // first stop it wraps to the summary. A list with no other place to go leaves its button off.
@@ -276,9 +291,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
       }
     };
     const onContextMenu = (e: MouseEvent) => { if (!ownPress(e.target)) e.preventDefault(); };
-    const onMouseDown = (e: MouseEvent) => { if (e.button === 2 && !ownPress(e.target)) setPeeking(true); };
-    const onMouseUp = (e: MouseEvent) => { if (e.button === 2) setPeeking(false); };
-    const onLeave = () => setPeeking(false);
+    const onMouseDown = (e: MouseEvent) => { if (e.button === 2 && !ownPress(e.target)) setPeeking('hands'); };
     // A wheel notch is about 100 px; a touchpad's small deltas add up to a step at the same distance.
     let travel = 0;
     const onWheel = (e: WheelEvent) => {
@@ -308,16 +321,12 @@ export function RoomView(props: RoomViewProps): JSX.Element {
     area.addEventListener('click', onClick);
     area.addEventListener('contextmenu', onContextMenu);
     area.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mouseup', onMouseUp);
-    window.addEventListener('blur', onLeave);
     area.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('keydown', onKey);
     return () => {
       area.removeEventListener('click', onClick);
       area.removeEventListener('contextmenu', onContextMenu);
       area.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mouseup', onMouseUp);
-      window.removeEventListener('blur', onLeave);
       area.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKey);
     };
@@ -332,11 +341,24 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   );
 
   const counts = roomRows(props.layout);
+  // A press belongs to the panel where it started. The table and branch controls keep their own gestures.
+  const hiddenPanel = (target: EventTarget) => {
+    if (!(target instanceof Element)) return null;
+    if (!ui.shown.defence && target.closest('.defence')) return 'defence';
+    if (!ui.shown.attack && target.closest('.attack')) return 'attack';
+    if (decisionCovered && target.closest('.dcard')) return 'decision';
+    return null;
+  };
   const policy = policyOnly(review);
   const total = review.summary;
   const gamePoints = gameChange(review.events, hands, viewer);
   return (
-    <div className={`rr-room review playing${policy ? ' policy-only' : ''}`} style={props.layout.portrait ? { gridTemplateRows: portraitReviewTracks } : undefined}>
+    <div className={`rr-room review playing${policy ? ' policy-only' : ''}`} style={props.layout.portrait ? { gridTemplateRows: portraitReviewTracks } : undefined}
+      onMouseDown={e => {
+        const panel = hiddenPanel(e.target);
+        if (e.button === 2 && panel) setPeeking(panel);
+      }}
+      onContextMenu={e => { if (hiddenPanel(e.target)) e.preventDefault(); }}>
       {!policy && <DefencePanel count={counts.defence} at={at} ui={ui} />}
 
       <div className="game-table">
@@ -348,26 +370,30 @@ export function RoomView(props: RoomViewProps): JSX.Element {
             // The game's length first, where a game's own header has it, then the style it was read in.
             { value: review.east ? t.eastOnly : t.hanchan },
             ...(review.mode === 'custom' ? [] : [{ value: modeName(t, review.mode) }]),
-            ...(review.edited && props.branching?.original ? [{
-              label: t.edited,
-              value: <a href={`/r/${review.edited.review}`} className="header-original"
-                onClick={e => { e.preventDefault(); props.branching?.original?.(); }}>{t.original}</a>,
-            }] : []),
-            ...(review.branch && props.branching?.original ? [{
-              label: t.simulated,
-              value: <a href={`/r/${review.branch.review}`} className="header-original"
-                onClick={e => { e.preventDefault(); props.branching?.original?.(); }}>{t.original}</a>,
+            ...(original != null && props.branching ? [{
+              label: seating.branch ? t.simulated : t.edited,
+              value: <a href={`/r/${original}`} className="header-original"
+                onClick={e => { e.preventDefault(); props.branching?.original(original); }}>{t.original}</a>,
             }] : []),
           ]}
           right={(
-            // The switches, the newest leftmost: the players' names, then the marks.
-            <><NamesSwitch shown={namesShown} onChange={changeNames} /><OddsSwitch ui={ui} disabled={false} /></>
+            <>
+              {original == null && <Tipped hint={t.namesHint}>
+                <ReviewSwitch label={t.navNames} checked={namesShown} onChange={e => changeNames(e.target.checked)} />
+              </Tipped>}
+              <Tipped hint={t.oddsHint}>
+                <ReviewSwitch label={t.navOdds} checked={ui.odds} onChange={e => ui.changeOdds(e.target.checked)} />
+              </Tipped>
+              <Tipped hint={t.decisionHint(shown.name)}>
+                <ReviewSwitch label={t.navDecision} checked={ui.shown.decision} onChange={e => ui.changeShown('decision', e.target.checked)} />
+              </Tipped>
+            </>
           )}
         />
         <div className="table-area" ref={table}>
           {/* A board that fails to draw a step leaves the note in its place; the panels, the steps and the report run on. */}
           <PanelBoundary name="board" shows={idx}>
-            <DecisionBoard at={at} ui={ui} names={review.names} models={oddsAt(displayed, at.decision?.at ?? null)} open={open || peeking} onRound={toggleHands} onTurns={toggleTurns}
+            <DecisionBoard at={at} ui={ui} names={review.names} models={oddsAt(displayed, at.decision?.at ?? null)} open={open || peeking === 'hands'} onRound={toggleHands} onTurns={toggleTurns}
               onRiverJump={event => go(stepAt[event])} />
           </PanelBoundary>
           {st.kind === 'end' && st.word !== 'draw' && <PanelBoundary name="win panel" shows={idx}><WinPanel review={review} state={st} viewer={viewer} /></PanelBoundary>}
@@ -440,7 +466,11 @@ export function RoomView(props: RoomViewProps): JSX.Element {
       <div className="side-col">
         {!policy && <PanelBoundary name="attack panel" shows={idx}><AttackPanel count={counts.attack} at={at} ui={ui} /></PanelBoundary>}
         <div className="side-panel controls">
-          <PanelBoundary name="Miai card" shows={idx}><MiaiCard name={shown.name} at={at} ui={ui} /></PanelBoundary>
+          <PanelBoundary name="Miai card" shows={idx}>
+            {decisionCovered && peeking !== 'decision'
+              ? <div className="dcard covered"><span>{t.peekDecision}</span></div>
+              : <MiaiCard name={shown.name} at={at} ui={ui} />}
+          </PanelBoundary>
           <div className="side-foot">
             {/* One four-column grid: the views, the open hands and the shortcuts, then each way to step back and on, two to a pair. */}
             <div className="nav">
@@ -450,7 +480,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
                 onFire={belief => props.branching && branch(props.branching.simulate, belief)} />
               <BranchButton label={t.navTakeOver} hint={t.takeOverHint} disabled={!branchable}
                 onFire={belief => props.branching && branch(props.branching.takeOver, belief)} />
-              <ModelSwitch at={at.attack?.at ?? null} editorOffers={null} models={props.models} onPreview={preview} />
+              <ModelSwitch at={ui.shown.decision ? at.attack?.at ?? null : null} editorOffers={null} models={props.models} onPreview={preview} />
               {/* Editing runs nothing on the server, so it opens on a click. */}
               <Tipped hint={t.editFromHint}>
                 <button type="button" className="action-btn"

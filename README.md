@@ -24,6 +24,12 @@ The app solves a short challenge on your computer for each new request. Once the
 
 Opening a link needs an internet connection. You can use a saved game or import an exported game file offline.
 
+## Review and share a position
+
+Use **Marks** to show move probabilities in your hand and **Pick** to show the recommended move in the side panel. Hold the right mouse button over a hidden panel to see just that panel. Hold it over the table to reveal the other hands.
+
+An editor link shares the position with seats labelled A, B, C and D (A, B and C for three players). It leaves out player names and the original review ID. You can return to the original review in the editor window you opened from it. To replace an older link that contains names, open it and copy the new link.
+
 ## Import local game logs
 
 In the desktop **Game library**, choose **Bulk import** and select one or more JSON files, each containing one tenhou.net/6 game. This includes Mahjong Soul exports in that format. The library shows how many games it added, skipped as duplicates or could not import. Expand the result to see failed filenames.

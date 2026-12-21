@@ -18,6 +18,7 @@
 import { _electron } from 'playwright-core';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -196,6 +197,125 @@ test('switching tabs and replacing a link cancel the read without losing the nex
   } finally {
     rmSync(hold, { force: true });
     await viewer.close();
+  }
+});
+
+async function openTestReview(t) {
+  const data = mkdtempSync(join(tmpdir(), 'viewer-review-'));
+  const viewer = await _electron.launch({
+    executablePath: process.env.ELECTRON, cwd: checkout, chromiumSandbox: true,
+    args: ['miai/riichi/local/main.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'],
+  });
+  t.after(async () => {
+    await viewer.close();
+    rmSync(data, { recursive: true });
+  });
+  const page = await viewer.firstWindow();
+  await page.waitForSelector('.home-tabs');
+  await page.goto(new URL('/r/0123456789abcdef0123', page.url()).href);
+  await page.waitForSelector('.dcard .dside');
+  return { page, viewer, data };
+}
+
+test('the editor keeps the original in the open tab and shares only seat labels', { timeout: 30000 }, async t => {
+  const { page } = await openTestReview(t);
+  const source = '0123456789abcdef0123';
+  const initialCheck = page.waitForRequest('**/api/edits/check');
+  await page.goto(new URL(`/e?review=${source}&at=3`, page.url()).href);
+  await page.waitForSelector('.header-original');
+  const { hash, search } = new URL(page.url());
+  assert.equal(search, '');
+  assert.ok(hash.startsWith('#d='));
+  const shared = JSON.parse(inflateRawSync(Buffer.from(hash.slice(3), 'base64url')));
+  assert.equal(shared.source, null);
+  assert.deepEqual(shared.events[0].names, ['A', 'B', 'C', 'D']);
+  assert.equal(await page.locator('.header-original').getAttribute('href'), `/r/${source}`);
+  await initialCheck;
+
+  // Names and a source in an incoming link stay out of both the automatic check and the next share.
+  const incoming = structuredClone(shared);
+  incoming.events[0].names = ['Iris', 'Rose', 'Reed', 'Lily'];
+  incoming.source = source;
+  const encoded = deflateRawSync(JSON.stringify(incoming)).toString('base64url');
+  const incomingCheck = page.waitForRequest('**/api/edits/check');
+  await page.goto(new URL(`/e#d=${encoded}`, page.url()).href);
+  assert.deepEqual((await incomingCheck).postDataJSON().events, shared.events);
+  await page.waitForFunction(expected => location.hash === expected, hash);
+  assert.equal(await page.locator('.header-original').count(), 0);
+});
+
+test('review switches explain themselves and a linked edit only shows seat positions', { timeout: 30000 }, async t => {
+  const { page, data } = await openTestReview(t);
+  const controls = page.locator('.header-right input');
+  assert.equal(await controls.count(), 3);
+  await page.locator('.header-home').focus();
+  for (const control of await controls.all()) {
+    await page.keyboard.press('Tab');
+    assert.ok(await control.evaluate(input => input.matches(':focus-visible')));
+    const tip = page.locator(`[id="${await control.getAttribute('aria-describedby')}"]`);
+    assert.ok(await tip.isVisible());
+    assert.ok((await tip.innerText()).trim());
+  }
+  await page.locator('.header-right label').first().hover();
+  assert.equal(await page.locator('.header-right [role=tooltip]:visible').count(), 1);
+  await controls.last().blur();
+  for (const label of await page.locator('.header-right label').all()) {
+    await label.hover();
+    assert.ok(await label.locator('..').getByRole('tooltip').isVisible());
+  }
+
+  const plates = () => page.locator('.plate').allInnerTexts();
+  const names = await plates();
+  await page.locator('.header-right label').first().click();
+  const seats = await plates();
+  assert.notDeepEqual(seats, names);
+  await page.locator('.header-right label').first().click();
+  const source = join(data, 'edit-source');
+  writeFileSync(source, '0123456789abcdef0123');
+  await page.goto(new URL('/r/22222222222222222222', page.url()).href);
+  await page.waitForSelector('.header-original');
+  assert.equal(await controls.count(), 2);
+  assert.deepEqual(await plates(), seats);
+  rmSync(source);
+  await page.locator('.header-original').click();
+  await page.waitForURL('**/r/0123456789abcdef0123');
+  await page.waitForSelector('.header-right .tipped:nth-child(3)');
+  assert.deepEqual(await plates(), names);
+});
+
+test('holding right in a covered review panel reveals only that panel until release or blur', { timeout: 30000 }, async t => {
+  const { page, viewer } = await openTestReview(t);
+  const hint = page.locator('.dcard.covered');
+  const switches = ['.defence .od-switch', '.attack .od-switch', '.header-right .tipped:last-child .od-switch'];
+  const panels = ['.defence', '.attack', '.dcard', '.table-area'];
+  const content = ['.defence .row', '.attack .row', '.dcard .dside', '.opp-line img'];
+  const visible = () => Promise.all(content.map(selector => page.locator(selector).first().isVisible()));
+  assert.deepEqual(await visible(), [true, true, true, false]);
+  // The caption's window controls must not intercept the review switches just below them.
+  await viewer.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(390, 720));
+  await page.waitForSelector('.portrait .playing');
+  assert.equal(await hint.count(), 0);
+  for (const selector of switches) await page.click(selector);
+  await viewer.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 720));
+  await page.reload();
+  await hint.waitFor();
+  assert.ok((await hint.innerText()).trim());
+  for (const [i, panel] of panels.entries()) {
+    await page.locator(panel).hover(panel === '.table-area' ? { position: { x: 40, y: 60 } } : {});
+    await page.mouse.down({ button: 'right' });
+    await page.waitForSelector(content[i]);
+    assert.deepEqual(await visible(), panels.map((_, index) => index === i));
+    for (const selector of switches) assert.equal(await page.isChecked(selector + ' input'), false);
+    if (panel === '.dcard') {
+      assert.equal(await hint.count(), 0);
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+      await page.waitForSelector(content[i], { state: 'hidden' });
+    }
+    await page.mouse.move(1, 1);
+    await page.mouse.up({ button: 'right' });
+    await page.waitForSelector(content[i], { state: 'hidden' });
+    assert.deepEqual(await visible(), [false, false, false, false]);
+    assert.ok(await hint.isVisible());
   }
 });
 

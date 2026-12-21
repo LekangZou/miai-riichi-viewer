@@ -79,6 +79,35 @@ async def services() -> dict:
     return dict(site_key = None, majsoul_links = True, tenhou_dispatch = False, health = False)
 
 
+@app.get('/api/reviews/{id}')
+async def review(id: str) -> dict:
+    """One opening draw with a recommendation and both kinds of analysis."""
+    hand = [f'{n}m' for n in range(1, 10)] + ['1p', '3p', '5p', '7p']
+    names = ['Iris', 'Rose', 'Reed', 'Lily']
+    events = [dict(type = 'start_game', names = names),
+              dict(type = 'start_kyoku', bakaze = 'E', kyoku = 1, honba = 0, kyotaku = 0, oya = 0,
+                   scores = [25000] * 4, tehais = [hand] * 4, dora_marker = 'E'),
+              dict(type = 'tsumo', actor = 0, pai = '9p')]
+    discard = dict(type = 'dahai', actor = 0, pai = '9p', tsumogiri = True)
+    option = dict(event = discard, p = 1, classes = [100] * 32, reward = 0)
+    decision = dict(at = 2, played = 0, matched = True, bad = False, options = [option], speculative_discards = [])
+    tiles = dict(at = 2, tiles = [dict(pai = '9p', seats = [[100] * 6] * 3)])
+    result = dict(format = 4, names = names, miai_seats = [], seat = 0, mode = 'first', bot_name = 'Miai A',
+                  east = True, events = events, results = [], decisions = [decision], tiles = [tiles],
+                  summary = dict(decisions = 1, matched = 1, bad = 0, agreement = 1),
+                  place_points = [], points_per_pt = None)
+    source = data / 'edit-source'
+    if source.exists():
+        result['edited'] = dict(review = source.read_text(), focus = 2, edited = [], belief = None,
+                                completion = dict(belief = 'own_draws', fields = []))
+    return dict(id = id, reviewer = 'miai', status = 'done', review = result)
+
+
+@app.post('/api/edits/check')
+async def check_edit() -> dict:
+    return dict(conflict = None)
+
+
 @app.post('/api/logs')
 async def logs(request: Request, response: Response, body: dict) -> dict:
     assert 'x-miai-local-read' not in request.headers

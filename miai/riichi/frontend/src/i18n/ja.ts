@@ -244,14 +244,19 @@ export const ja: RiichiStrings = {
   turns: '巡一覧',
   shortcutsLabel: 'ショートカット',
   editShortcuts: '左クリック|牌を選ぶ（手出し）\n右クリック|牌を選ぶ（ツモ切り）\n捨て牌を右クリック|手出しとツモ切りを切り替え\n捨て牌をダブルクリック|その打牌の時点へ\n手牌を右クリック|その牌を消す\nホイール、← →|枠を前後へ\n数字と m p s z|牌を入力（例 123m 0p 77z）\n0|赤五\nCtrl + V|牌を貼り付け\nDelete、Backspace|枠の牌を削除、「?」では最後の一手を削除\nCtrl + Z|元に戻す（Shift でやり直す）\nEsc|枠を次に埋める場所へ\nEnter|分析',  // one shortcut a line: its keys, a bar, what it does
-  shortcuts: '左クリック|次の手\n右ボタン長押し|手牌を公開\nホイール|前後の手\n← →|前後の手\n↑ ↓|前後の巡\nShift + ↑ ↓|前後の差異\nEscキー|ウィンドウを閉じる',  // one shortcut a line: its keys, a bar, what it does
+  shortcuts: '左クリック|次の手\n卓で右ボタン長押し|手牌を公開\n守備・攻撃・推奨で右ボタン長押し|その欄を一時表示\nホイール|前後の手\n← →|前後の手\n↑ ↓|前後の巡\nShift + ↑ ↓|前後の差異\nEscキー|ウィンドウを閉じる',  // one shortcut a line: its keys, a bar, what it does
   colTurn: '巡',
   colWin: '和了',
   colDeal: '放銃',
   colPolicy: '選択率',
   colPick: '推奨',
   colPlayed: '実戦',
+  navDecision: '推奨',
+  decisionHint: (model: string) => `サイドバーに${model}の推奨手を表示`,
+  peekDecision: '右ボタンを押している間は結果を表示',
   navOdds: 'マーク',
+  oddsHint: '手牌に各打牌の選択率を表示',
+  namesHint: '卓上にプレイヤー名を表示',
   navNames: '名前',
   loading: '検討を読み込み中…',
   queued: (ahead: number) => ahead > 0 ? `検討待ち · 前に ${ahead} 件` : '検討待ち',

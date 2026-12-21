@@ -244,14 +244,19 @@ export const zhHans: RiichiStrings = {
   turns: '巡目',
   shortcutsLabel: '快捷键',
   editShortcuts: '左键|选牌，舍牌为手切\n右键|选牌，舍牌为摸切\n右键点舍牌|切换手切与摸切\n双击舍牌|回到它打出时\n右键点手牌|删去这张牌\n滚轮、← →|框前后移动\n数字加 m p s z|录牌，如 123m 77z\n0|赤五\nCtrl + V|粘贴牌\nDelete、Backspace|删除框里的牌；在“?”上删除最后一步\nCtrl + Z|撤销\nCtrl + Shift + Z|重做\nEsc|蓝框回到下一个要填的地方\nEnter|分析',  // one shortcut a line: its keys, a bar, what it does
-  shortcuts: '左键|下一步\n按住右键|明牌\n滚轮|上一步或下一步\n← →|上一步或下一步\n↑ ↓|上一巡或下一巡\nShift + ↑ ↓|上一差异或下一差异\nEsc 键|关闭窗口',  // one shortcut a line: its keys, a bar, what it does
+  shortcuts: '左键|下一步\n牌桌按住右键|明牌\n在防守、进攻或决策区按住右键|临时查看该区\n滚轮|上一步或下一步\n← →|上一步或下一步\n↑ ↓|上一巡或下一巡\nShift + ↑ ↓|上一差异或下一差异\nEsc 键|关闭窗口',  // one shortcut a line: its keys, a bar, what it does
   colTurn: '巡',
   colWin: '和',
   colDeal: '铳',
   colPolicy: '出手概率',
   colPick: '推荐',
   colPlayed: '实战',
-  navOdds: '标记',
+  navDecision: '决策',
+  decisionHint: (model: string) => `在侧栏显示 ${model} 的决策`,
+  peekDecision: '右键长按以查看结果',
+  navOdds: '标注',
+  oddsHint: '在手牌中标注策略',
+  namesHint: '在牌桌上显示玩家名字',
   navNames: '名字',
   loading: '正在载入分析…',
   queued: (ahead: number) => ahead > 0 ? `等待分析 · 前面还有 ${ahead} 份` : '等待分析',
