@@ -79,10 +79,12 @@ def read(monkeypatch, local):
                 assert 'x-miai-receipt' not in request.headers
                 if request.url.path == '/api/logs':
                     assert local['pending'].lookup(digest(LINK)) == READ
-                    assert request.headers['x-miai-proof'] == 'test-proof'
+                    assert request.headers['x-human-check'] == 'altcha test-proof'
+                else:
+                    assert 'x-human-check' not in request.headers
             else:
                 assert request.headers['x-miai-receipt'] == RECEIPT['receipt']
-                assert 'x-miai-proof' not in request.headers
+                assert 'x-human-check' not in request.headers
             answer = next(replies, None)
             assert answer is not None, f'Unexpected extra request: {calls}'
             if isinstance(answer, httpx.TransportError):
@@ -116,7 +118,7 @@ def test_handover_only_retries_a_post_explicitly_refused_at_the_edge(local, monk
         if request.method == 'POST':
             assert json.loads(request.content) == dict(link = LINK)
         if path == '/api/logs':
-            assert request.headers['x-miai-proof'] == 'test-proof'
+            assert request.headers['x-human-check'] == 'altcha test-proof'
             assert local['pending'].lookup(digest(LINK)) == READ
         if path == '/api/commands':
             assert request.method == 'GET' and request.headers['x-miai-receipt'] == READ.receipt

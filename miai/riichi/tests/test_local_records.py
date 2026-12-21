@@ -54,7 +54,7 @@ def test_diagnostics_keep_route_templates_and_action_statistics(tmp_path):
         async with logging_to(root, sender), httpx.AsyncClient(
                 transport = httpx.ASGITransport(app = app), base_url = 'http://viewer') as client:
             response = await client.post('/api/reviews/private-id/simulate?url=private-link',
-                headers = {'X-Miai-Proof': 'private-proof', 'X-Miai-Receipt': 'private-receipt', 'User-Agent': 'private-agent'},
+                headers = {'X-Human-Check': 'altcha private-proof', 'X-Miai-Receipt': 'private-receipt', 'User-Agent': 'private-agent'},
                 json = dict(log = ['private-game'], player_token = 'private-token'))
             assert response.json()['log'] == ['private-game'] and response.headers['x-request-id']
             start = dict(type = 'start_game', id = 0, num_players = 3, aka_flag = True, names = ['private-name'])

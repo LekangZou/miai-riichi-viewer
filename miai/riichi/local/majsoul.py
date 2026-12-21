@@ -229,7 +229,7 @@ async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str,
 
         async def submit() -> httpx.Response | None:
             try:
-                response = await post(client, "/api/logs", body, {"X-Miai-Proof": proof}, reader)
+                response = await post(client, "/api/logs", body, {"X-Human-Check": f"altcha {proof}"}, reader)
             except PlayerError:
                 # Cancelled before sending or still sealed. No attempt reached the site.
                 await run_threaded(pending.release, key, token)
