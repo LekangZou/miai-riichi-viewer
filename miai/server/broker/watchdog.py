@@ -14,38 +14,37 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""One deadline owner for threaded pool callbacks; see miai/README.md's job contract."""
+"""Report slow desktop deliveries without interrupting their owners."""
 
 from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
 import logging
-import os
 import time
 from typing import Callable
 
 from miai.server.broker.compute_time import ComputeTime, current
+from miai.server.broker.events import JobEvents
 from miai.server.broker.jobs import JobTable, Stage
 from miai.server.broker.schemas import PROBE
 
-WATCHDOG_EXIT = 75
-ATTRIBUTION_WAIT_SECONDS = .1
 LOGGER = logging.getLogger(__name__)
 
 
 class Watchdog:
-    def __init__(self, jobs: JobTable | None, worker: str, events, *, terminate: Callable[[int], None] = os._exit,
+    def __init__(self, jobs: JobTable | None, events: JobEvents, *,
                  clock: Callable[[], float] = time.monotonic) -> None:
-        self.jobs, self.worker, self.events = jobs, worker, events
-        self.terminate, self.clock = terminate, clock
+        self.jobs, self.events, self.clock = jobs, events, clock
 
     @asynccontextmanager
-    async def computing(self, queue: str, envelope, *, stage: Stage | None, durable: bool, floor: float,
-                        source: Callable[[], str | None], expected_seconds: float):
+    async def computing(self, queue: str, envelope, *, stage: Stage | None, floor: float,
+                        fields: dict, expected_seconds: float):
+        if stage is not None and self.jobs is None:
+            raise TypeError('A durable watchdog requires its job table.')
         compute = ComputeTime(self.clock, self.clock())
         task = asyncio.create_task(self.monitor(queue, envelope, stage = stage,
-            durable = durable, floor = floor, source = source, compute = compute, expected_seconds = expected_seconds))
+            floor = floor, fields = fields, compute = compute, expected_seconds = expected_seconds))
         token = current.set(compute)
         try:
             yield
@@ -54,70 +53,47 @@ class Watchdog:
             task.cancel()
             await asyncio.gather(task, return_exceptions = True)
 
-    async def monitor(self, queue: str, envelope, *, stage, durable, floor, source,
+    async def monitor(self, queue: str, envelope, *, stage: Stage | None, floor: float, fields: dict,
                       compute: ComputeTime, expected_seconds: float) -> None:
-        if durable and self.jobs is None:
-            raise TypeError('A durable watchdog requires its job table.')
+        id = envelope.message_id
+
         async def refresh() -> None:
             nonlocal expected_seconds
             while True:
                 await asyncio.sleep(1.)
-                row = await asyncio.to_thread(self.jobs.get, envelope.message_id)
+                try:
+                    row = await asyncio.to_thread(self.jobs.get, id)
+                except Exception:
+                    # Keep monitoring against the last estimate for this delivery.
+                    LOGGER.exception('Worker watchdog estimate read failed: job=%s queue=%s', id, queue)
+                    return
                 # After the first external call the displayed ETA includes network
                 # time. It must never extend the local computation budget.
                 if compute.external:
                     return
                 if row is not None and stage.matches(row) and row['state'] == 'queued':
                     expected_seconds = row['expected_seconds']
-        reader = asyncio.create_task(refresh()) if durable else None
+
+        reader = asyncio.create_task(refresh()) if stage is not None else None
         try:
             while True:
                 await asyncio.sleep(.05)
-                if reader is not None and reader.done():
-                    # A failed state reader is a framework failure, not an
-                    # unbounded callback after silently losing its deadline.
-                    try:
-                        reader.result()
-                        reader = None
-                    except Exception:
-                        LOGGER.exception('Worker watchdog estimate read failed')
-                        self.terminate(1)
-                        raise
-                id = envelope.message_id
                 budget = max(floor, 4 * expected_seconds)
                 elapsed = compute.elapsed()
                 if elapsed < budget:
                     continue
-                acquired = False
+                # Desktop workers share the server process. The original thread
+                # still owns its result and must settle it exactly once.
+                LOGGER.warning('Worker watchdog: job=%s queue=%s elapsed=%s budget=%s expected=%s',
+                    id, queue, elapsed, budget, expected_seconds)
+                if envelope.kind == PROBE:
+                    fields = dict(service = 'broker', job_class = 'queue', message_id = id, queue = queue)
                 try:
-                    if durable:
-                        acquired = self.jobs.transitions.acquire(timeout = ATTRIBUTION_WAIT_SECONDS)
-                        if not acquired:
-                            raise TimeoutError('Watchdog attribution could not acquire the job transition lock.')
-                        attributed = self.jobs.stage_failure(envelope, stage, timeout = ATTRIBUTION_WAIT_SECONDS)
-                    else:
-                        attributed = True
-                    if attributed:
-                        if envelope.kind == PROBE:
-                            service, classification = 'broker', 'queue'
-                            fields = {}
-                        else:
-                            service, classification = self.events.classify(queue, envelope.kind, source())
-                            fields = dict(stage = self.events.schemas.definition(envelope.kind).stage)
-                        LOGGER.error('Worker watchdog: job=%s queue=%s elapsed=%s budget=%s expected=%s',
-                            id, queue, elapsed, budget, expected_seconds)
-                        self.events.record(service = service, job_class = classification, event = 'watchdog', job_id = id,
-                            message_id = envelope.message_id, queue = queue,
-                            compute_s = elapsed, budget_s = budget, expected_s = expected_seconds, **fields)
+                    self.events.record(event = 'watchdog', job_id = id, compute_s = elapsed,
+                                       budget_s = budget, expected_s = expected_seconds, **fields)
                 except Exception:
-                    LOGGER.exception('Worker watchdog attribution failed: job=%s queue=%s', id, queue)
-                finally:
-                    try:
-                        if acquired:
-                            self.jobs.transitions.release()
-                    finally:
-                        self.terminate(WATCHDOG_EXIT)
-                raise RuntimeError('The process terminator returned after a watchdog timeout.')
+                    LOGGER.exception('Worker watchdog reporting failed: job=%s queue=%s', id, queue)
+                return
         finally:
             if reader is not None:
                 reader.cancel()
