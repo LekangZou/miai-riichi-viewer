@@ -328,6 +328,11 @@ class DesktopHandlers(ReviewHandlers):
                 self.engines.bindings.assign("review/" + result, engine)
         return result
 
+    def record_version(self, result: str, players: int, bot: str) -> None:
+        # External services own their weights. The projection bot only supplies the local rules.
+        if not isinstance(self.engines.engine(result), Opponent):
+            super().record_version(result, players, bot)
+
     def presentation(self, id: str, players: int, bot: str):
         engine = self.engines.engine(id)
         if isinstance(engine, Opponent):

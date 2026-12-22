@@ -94,6 +94,7 @@ export const ja: RiichiStrings = {
   removeComparisonNamed: (model: string, size: string) => `${model}（${size}）を削除`,
   stopCheck: '中止',
   modelSwitch: '解析モデル',
+  modelLegacy: '旧版',
   modelHold: '長押しで分析',
   modelQueued: (ahead: number) => ahead > 0 ? `前に ${ahead} 件` : '検討待ち',
   modelPending: '分析中',

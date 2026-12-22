@@ -37,7 +37,7 @@ interface Choice {
 }
 
 /** A model whose review is there to show, and whether an external program made it (its review says so). */
-export type ReadyModel = Choice & { state: 'ready'; review: Review };
+export type ReadyModel = Choice & { state: 'ready'; legacyVersion: string | null; review: Review };
 
 /** A model as the switch lists it: ready, pending until its review is done, or failed when it could not be started or
  *  ended in an error. */
@@ -60,14 +60,14 @@ export function mainName(review: Review): string {
   return review.bot_name;
 }
 
-type Polled = Unfinished | { state: 'ready'; review: Review; external: boolean };
+type Polled = Unfinished | { state: 'ready'; legacyVersion: string | null; review: Review; external: boolean };
 
 /** The main review as its page follows it: there to show, still waited for, or failed. */
 export type MainReview = Polled;
 
 /** A review alone: the site's, the debug page's, or one the desktop asked for no comparisons beside. */
-export function singleModel(id: string | null, review: Review, external: boolean, name: string): ModelReviews {
-  const only: ReadyModel = { number: 1, name, id, external, state: 'ready', review };
+export function singleModel(id: string | null, review: Review, external: boolean, name: string, legacyVersion: string | null): ModelReviews {
+  const only: ReadyModel = { number: 1, name, id, external, legacyVersion, state: 'ready', review };
   return { seating: review, choices: [only], current: only, choose: null, source: null };
 }
 
@@ -75,7 +75,7 @@ export function singleModel(id: string | null, review: Review, external: boolean
  *  or failed, all in the settings' order. Each model's review is followed on its own: while the main one is still
  *  waited for or has failed, the first comparison that is ready is shown, and it stays shown when the main one comes,
  *  as a model chosen on the switch does. Null while no model has a review to show. */
-export function useModelReviews(mainId: string | null, main: MainReview, source: ComparisonSource): ModelReviews | null {
+export function useModelReviews(mainId: string | null, main: MainReview | null, source: ComparisonSource): ModelReviews | null {
   const set = useComparisons(mainId);
   const [polled, setPolled] = React.useState<ReadonlyMap<string, Polled>>(new Map());
   // The model shown, by its number; the main one until another is chosen or shown in its place.
@@ -93,7 +93,7 @@ export function useModelReviews(mainId: string | null, main: MainReview, source:
     async function poll(id: string): Promise<void> {
       try {
         const next = await getReview(id);
-        if (next.status === 'done') put(id, { state: 'ready', review: next.review, external: next.reviewer === 'external' });
+        if (next.status === 'done') put(id, { state: 'ready', review: next.review, legacyVersion: next.legacy_version, external: next.reviewer === 'external' });
         else if (next.status === 'failed') put(id, { state: 'failed' });
         else if (!stopped) {
           put(id, { state: 'pending', progress: next });
@@ -109,12 +109,13 @@ export function useModelReviews(mainId: string | null, main: MainReview, source:
     return () => { stopped = true; timers.forEach(timer => window.clearTimeout(timer)); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Follows the remembered ids; what was already read stays read.
   }, [idsKey]);
-  const models = modelReviews(mainId, main, set === null ? null : { ...set, polled, asking: mainId !== null && stillAsking(mainId) },
+  // Fetch in parallel. Until the first status arrives, network order cannot decide which saved review opens.
+  const models = main === null ? null : modelReviews(mainId, main, set === null ? null : { ...set, polled, asking: mainId !== null && stillAsking(mainId) },
     chosen, setChosen);
   // A comparison shown in the main one's place is held as if chosen: the main review coming later moves nothing.
-  const standIn = models !== null && chosen === null && main.state !== 'ready' ? models.current.number : null;
+  const standIn = models !== null && chosen === null && main?.state !== 'ready' ? models.current.number : null;
   React.useEffect(() => { if (standIn !== null) setChosen(standIn); }, [standIn]);
-  if (models === null || mainId === null || main.state !== 'ready') return models;
+  if (models === null || mainId === null || main?.state !== 'ready') return models;
   const { review } = main;
   if (source.edit === null && (review.edited || !review.results.length || review.results.some(result => result === null))) return models;
   return { ...models, choose: setChosen, source: {
@@ -125,7 +126,7 @@ export function useModelReviews(mainId: string | null, main: MainReview, source:
 function modelReviews(mainId: string | null, main: MainReview, set: (ComparisonSet & { polled: ReadonlyMap<string, Polled>; asking: boolean }) | null,
                       chosen: number | null, choose: (number: number) => void): ModelReviews | null {
   if (set === null || mainId === null) {
-    return main.state === 'ready' ? singleModel(mainId, main.review, main.external, mainName(main.review)) : null;
+    return main.state === 'ready' ? singleModel(mainId, main.review, main.external, mainName(main.review), main.legacyVersion) : null;
   }
   // In the settings' order, the main model in its place among the comparisons.
   const head: ModelChoice = main.state === 'ready' ? { number: set.mainAt + 1, name: set.main, id: mainId, ...main }

@@ -1188,6 +1188,16 @@
         "id": {
           "type": "string"
         },
+        "legacy_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "review": {
           "$ref": "#/components/schemas/Review"
         },
@@ -1206,6 +1216,7 @@
       "required": [
         "id",
         "reviewer",
+        "legacy_version",
         "status",
         "review"
       ],

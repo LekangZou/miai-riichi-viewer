@@ -266,6 +266,7 @@ class Finished(TypedDict):
 class FinishedReview(TypedDict):
     id: str
     reviewer: Literal["miai", "external"]
+    legacy_version: str | None
     status: Literal["done"]
     review: Review
 

@@ -90,6 +90,7 @@ export interface Finished {
 export interface FinishedReview {
   id: string;
   reviewer: "miai" | "external";
+  legacy_version: string | null;
   status: "done";
   review: Review;
 }

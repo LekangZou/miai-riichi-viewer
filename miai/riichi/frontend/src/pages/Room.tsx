@@ -48,12 +48,13 @@ export default function Room(props: RoomProps): JSX.Element {
   const [error, setError] = React.useState<unknown>(null);
   // The comparisons beside it, each followed on its own: the switch shows one model at a time, a ready
   // comparison even while the main review waits or has failed, and Simulate, Take over and Edit start from the one shown.
-  const main: MainReview = status?.status === 'done' ? { state: 'ready', review: status.review, external: status.reviewer === 'external' }
+  const [offline, setOffline] = React.useState(false);
+  const main: MainReview | null = status === null && error === null && !offline ? null
+    : status?.status === 'done' ? { state: 'ready', review: status.review, legacyVersion: status.legacy_version, external: status.reviewer === 'external' }
     : status?.status === 'failed' || error !== null ? { state: 'failed' } : { state: 'pending', progress: status };
   const check = useRequestCheck();
   const models = useModelReviews(props.id, main, { headers: check.headers, edit: null });
   const shownId = models?.current.id ?? props.id;
-  const [offline, setOffline] = React.useState(false);
   // The table is drawn only with every tile face decoded, so no tile shows blank for a moment.
   const tilesReady = useTilesReady();
   const settle = useSettle();
