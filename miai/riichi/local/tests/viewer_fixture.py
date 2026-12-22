@@ -82,16 +82,21 @@ async def services() -> dict:
 @app.get('/api/reviews/{id}')
 async def review(id: str) -> dict:
     """One opening draw with a recommendation and both kinds of analysis."""
-    hand = [f'{n}m' for n in range(1, 10)] + ['1p', '3p', '5p', '7p']
-    names = ['Iris', 'Rose', 'Reed', 'Lily']
+    sanma = (data / 'sanma').exists()
+    hand = ([f'{n}p' for n in range(1, 10)] + ['1s', '2s', '3s', 'E'] if sanma else
+            [f'{n}m' for n in range(1, 10)] + ['1p', '3p', '5p', '7p'])
+    names = ['Iris', 'Rose', 'Reed'] if sanma else ['Iris', 'Rose', 'Reed', 'Lily']
+    players = len(names)
     events = [dict(type = 'start_game', names = names),
               dict(type = 'start_kyoku', bakaze = 'E', kyoku = 1, honba = 0, kyotaku = 0, oya = 0,
-                   scores = [25000] * 4, tehais = [hand] * 4, dora_marker = 'E'),
+                   scores = [35000 if sanma else 25000] * players, tehais = [hand] * players, dora_marker = 'E'),
               dict(type = 'tsumo', actor = 0, pai = '9p')]
     discard = dict(type = 'dahai', actor = 0, pai = '9p', tsumogiri = True)
+    if sanma:
+        events.extend([discard, dict(type = 'ryukyoku', reason = 'exhaustive', deltas = [0] * players, tehais = [hand] * players)])
     option = dict(event = discard, p = 1, classes = [100] * 32, reward = 0)
     decision = dict(at = 2, played = 0, matched = True, bad = False, options = [option], speculative_discards = [])
-    tiles = dict(at = 2, tiles = [dict(pai = '9p', seats = [[100] * 6] * 3)])
+    tiles = dict(at = 2, tiles = [dict(pai = '9p', seats = [[100] * 6] * (players - 1))])
     result = dict(format = 4, names = names, miai_seats = [], seat = 0, mode = 'first', bot_name = 'Miai A',
                   east = True, events = events, results = [], decisions = [decision], tiles = [tiles],
                   summary = dict(decisions = 1, matched = 1, bad = 0, agreement = 1),
@@ -119,6 +124,8 @@ async def logs(request: Request, response: Response, body: dict) -> dict:
             break
         await asyncio.sleep(.01)
     answer = json.loads((data / 'link-answer.json').read_bytes())
+    if answer == 'unsupported':
+        raise player_http_error(400, 'log_unsupported', 'Unsupported rules.')
     if answer is None:
         raise player_http_error(502, 'log_fetch_failed', 'Cannot read this game.')
     response.headers['X-Miai-Local-Delivery'] = 'chosen' if answer['seat'] is not None else 'unselected'

@@ -50,7 +50,7 @@ export const en = {
   errorLogFetchQuota: 'Majsoul replay reads have run out for now~ Try a Tenhou link or a tenhou.net/6 log instead~',
   errorLogUnreadable: 'This game log seems to be malformed qwq, so it could not be read',
   errorLogTooLong: 'This game log is too long to analyse. Choose a shorter log.',
-  errorLogUnsupported: 'Only four-player games with red fives can be reviewed.',
+  errorLogUnsupported: 'This game doesn’t match the review rules. Choose another log.',
   errorReviewModeMismatch: 'Choose a mode that matches the number of players in this log.',
   errorLogNoRedFives: 'This game has no red fives. Use a log with red fives.',
   errorLogNegativeScores: 'This hand starts with a negative score and cannot be reviewed.',

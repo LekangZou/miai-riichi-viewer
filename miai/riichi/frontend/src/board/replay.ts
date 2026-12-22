@@ -308,8 +308,7 @@ export function replay(events: readonly MjaiEvent[]): Replay {
         };
         sideways = each(() => false);
         opening = [...state.scores];
-        // The dealer is dealt fourteen: the deal is no step of its own. A hand opens on what follows it, in every log and
-        // every live table's step the dealer's first draw, so on fourteen tiles and 69 left, never on 70.
+        // A hand opens on the dealer's first draw in both logs and live games. The deal has no step of its own.
         hands.push({ bakaze: state.bakaze, kyoku: state.kyoku, honba: state.honba, start: steps.length, result: null, deltas: null });
         break;
       }
