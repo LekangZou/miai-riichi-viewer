@@ -86,7 +86,7 @@ export async function downloadArchive({ url, archive }, path, signal, progress) 
 }
 
 /** One owner for all windows. Opening Settings checks for a release. Automatic downloads are opt-in. */
-export function createUpdates({ preference, write, feed, stage, notify, failure }) {
+export function createUpdates({ preference, write, feed, stage, notify, failure, report }) {
   const automatic = feed !== null && existsSync(preference) && readFileSync(preference, 'utf8') === 'true';
   const empty = { version: '', percent: 0 };
   let state = { ...empty, automatic, status: feed === null ? 'unavailable' : 'idle' };
@@ -115,7 +115,9 @@ export function createUpdates({ preference, write, feed, stage, notify, failure 
       try {
         await work(request.signal);
       } catch (error) {
-        if (!request.signal.aborted) console.error('Desktop update failed', error);
+        if (!request.signal.aborted) {
+          report(`${state.status} ${state.version} ${state.percent}%`, error);
+        }
         if (!closed) {
           if (request.signal.aborted) publish({ status: 'available', version: offer.version, percent: 0 });
           else publish({ ...empty, status: 'failed' });
@@ -131,8 +133,7 @@ export function createUpdates({ preference, write, feed, stage, notify, failure 
   function check() {
     return run(true, async signal => {
       if (existsSync(failure)) {
-        console.error('Last desktop installation failed', readFileSync(failure, 'utf8'));
-        unlinkSync(failure);
+        if (report('install', readFileSync(failure, 'utf8'))) unlinkSync(failure);
         return publish({ ...empty, status: 'failed' });
       }
       publish({ ...empty, status: 'checking' });
@@ -172,6 +173,7 @@ export function createUpdates({ preference, write, feed, stage, notify, failure 
       } catch (error) {
         // The last window has closed. Surface this failure in Settings on
         // the next launch, just like the Windows helper does after exit.
+        report(`install ${state.version}`, error);
         write(failure, String(error));
         throw error;
       }

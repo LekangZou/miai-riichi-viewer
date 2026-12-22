@@ -15,7 +15,7 @@
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
 // The packaged runtime is replaceable. Every installation for this user shares one library.
-import { app, BrowserWindow, dialog, Menu, net, protocol, screen, shell as systemShell } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, Menu, net, protocol, screen, session, shell as systemShell } from 'electron';
 import about from './about.json' with { type: 'json' };
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -24,7 +24,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, resolve } from 'node:path';
 import { serveSettings, viewerPreferences } from './settings.mjs';
 import { runtimePaths } from './install.mjs';
-import { startViewer } from './viewer.mjs';
+import { startViewer, ViewerExit } from './viewer.mjs';
+import { desktopLog } from './diagnostics.mjs';
 
 if (process.platform === 'win32') app.setAppUserModelId('moe.miai.riichi.viewer');
 const mac = process.platform === 'darwin';
@@ -43,18 +44,60 @@ const profile = resolve(data, 'profile');
 mkdirSync(profile, { recursive: true });
 app.setPath('userData', profile);
 app.setPath('sessionData', profile);
-app.setAppLogsPath(resolve(data, 'logs', 'desktop'));
+const logs = resolve(data, 'logs', 'desktop');
+const origin = new URL('http://127.0.0.1:17867/');
 
-function fail(error) {
-  console.error(error);
+// The service and the normal page may both be unavailable. This window
+// reads plain text through its own sandboxed preload, without loopback HTTP.
+async function showFailure(error, text) {
+  await app.whenReady();
+  let cookie = '';
+  try {
+    const choices = await session.defaultSession.cookies.get({ url: origin.href });
+    cookie = choices.filter(c => c.name === 'miai_lang' || c.name === 'miai_theme')
+      .map(c => `${c.name}=${encodeURIComponent(c.value)}`).join('; ');
+  } catch (readError) {
+    text += '\n' + String(readError);
+  }
+  const window = new BrowserWindow({
+    title: app.getName(), show: false, autoHideMenuBar: true,
+    webPreferences: {
+      sandbox: true, contextIsolation: true, nodeIntegration: false,
+      preload: fileURLToPath(new URL('./dist/failure.cjs', import.meta.url)),
+    },
+  });
+  const closed = once(window, 'closed');
+  const contents = window.webContents;
+  contents.ipc.handle('failure:copy', () => clipboard.writeText(text));
+  contents.ipc.on('failure:close', () => window.close());
+  const phase = error instanceof ViewerExit ? error.phase : 'startup';
+  const code = error instanceof ViewerExit ? error.code : '';
+  contents.on('did-finish-load', () => {
+    contents.send('failure:show', { cookie, preferred: app.getPreferredSystemLanguages(), phase, code, text });
+  });
+  await Promise.race([
+    window.loadFile(fileURLToPath(new URL('./failure.html', import.meta.url))),
+    once(contents, 'preload-error').then(([, , error]) => { throw error; }),
+  ]);
+  window.show();
+  await closed;
+}
+
+async function fail(error, log) {
+  const text = log.crash(error);
   if (app.isPackaged) {
-    dialog.showErrorBox('Miai Riichi Viewer', '本地服务已停止。请关闭其他副本，确认已安装模型，然后重新打开应用。');
+    try {
+      await showFailure(error, text);
+    } catch (displayError) {
+      dialog.showErrorBox(app.getName(), text + '\n' + String(displayError));
+    }
   }
   app.exit(1);
 }
 
-async function start() {
-  const server = startViewer(resolve(python), data, models, port);
+async function start(log) {
+  app.setAppLogsPath(logs);
+  const server = startViewer(resolve(python), data, models, port, log);
   app.on('before-quit', event => {
     event.preventDefault();
     server.stop();
@@ -67,11 +110,10 @@ async function start() {
   // origin for storage and navigation, mapping only its HTTP and WebSocket connections.
   let address = await server.bound;
   if (app.isPackaged && address) {
-    const origin = new URL('http://127.0.0.1:17867/');
     app.commandLine.appendSwitch('host-rules', `MAP ${origin.host} ${new URL(address).host}`);
     address = origin.href;
   }
-  app.whenReady().then(() => launch(server, address)).catch(fail);
+  app.whenReady().then(() => launch(server, address)).catch(error => fail(error, log));
 }
 
 // Keep the installed HTTP origin for cookies and storage. Only files in the
@@ -244,7 +286,10 @@ async function launch(server, address) {
 // Electron scopes the lock to the profile configured above. The Python
 // directory lock also protects against a second, command-line owner.
 if (app.requestSingleInstanceLock()) {
-  await start().catch(fail);
+  const log = desktopLog(logs, app.getVersion());
+  // Release top-level evaluation before waiting for Electron's ready event,
+  // even when spawning Python failed before it could announce the port.
+  await start(log).catch(error => { void fail(error, log); });
 } else {
   app.quit();
 }
