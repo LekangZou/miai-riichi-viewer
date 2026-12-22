@@ -529,10 +529,15 @@ def test_review_version_tracks_only_the_bot_that_analysed_the_game(local_page):
         assert 'legacy_version' not in status
         assert page.get(route + '/model').json() == dict(legacy = True)
         assert status['review'] == original
+        samples = {(status['id'], 'balanced')}
+        assert page.app.state.reviews.legacy(status['id'], now = time.time(), current_samples = samples)
         hashes['4']['B'] = before
         publish_models(jobs, hashes)
         assert page.get(route + '/model').json() == dict(legacy = False)
         jobs.evict(status['id'])
+        assert not page.app.state.reviews.legacy(status['id'], now = time.time(), current_samples = samples)
+        samples.clear()
+        assert page.app.state.reviews.legacy(status['id'], now = time.time(), current_samples = samples)
         assert page.get(route + '/model').json() == dict(legacy = True)
         assert page.get(route).json() == status
 
@@ -582,7 +587,7 @@ def test_desktop_watchdog_keeps_the_review_and_its_service_alive(local_page, mon
     events = [json.loads(line) for path in (tmp_path / 'logs/requests').glob('*/job.jsonl')
               for line in path.read_text().splitlines()]
     alerts = [e for e in events if e['event'] == 'watchdog']
-    assert [(e['job_id'], e['stage'], e['compute_s']) for e in alerts] == [(job, stage, 600.)]
+    assert [(e['job_id'], e['stage'], e['compute_s']) for e in alerts] == [(job, stage, pytest.approx(600., abs = 1e-9))]
     assert not any(e['event'] == 'redelivered' for e in events)
     with local_page() as page:
         assert page.get('/api/reviews/' + job).json()['status'] == ('failed' if fail else 'done')

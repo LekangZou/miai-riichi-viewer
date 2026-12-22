@@ -24,6 +24,7 @@ from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass
 import json
 import time
+from collections.abc import Container
 from typing import TYPE_CHECKING, Awaitable, Callable
 import urllib.parse
 
@@ -172,7 +173,7 @@ def install_capabilities(page: PageRouter, features: HumanCheck) -> None:
         return features
 
 
-def install_analysis(app: FastAPI, *, current_samples: frozenset[tuple[str, str]],
+def install_analysis(app: FastAPI, *, current_samples: Container[tuple[str, str]],
                      read_link: Callable[[Request, str], Awaitable[Response]]) -> None:
     @app.exception_handler(BrokerUnavailable)
     async def unavailable(request: Request, error: BrokerUnavailable):

@@ -17,6 +17,7 @@
 """One durable review publisher and status reader for the gateway and table backend."""
 
 import json
+from collections.abc import Container
 from typing import Callable
 
 from miai.riichi.admission import Admission, Asker, Entry
@@ -121,12 +122,12 @@ class BrokerReviews:
     def review_bot(self, result: str, players: int, mode: str) -> str | None:
         return bot_for(players, mode)
 
-    def legacy(self, id: str, *, now: float, current_samples: frozenset[tuple[str, str]]) -> bool:
+    def legacy(self, id: str, *, now: float, current_samples: Container[tuple[str, str]]) -> bool:
         """A saved Miai reading is legacy unless it belongs to the current bot or a current published sample."""
         result, payload = self.completed(id, now = now)
         players, mode = len(payload["names"]), payload["mode"]
         bot = self.review_bot(result, players, mode)
-        if bot is None or (result, mode) in current_samples:
+        if bot is None:
             return False
         # The link identifies the job even if a model change in the queue gave its result another id.
         # Read the actual producer and both catalog entries in one snapshot. Staging alone is not publication.
@@ -143,7 +144,9 @@ class BrokerReviews:
                 LEFT JOIN pools AS candidate ON candidate.pool = 'analysis-candidate' AND candidate.worker = 'catalog'
                 WHERE j.id = :id AND j.result = :result
             """, dict(id = id, result = result, edit = Kind.EDIT_REVIEW, bot = f'"{players}".{json.dumps(bot)}')).fetchone()
-        if row is None or row["recorded"] is None:
+        if row is None:
+            return (result, mode) not in current_samples
+        if row["recorded"] is None:
             return True
         if row["published"] != row["staged"] or row["fingerprint"] is None:
             raise BrokerUnavailable("The published analysis fingerprint is unavailable.")
