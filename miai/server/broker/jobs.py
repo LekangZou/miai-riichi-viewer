@@ -252,10 +252,14 @@ class JobTable:
 
     def stage_failure(self, message: JobMessage, stage: Stage) -> bool:
         with self.connection() as database:
-            changed = database.execute("""UPDATE jobs SET stage_failures = stage_failures + 1
-                WHERE id = ? AND queue = ? AND kind = ? AND state = 'queued' AND result IS NULL
-                AND EXISTS (SELECT 1 FROM job_steps WHERE id = jobs.id AND step = ?)""",
-                (message.message_id, stage.queue, stage.kind, message.job_step)).rowcount
+            return self.stage_failure_in(database, message, stage)
+
+    @staticmethod
+    def stage_failure_in(database: sqlite3.Connection, message: JobMessage, stage: Stage) -> bool:
+        changed = database.execute("""UPDATE jobs SET stage_failures = stage_failures + 1
+            WHERE id = ? AND queue = ? AND kind = ? AND state = 'queued' AND result IS NULL
+            AND EXISTS (SELECT 1 FROM job_steps WHERE id = jobs.id AND step = ?)""",
+            (message.message_id, stage.queue, stage.kind, message.job_step)).rowcount
         return changed == 1
 
     def prepared(self, id: str, *, events: int, expected_seconds: float) -> None:
