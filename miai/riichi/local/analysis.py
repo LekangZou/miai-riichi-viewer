@@ -91,6 +91,7 @@ async def read_desktop_link(request: Request, text: str, *, pending: majsoul.Pen
 class Engines:
     choices: Path
     bindings: Bindings
+    catalog_connections: Connections
     connections: Connections
     new_id: Callable[[], str]
 
@@ -209,7 +210,7 @@ class Selection(BaseModel):
     def resolve(self, engines: Engines, players: int, *, mode: str, role: Literal['play', 'review']) -> LocalBot | Opponent | None:
         try:
             slot = self.slot(engines.choices, players, mode = mode, role = role)
-            return selected_opponent(slot, players, engines.connections, role)
+            return selected_opponent(slot, players, engines.catalog_connections, role)
         except (BotError, OSError, ValueError, KeyError) as error:
             raise PlayerError('service_unavailable', 'Check the selected model in Settings.') from error
 

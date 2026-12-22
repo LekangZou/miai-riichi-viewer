@@ -45,7 +45,9 @@ The [Linux viewer check](.github/workflows/ci.yml) runs these steps on each pull
 
 ## Running with models
 
-Use a separate data directory for game records, settings, logs and models. Obtain the three-player model, the standard four-player model and the separate four-player H model from the distributor, together with their SHA-256 digests and the model release label (for example, `2612`). Use the filenames listed in [the model configuration](miai/deploy.toml). With those values set in the shell, run the installation command once for a new data directory.
+Mikiri release numbers start at the release month in `YYMM` form. If a number is taken, increment it until a free number is found. Both table sizes and H share that number. A game record can also identify a model set by its six-digit release date.
+
+Use a separate data directory for game records, settings, logs and models. Obtain the three-player model, the standard four-player model and the separate four-player H model from the distributor, together with their SHA-256 digests and the model release label (for example, `2613`). Use the filenames listed in [the model configuration](miai/deploy.toml). With those values set in the shell, run the installation command once for a new data directory.
 
 ```sh
 python -m miai.riichi.local.packages --data "$DATA" --source "$MODELS" \
@@ -102,7 +104,7 @@ The Linux port test needs `127.0.0.1:17867` free to seed a temporary profile. It
 
 ## Publishing desktop updates
 
-The Windows and Linux builds update the application and its three bundled models together. Settings checks the signed `updates.json` asset of the [latest stable GitHub release](https://github.com/nanomena/miai-riichi-viewer/releases/latest). After confirmation the app downloads the archive for that exact tag and platform. It verifies the size and SHA-256 before unpacking. A finished download installs when the last window closes and the local server exits. Automatic checks and downloads on launch are opt-in.
+Ship the latest model weights with each Windows and Linux release. The application and its bundled models share one signed archive per platform. Opening Settings checks the signed `updates.json` asset of the [latest stable GitHub release](https://github.com/nanomena/miai-riichi-viewer/releases/latest). Select **Download** to get the available release. Automatic downloads are off by default. Enable **Download updates automatically** to download an available release and check for new releases at startup. Existing download preferences carry over. The app verifies the archive size and SHA-256 before unpacking. A finished download installs when the last window closes and the local server exits.
 
 Keep the application in its own writable directory. The old program remains in a sibling `.miai-*` directory after the swap. If needed, close the app and restore the previous program from that directory. User data stays separate.
 

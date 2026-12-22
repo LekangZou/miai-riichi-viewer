@@ -84,7 +84,7 @@ class LocalDelivery:
 
 
 class LocalClient:
-    """One reader per queue. A row survives every exit before acknowledgement.
+    """One reader per local delivery source. A row survives every exit before acknowledgement.
 
     The process owns the data directory exclusively. Readers take one message
     at a time so that losing the process cannot strand a prefetch reservation.
@@ -124,21 +124,29 @@ class LocalClient:
                               priority: MessagePriority) -> None:
         queue = row["queue"]
         fields = publication_fields(self, queue, message)
-        wake = self.wake[queue]
         try:
             await run_threaded(self.enqueue, outbox, row, message, priority)
         finally:
             # A closing window can cancel the caller after the commit. The reader still needs its wake.
-            wake.set()
+            self.notify(queue)
         if message.kind != PROBE:
             self.events.record(event = 'queued', job_id = message.message_id, **fields)
 
+    def notify(self, queue: str) -> None:
+        self.wake[queue].set()
+
+    def next_id(self, conn: sqlite3.Connection, queue: str) -> sqlite3.Row | None:
+        return conn.execute('''SELECT id FROM local_deliveries WHERE queue = ?
+                               ORDER BY priority DESC, id LIMIT 1''', (queue,)).fetchone()
+
     def take(self, queue: str) -> LocalDelivery | None:
         with self.db.write_transaction() as conn:
+            selected = self.next_id(conn, queue)
+            if selected is None:
+                return None
             row = conn.execute('''UPDATE local_deliveries SET deliveries = deliveries + 1
-                                  WHERE id = (SELECT id FROM local_deliveries WHERE queue = ?
-                                              ORDER BY priority DESC, id LIMIT 1) RETURNING *''', (queue,)).fetchone()
-        return None if row is None else LocalDelivery(self.db, row)
+                                  WHERE id = ? RETURNING *''', (selected['id'],)).fetchone()
+        return LocalDelivery(self.db, row)
 
     async def subscribe(self, queue: str, handler: Callable[[Incoming], Awaitable[None]], *, prefetch: int, tag: str,
                         failure: asyncio.Future[Exception]) -> Subscription:

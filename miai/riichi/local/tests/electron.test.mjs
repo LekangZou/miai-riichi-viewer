@@ -20,7 +20,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -477,4 +477,57 @@ test('Electron reuses one viewer, isolates windows and drains on quit', { timeou
     await viewer.close();
   }
   assert.ok(existsSync(join(data, 'drained')));
+});
+
+test('Settings recovers from a failed check and offers one download for the release', { timeout: 30000 }, async t => {
+  const data = mkdtempSync(join(tmpdir(), 'viewer-offer-'));
+  t.after(() => rmSync(data, { recursive: true }));
+  mkdirSync(join(data, 'models'));
+  writeFileSync(join(data, 'models/release.txt'), '2612');
+  const viewer = await _electron.launch({
+    executablePath: process.env.ELECTRON, cwd: checkout, chromiumSandbox: true,
+    args: ['miai/riichi/local/main.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'],
+  });
+  try {
+    const page = await viewer.firstWindow();
+    await page.waitForSelector('[data-tool=settings]');
+    await viewer.evaluate(({ ipcMain }) => {
+      const offer = { automatic: false, version: '0.94.build261220', percent: 0 };
+      ipcMain.removeHandler('updates:check');
+      let first = true;
+      ipcMain.handle('updates:check', event => {
+        if (first) {
+          first = false;
+          throw Error('Initial check interrupted');
+        }
+        const available = { ...offer, status: 'available' };
+        event.sender.send('updates:changed', available);
+        return available;
+      });
+      ipcMain.removeHandler('updates:download');
+      ipcMain.handle('updates:download', event => {
+        const result = { ...offer, status: 'ready' };
+        event.sender.send('updates:changed', result);
+        return result;
+      });
+    });
+    await page.evaluate(() => { document.cookie = 'miai_lang=en;path=/'; });
+    await page.reload();
+    await page.click('[data-tool=settings]');
+    const status = page.locator('#update-status');
+    await status.filter({ hasText: 'Update failed. Try again.' }).waitFor();
+    const action = page.locator('button[aria-describedby="update-status"]');
+    assert.equal(await action.innerText(), 'Retry');
+    await action.click();
+    await status.filter({ hasText: '0.94.build261220' }).waitFor();
+    assert.equal(await action.innerText(), 'Download');
+    await page.reload();
+    await status.filter({ hasText: '0.94.build261220' }).waitFor();
+    assert.equal(await action.innerText(), 'Download');
+    await action.press('Enter');
+    await status.filter({ hasText: 'Installs on exit' }).waitFor();
+    assert.ok(await action.isDisabled());
+  } finally {
+    await viewer.close();
+  }
 });

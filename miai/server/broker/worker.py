@@ -201,9 +201,9 @@ class Consumers:
         self.failure: asyncio.Future[Exception] = asyncio.get_running_loop().create_future()
         if self.settings.shared_slots:
             shared = asyncio.Semaphore(self.settings.slots)
-            self.slots = {queue: shared for queue in self.settings.queues}
+            self.sources = {queue: (queue, shared) for queue in self.settings.queues}
         else:
-            self.slots = {queue: asyncio.Semaphore(self.settings.slots) for queue in self.settings.queues}
+            self.sources = {queue: (queue, asyncio.Semaphore(self.settings.slots)) for queue in self.settings.queues}
 
     @property
     def tag(self) -> str:
@@ -213,15 +213,24 @@ class Consumers:
         if self.subscriptions:
             raise RuntimeError("A pool's consumers may be opened once.")
         for name in self.settings.queues:
-            subscription = await self.client.subscribe(name, partial(self._delivery, name),
-                prefetch = self.settings.prefetch, tag = self.tag, failure = self.failure)
-            self.subscriptions.append(subscription)
+            await self._subscribe(name)
 
-    async def _delivery(self, queue: str, incoming: Incoming) -> None:
+    async def subscribe_separately(self, queue: str, source: str) -> None:
+        """Drain an independent source through the same handlers and failure monitor."""
+        self.sources[source] = (queue, asyncio.Semaphore(self.settings.slots))
+        await self._subscribe(source)
+
+    async def _subscribe(self, source: str) -> None:
+        subscription = await self.client.subscribe(source, partial(self._delivery, source),
+            prefetch = self.settings.prefetch, tag = self.tag, failure = self.failure)
+        self.subscriptions.append(subscription)
+
+    async def _delivery(self, source: str, incoming: Incoming) -> None:
+        queue, slots = self.sources[source]
         task = asyncio.current_task()
-        self.tasks[task] = queue
+        self.tasks[task] = source
         try:
-            async with self.slots[queue]:
+            async with slots:
                 await self.handler(queue, incoming)
         except Exception as error:
             if not self.failure.done():

@@ -113,6 +113,11 @@ provides desktop features such as Settings and Library.
   holds the interfaces and the desktop's implementations only; keep every other
   host's rules, checks and operations out of it.
 
+## Project README
+
+Keep the root `README.md` to a short project introduction, the screenshot and
+essential links. Do not add feature descriptions, usage instructions or release notes.
+
 ## GitHub release notes
 
 End each **What's new** bullet with direct links to the merged pull requests

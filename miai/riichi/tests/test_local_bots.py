@@ -146,21 +146,21 @@ def test_unavailable_profile_cannot_replace_a_selected_engine():
             selected_opponent(slot, 3, Connections(), 'review')
 
 
-def choice_engine(ws, profile, stream, *, disconnect):
+def choice_engine(ws, profile, observe, *, disconnect):
     assert receive(ws) == HELLO
     send(ws, dict(HELLO, type = 'catalog', profiles = [profile]))
     for message in map(json.loads, ws):
         if message['type'] == 'open':
-            send(ws, dict(type = 'ready', session = session_id(), profile = profile))
+            send(ws, dict(type = 'ready', session = message['session'], profile = profile))
         elif message['type'] == 'decide':
-            if disconnect and stream:
+            if disconnect and message['seq'] > 1:
                 ws.close()
                 return
-            stream.extend(message['events'])
-            send(ws, dict(type = 'decision', chosen = 0, seq = message['seq'], session = session_id(),
+            observe(message['events'])
+            send(ws, dict(type = 'decision', chosen = 0, seq = message['seq'], session = message['session'],
                           analysis = [], policy = dict(kind = 'choice')))
         else:
-            send(ws, dict(type = 'closed', session = session_id()))
+            send(ws, dict(type = 'closed', session = message['session']))
 
 
 def test_transport_loss_reopens_from_committed_hand_and_retries_the_delta():
@@ -171,7 +171,7 @@ def test_transport_loss_reopens_from_committed_hand_and_retries_the_delta():
     def opponent(ws):
         stream = []
         streams.append(stream)
-        choice_engine(ws, profile, stream, disconnect = len(streams) == 1)
+        choice_engine(ws, profile, stream.extend, disconnect = len(streams) == 1)
 
     with listening(opponent) as port:
         session = BotSession(Endpoint('miai', '127.0.0.1', port, 'test'), profile, session_id, Connections())
@@ -196,7 +196,7 @@ def test_timeout_retry_resends_the_recorded_hand_on_a_new_session():
     def engine(ws):
         stream = []
         streams.append(stream)
-        choice_engine(ws, profile, stream, disconnect = False)
+        choice_engine(ws, profile, stream.extend, disconnect = False)
 
     with listening(engine) as port:
         session = BotSession(Endpoint('miai', '127.0.0.1', port, 'test'), profile, session_id, Connections())

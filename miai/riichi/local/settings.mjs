@@ -208,9 +208,8 @@ export function serveSettings(data, models, python, program, ready) {
       }
     },
   });
-  ipcMain.handle('updates:state', () => updates.read());
   ipcMain.handle('updates:automatic', (_, enabled) => updates.automatic(enabled));
   ipcMain.handle('updates:check', () => updates.check());
-  ipcMain.handle('updates:download', (_, kind) => updates.download(kind));
+  ipcMain.handle('updates:download', () => updates.download());
   return updates;
 }
