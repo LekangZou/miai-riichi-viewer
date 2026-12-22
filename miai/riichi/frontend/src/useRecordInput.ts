@@ -95,7 +95,8 @@ export function useRecordInput(initial: Tab, check: RequestCheck, services: Requ
       function accept(answer: ReadLink) {
         const record = answer.log as TenhouLog;
         setLinkLog(record);
-        onPlayers(logPlayers(record));
+        const count = logPlayers(record);
+        if (count !== null) onPlayers(count);
         setSeat(answer.seat);
       }
       if (review === null) return readLink(value.trim(), check.headers, signal, accept);
@@ -111,10 +112,9 @@ export function useRecordInput(initial: Tab, check: RequestCheck, services: Requ
     setLinkLog(null);
     setError(null);
     setLeft(false);
-    const next = pastedLog(value);
-    if (next === null) setSeat(null);
+    const count = logPlayers(pastedLog(value));
+    if (count === null) setSeat(null);
     else {
-      const count = logPlayers(next);
       onPlayers(count);
       if (seat !== null && seat >= count) setSeat(null);
     }
