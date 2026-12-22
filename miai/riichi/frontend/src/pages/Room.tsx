@@ -50,7 +50,7 @@ export default function Room(props: RoomProps): JSX.Element {
   // comparison even while the main review waits or has failed, and Simulate, Take over and Edit start from the one shown.
   const [offline, setOffline] = React.useState(false);
   const main: MainReview | null = status === null && error === null && !offline ? null
-    : status?.status === 'done' ? { state: 'ready', review: status.review, legacyVersion: status.legacy_version, external: status.reviewer === 'external' }
+    : status?.status === 'done' ? { state: 'ready', review: status.review, external: status.reviewer === 'external' }
     : status?.status === 'failed' || error !== null ? { state: 'failed' } : { state: 'pending', progress: status };
   const check = useRequestCheck();
   const models = useModelReviews(props.id, main, { headers: check.headers, edit: null });

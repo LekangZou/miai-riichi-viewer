@@ -140,7 +140,7 @@ def publish_models(jobs: JobTable, hashes: dict[str, dict[str, str]]) -> None:
     models = stage_models(jobs, hashes)
     queues = [*REVIEW_QUEUES, "riichi.prepared.edit.v4"]
     jobs.register_pool("analysis", "catalog", pool_identity(models), started_at = time.time(),
-                       state = dict(models = models, hashes = hashes, queues = dict.fromkeys(queues, {})))
+                       state = dict(models = models, queues = dict.fromkeys(queues, {})))
 
 
 def model_descriptor(config: dict, queues: dict) -> dict:

@@ -107,6 +107,7 @@ export const en = {
   botConnectError: 'Connection failed. Check the IP and port.',
   botDuplicates: (n: number) => `Skipped ${n} ${n === 1 ? 'model' : 'models'} with duplicate names`,
   botUnavailable: 'No compatible model for this table size.',
+  modelVersionError: 'Could not check the model version. Reload the review.',
   botReadError: 'Could not read the model list. Check comparisons.json in the data folder.',
   botSaveError: 'Could not save the model. Check the data folder and try again.',
   preparingModels: 'Preparing models…',

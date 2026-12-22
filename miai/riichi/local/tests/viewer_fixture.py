@@ -113,7 +113,13 @@ async def review(id: str) -> dict:
     if previous:
         # Force the comparison to arrive first when reopening the original.
         await asyncio.sleep(.1)
-    return dict(id = id, reviewer = 'miai', legacy_version = '2612' if previous else None, status = 'done', review = result)
+    return dict(id = id, reviewer = 'miai', status = 'done', review = result)
+
+
+@app.get('/api/reviews/{id}/model')
+async def review_model(id: str) -> dict:
+    legacy = data / 'legacy'
+    return dict(legacy = legacy.exists() and legacy.read_text() == id)
 
 
 @app.get('/api/review-logs/{id}')

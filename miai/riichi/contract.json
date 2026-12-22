@@ -466,6 +466,40 @@
         }
       }
     },
+    "/api/reviews/{id}/model": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewModelStatus"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/reviews/{id}/simulate": {
       "post": {
         "parameters": [
@@ -1188,16 +1222,6 @@
         "id": {
           "type": "string"
         },
-        "legacy_version": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "review": {
           "$ref": "#/components/schemas/Review"
         },
@@ -1216,7 +1240,6 @@
       "required": [
         "id",
         "reviewer",
-        "legacy_version",
         "status",
         "review"
       ],
@@ -2315,6 +2338,18 @@
           "$ref": "#/components/schemas/FourPlayerMode"
         }
       ]
+    },
+    "ReviewModelStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "legacy": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "legacy"
+      ],
+      "type": "object"
     },
     "ReviewOption": {
       "additionalProperties": false,

@@ -100,7 +100,7 @@ export function useEditorAnalysis(p: Position, initial: Review | null) {
   // tile changes.
   // Its id names the review; the debug page's analysis has none.
   const [analysis, setAnalysis] = React.useState<{ key: string; selection: string; id: string | null; main: MainReview } | null>(
-    () => (initial === null ? null : { key: analysisKey(p), selection: '', id: null, main: { state: 'ready', review: initial, legacyVersion: null, external: false } }));
+    () => (initial === null ? null : { key: analysisKey(p), selection: '', id: null, main: { state: 'ready', review: initial, external: false } }));
   const [showing, setShowing] = React.useState(initial !== null);
   const key = React.useMemo(() => analysisKey(p), [p]);
   function request() {
@@ -157,7 +157,7 @@ export function useEditorAnalysis(p: Position, initial: Review | null) {
       }
       if (mine !== generation.current) return;
       if (status.status === 'done') {
-        setAnalysis({ key, selection: selected, id: status.id, main: { state: 'ready', review: status.review, legacyVersion: status.legacy_version, external: status.reviewer === 'external' } });
+        setAnalysis({ key, selection: selected, id: status.id, main: { state: 'ready', review: status.review, external: status.reviewer === 'external' } });
         setShowing(true);
         setSubmission(null);
       } else if (status.conflict !== undefined) {

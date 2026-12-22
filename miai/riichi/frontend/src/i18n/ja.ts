@@ -102,6 +102,7 @@ export const ja: RiichiStrings = {
   botConnectError: '接続失敗。IP とポートをご確認ください。',
   botDuplicates: (n: number) => `同名のモデル ${n} 件を除外しました`,
   botUnavailable: 'この人数に対応したモデルがありません。',
+  modelVersionError: 'モデルのバージョンを確認できません。牌譜を開き直してください。',
   botReadError: 'モデル一覧を読めません。データフォルダーの comparisons.json を確認してください。',
   botSaveError: '保存できませんでした。データフォルダーを確認してから、もう一度お試しください。',
   preparingModels: 'モデルを読み込み中…',

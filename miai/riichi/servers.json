@@ -10,6 +10,7 @@
   "/api/page-problems": "riichi",
   "/api/reviews": "riichi",
   "/api/reviews/{id}": "riichi",
+  "/api/reviews/{id}/model": "riichi",
   "/api/reviews/{id}/simulate": "riichi",
   "/api/reviews/{id}/take-over": "riichi",
   "/api/rooms": "riichi",

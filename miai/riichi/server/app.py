@@ -76,7 +76,7 @@ def create_app(
     app.state.backend = backend
     install_actions(app, backend, request_log = request_log, request_store = request_store,
                     batch_seconds = BATCH_SECONDS)
-    install_analysis(app, read_link = read_link)
+    install_analysis(app, current_samples = frozenset(), read_link = read_link)
 
     page = PageRouter()
 

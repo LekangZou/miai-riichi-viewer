@@ -37,7 +37,7 @@ interface Choice {
 }
 
 /** A model whose review is there to show, and whether an external program made it (its review says so). */
-export type ReadyModel = Choice & { state: 'ready'; legacyVersion: string | null; review: Review };
+export type ReadyModel = Choice & { state: 'ready'; review: Review };
 
 /** A model as the switch lists it: ready, pending until its review is done, or failed when it could not be started or
  *  ended in an error. */
@@ -60,14 +60,14 @@ export function mainName(review: Review): string {
   return review.bot_name;
 }
 
-type Polled = Unfinished | { state: 'ready'; legacyVersion: string | null; review: Review; external: boolean };
+type Polled = Unfinished | { state: 'ready'; review: Review; external: boolean };
 
 /** The main review as its page follows it: there to show, still waited for, or failed. */
 export type MainReview = Polled;
 
 /** A review alone: the site's, the debug page's, or one the desktop asked for no comparisons beside. */
-export function singleModel(id: string | null, review: Review, external: boolean, name: string, legacyVersion: string | null): ModelReviews {
-  const only: ReadyModel = { number: 1, name, id, external, legacyVersion, state: 'ready', review };
+export function singleModel(id: string | null, review: Review, external: boolean, name: string): ModelReviews {
+  const only: ReadyModel = { number: 1, name, id, external, state: 'ready', review };
   return { seating: review, choices: [only], current: only, choose: null, source: null };
 }
 
@@ -93,7 +93,7 @@ export function useModelReviews(mainId: string | null, main: MainReview | null, 
     async function poll(id: string): Promise<void> {
       try {
         const next = await getReview(id);
-        if (next.status === 'done') put(id, { state: 'ready', review: next.review, legacyVersion: next.legacy_version, external: next.reviewer === 'external' });
+        if (next.status === 'done') put(id, { state: 'ready', review: next.review, external: next.reviewer === 'external' });
         else if (next.status === 'failed') put(id, { state: 'failed' });
         else if (!stopped) {
           put(id, { state: 'pending', progress: next });
@@ -126,7 +126,7 @@ export function useModelReviews(mainId: string | null, main: MainReview | null, 
 function modelReviews(mainId: string | null, main: MainReview, set: (ComparisonSet & { polled: ReadonlyMap<string, Polled>; asking: boolean }) | null,
                       chosen: number | null, choose: (number: number) => void): ModelReviews | null {
   if (set === null || mainId === null) {
-    return main.state === 'ready' ? singleModel(mainId, main.review, main.external, mainName(main.review), main.legacyVersion) : null;
+    return main.state === 'ready' ? singleModel(mainId, main.review, main.external, mainName(main.review)) : null;
   }
   // In the settings' order, the main model in its place among the comparisons.
   const head: ModelChoice = main.state === 'ready' ? { number: set.mainAt + 1, name: set.main, id: mainId, ...main }

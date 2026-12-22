@@ -102,6 +102,7 @@ export const zhHans: RiichiStrings = {
   botConnectError: '连接失败，请检查 IP 和端口。',
   botDuplicates: (n: number) => `已跳过 ${n} 个重名模型`,
   botUnavailable: '没有支持该人数的模型，请检查服务。',
+  modelVersionError: '无法确认模型版本，请重新打开复盘。',
   botReadError: '无法读取模型列表。请检查数据文件夹中的 comparisons.json。',
   botSaveError: '保存失败，请检查数据文件夹后重试。',
   preparingModels: '正在加载模型…',
