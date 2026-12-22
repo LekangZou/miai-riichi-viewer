@@ -86,6 +86,12 @@ test('the visible home accepts input before warm-up and keeps it when models arr
   assert.ok(existsSync(join(data, 'drained')));
 });
 
+function deal(players) {
+  const scores = Array(players).fill(players === 3 ? 35000 : 25000);
+  const seats = scores.flatMap(() => [Array(13).fill(11), [], []]);
+  return [[0, 0, 0], scores, [], [], ...seats, ['流局']];
+}
+
 test('a Mahjong Soul link fills the local form and only selects a seat the link names', { timeout: 30000 }, async t => {
   const data = mkdtempSync(join(tmpdir(), 'viewer-logs-'));
   t.after(() => rmSync(data, { recursive: true }));
@@ -101,7 +107,7 @@ test('a Mahjong Soul link fills the local form and only selects a seat the link 
     const input = panel.locator('textarea');
     const reader = panel.locator('.log-actions button');
     const link = 'https://game.maj-soul.com/1/?paipu=fixture';
-    const log = { name: ['East', 'South', 'West'], log: [Array(14).fill([])] };
+    const log = { name: ['East', 'South', 'West'], log: [deal(3)] };
     const answer = join(data, 'link-answer.json');
     writeFileSync(answer, JSON.stringify({ log, seat: 0 }));
     // Paste while the local server is still warming up. The form should finish this read once it is ready.
@@ -132,8 +138,13 @@ test('a Mahjong Soul link fills the local form and only selects a seat the link 
     assert.equal(await panel.getByRole('alert').count(), 0);
     assert.equal(await panel.locator('.choices button[aria-pressed=true]').count(), 0);
     assert.ok(await panel.locator('.primary-button').isDisabled());
-    await input.fill(JSON.stringify({ name: ['One', 'Two', 'Three', 'Four'], log: [[]] }));
+    await input.fill(JSON.stringify({ name: ['One', 'Two', 'Three', 'Four'], log: [deal(4)] }));
     await panel.locator('button[title="Four"]').waitFor();
+    const damaged = deal(4);
+    damaged[13] = [11];
+    await input.fill(JSON.stringify({ ...log, log: [deal(3), damaged] }));
+    await panel.locator('button[title="West"]').waitFor();
+    assert.equal(await panel.locator('.choices-tag').count(), 3);
     assert.deepEqual(readFileSync(join(data, 'links'), 'utf8').trim().split('\n'), [link + '_a1', link, link, link]);
   } finally {
     await viewer.close();
@@ -146,7 +157,7 @@ test('switching tabs and replacing a link cancel the read without losing the nex
   const hold = join(data, 'hold-link');
   const cancelled = join(data, 'cancelled');
   const link = 'https://game.maj-soul.com/1/?paipu=fixture';
-  const log = { name: ['East', 'South', 'West'], log: [Array(14).fill([])] };
+  const log = { name: ['East', 'South', 'West'], log: [deal(3)] };
   writeFileSync(join(data, 'link-answer.json'), JSON.stringify({ log, seat: 1 }));
   const viewer = await _electron.launch({
     executablePath: process.env.ELECTRON, cwd: checkout, chromiumSandbox: true,

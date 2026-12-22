@@ -41,14 +41,14 @@ export interface HomeModels {
   rows(players: Players): ModelRow[];
   select(current: readonly string[], key: string): readonly string[];
   play(players: Players, length: GameLength, opponent: ModelRow, name: string, headers: RequestHeaders): ReturnType<typeof createRoom>;
-  review(log: TenhouLog, seat: number, rows: ModelRow[], selected: ModelRow[], headers: RequestHeaders, signal: AbortSignal): Promise<string>;
+  review(players: Players, log: TenhouLog, seat: number, rows: ModelRow[], selected: ModelRow[], headers: RequestHeaders, signal: AbortSignal): Promise<string>;
 }
 
 export const standardModels: HomeModels = {
   rows: standardRows,
   select: (_, key) => [key],
   play: (players, length, opponent, name, headers) => createRoom(tableRequest(players, length, opponent.mode!, name), headers),
-  async review(log, seat, _rows, selected, headers, signal) {
+  async review(_players, log, seat, _rows, selected, headers, signal) {
     return (await askReview(log, seat, selected[0].mode!, headers, signal)).id;
   },
 };
@@ -96,7 +96,7 @@ export function useHome({ tab, navigate }: HomeProps, useCheck: UseRequestCheck,
   const unread = kind === 'neither' && text.trim() !== '' && (left || !stillTyped(text))
     ? (text.trim().startsWith('{') ? t.notALog : t.notALink)
     : null;
-  const logSeats = log === null ? players : logPlayers(log);
+  const logSeats = logPlayers(log) ?? players;
   const analysisRows = models.rows(logSeats);
   const reviewers = rowsFor(analysisRows, 'review');
   const selection = selections[logSeats];
@@ -143,7 +143,7 @@ export function useHome({ tab, navigate }: HomeProps, useCheck: UseRequestCheck,
     setError(null);
     let id: string;
     try {
-      id = await models.review(log, seat, analysisRows, selected, check.headers, request.signal);
+      id = await models.review(logSeats, log, seat, analysisRows, selected, check.headers, request.signal);
     } catch (e) {
       if (request.signal.aborted) return;
       setError({ at: 'review', text: errorText(e) });
