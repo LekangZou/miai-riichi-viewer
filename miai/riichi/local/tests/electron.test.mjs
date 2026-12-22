@@ -241,9 +241,11 @@ test('a legacy analysis keeps its row and can be compared with the same bot toda
   const marker = trigger.locator('.model-legacy');
   const before = menu.locator('button[title="Miai A (2612)"]');
   const after = menu.locator('button[title="Miai A"]:not(.model-new)');
-  assert.equal(await marker.textContent(), 'Legacy');
+  await marker.waitFor();
+  assert.match(await trigger.getAttribute('aria-label'), /Legacy/);
   await trigger.click();
   assert.equal(await before.getAttribute('aria-checked'), 'true');
+  assert.equal(await before.locator('.model-mode').textContent(), 'Legacy 2612');
   assert.ok(!existsSync(submissions));
   await menu.locator('.model-renew').hover();
   await page.mouse.down();

@@ -33,8 +33,9 @@ function Reading({ name, mode, choice, at }: { name: string; mode: BotMode | nul
   const pick = choice?.state === 'ready' && at !== null ? decisionByAt(choice.review).get(at)?.options[0] : undefined;
   const version = choice?.state === 'ready' ? choice.legacyVersion : null;
   return <>
-    {version ? <span className="model-wide model-previous">{name} ({version})
-      <span className="model-legacy">{t.modelLegacy}</span>
+    {version ? <span className="model-wide model-previous">
+      <span>{name}</span>
+      <span className="model-mode">{t.modelLegacy} {version}</span>
     </span> : <>
       <span className={mode === null || mode === 'custom' ? 'model-wide' : ''}>{name}</span>
       {mode !== null && mode !== 'custom' && <span className="model-mode">{modeName(t, mode)}</span>}
@@ -176,9 +177,14 @@ export function ModelSwitch(props: { models: ModelReviews; at: number | null; ed
     if (open) return () => onPreview(null);
   }, [open, onPreview]);
   const legacy = current.legacyVersion;
-  const marker = legacy && <span className="model-legacy">{t.modelLegacy}</span>;
+  const marker = legacy && (
+    <svg className="model-legacy" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 3v6h6 M3.5 9a9 9 0 1 1 .4 7 M12 7v5l3 2" />
+    </svg>
+  );
   const currentLabel = legacy ? `${current.name} (${legacy}) · ${t.modelLegacy}` : current.name;
-  if (choose === null) return <span className="model-switch model-switch-fixed" title={currentLabel}>{current.name}{marker}</span>;
+  if (choose === null) return <span className="model-switch model-switch-fixed" title={currentLabel}>{legacy ? t.modelLegacy : current.name}</span>;
 
   // Group only the menu. The model numbers and the tile bars keep their original order.
   const entries: { choice: ModelChoice | null; offer: Offer | undefined }[] = [];
@@ -226,7 +232,7 @@ export function ModelSwitch(props: { models: ModelReviews; at: number | null; ed
     <div className="model-switch-box" {...container}>
       <button type="button" className="action-btn model-switch" aria-label={[`${t.modelSwitch} ×${entries.length}`, currentLabel, ...status].join(' · ')}
         {...trigger}>
-        {t.modelShort} ×{entries.length}{marker}
+        {t.modelShort}{marker || ` ×${entries.length}`}
         {pending.length > 0 && <span className="model-jobs" aria-hidden="true">
           {pending.map(({ number, progress, name }) => progress === null
             ? <span key={number} className="model-submitting" />

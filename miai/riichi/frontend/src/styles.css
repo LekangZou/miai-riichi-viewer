@@ -334,14 +334,8 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 }
 .review-check .request-check { position: fixed; z-index: 40; }
 .action-btn.model-switch { position: relative; }
-.model-legacy {
-  display: block; color: var(--text-secondary); line-height: 1.1;
-  font-size: var(--type-label-size); font-weight: var(--type-label-weight);
-}
-.model-switch-fixed:has(.model-legacy), .action-btn.model-switch:has(.model-legacy) {
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-}
-.model-previous { line-height: 1.2; }
+.model-legacy { width: 1.1em; height: 1.1em; margin-inline-start: .2em; vertical-align: -.18em; }
+.model-previous { display: grid; grid-template-columns: 1.05fr minmax(max-content, 1.25fr); gap: 3px; align-items: center; }
 .model-renew .model-add { visibility: visible; }
 .model-jobs { position: absolute; bottom: 0; left: 0; right: 0; height: 3px; display: flex; gap: 2px; }
 .model-jobs > * { flex: 1; height: 100%; min-width: 0; }
@@ -355,6 +349,7 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 /* Three lines in place of the lower twelve keys, with the same pitch as the keys. */
 .nav:has(.model-menu) > :nth-child(n+5) { visibility: hidden; }
 .nav .action-btn.model-switch { padding: 0; white-space: normal; line-height: 1.15; }
+.nav .model-switch:has(.model-legacy) { white-space: nowrap; }
 .nav .model-switch:has(+ .model-popover) { border-color: var(--text-secondary); background: var(--bg-page); }
 /* The list spans the grid and stays below both tile charts. */
 .model-popover { position: absolute; z-index: 1; inset: var(--line) 0 auto; }
