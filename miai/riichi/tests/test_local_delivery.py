@@ -213,6 +213,22 @@ def deliveries(tmp_path):
                            request_id = request_id, schemas = schemas, body = body, outbox = outbox)
 
 
+def test_slow_probe_reports_once_and_keeps_the_callback_alive():
+    async def run():
+        now, events = [0.], Mock()
+        timer = Watchdog(None, events, clock = lambda: now[0])
+        probe = SimpleNamespace(message_id = 'probe', kind = PROBE)
+        async with asyncio.timeout(3), timer.computing('queue', probe, stage = None,
+                floor = 2., fields = {}, expected_seconds = 0.):
+            now[0] = 2.
+            while not events.record.called:
+                await asyncio.sleep(.01)
+            await asyncio.sleep(.1)
+        events.record.assert_called_once_with(event = 'watchdog', job_id = 'probe', compute_s = 2.,
+            budget_s = 2., expected_s = 0., service = 'broker', job_class = 'queue', message_id = 'probe', queue = 'queue')
+    asyncio.run(run())
+
+
 def test_failed_estimate_read_keeps_the_last_watchdog_budget(deliveries, caplog):
     async def run():
         now = [0.]
