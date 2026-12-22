@@ -1,6 +1,6 @@
 # Miai Riichi Viewer
 
-![Miai Riichi Viewer analyzing a four-player self-play game in Japanese](docs/miai-riichi-viewer.jpg)
+![Miai Riichi Viewer analyzing a four-player self-play game in Japanese](docs/miai-riichi-viewer.png)
 
 *Miai (ミアイ) refers to a pair of available moves of equal value.*
 
