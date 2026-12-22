@@ -16,6 +16,7 @@
 // Reserved.
 import React from 'react';
 import { useStrings } from '@miai/ui';
+import { getReviewModel } from '../api';
 import { strings } from '../i18n';
 import type { EditorSelection } from '../editor/useEditorAnalysis';
 import { Tile } from '../board/Tile';
@@ -28,18 +29,14 @@ import { ReviewProgress } from './ReviewProgress';
 import { HoldButton } from './HoldButton';
 
 /** The same rows select analysis inputs and show completed readings. */
-function Reading({ name, mode, choice, at }: { name: string; mode: BotMode | null; choice: ModelChoice | null; at: number | null }) {
+function Reading({ name, mode, choice, at, legacy }: { legacy: boolean; name: string; mode: BotMode | null; choice: ModelChoice | null; at: number | null }) {
   const t = useStrings(strings);
   const pick = choice?.state === 'ready' && at !== null ? decisionByAt(choice.review).get(at)?.options[0] : undefined;
-  const version = choice?.state === 'ready' ? choice.legacyVersion : null;
+  const wide = mode === null || mode === 'custom';
   return <>
-    {version ? <span className="model-wide model-previous">
-      <span>{name}</span>
-      <span className="model-mode">{t.modelLegacy} {version}</span>
-    </span> : <>
-      <span className={mode === null || mode === 'custom' ? 'model-wide' : ''}>{name}</span>
-      {mode !== null && mode !== 'custom' && <span className="model-mode">{modeName(t, mode)}</span>}
-    </>}
+    <span className={wide && !legacy ? 'model-wide' : ''}>{name}</span>
+    {legacy ? <span className="model-mode">{t.modelLegacy}</span>
+      : !wide && <span className="model-mode">{modeName(t, mode)}</span>}
     {choice?.state === 'pending' && <span className="model-status" role="status">
       {choice.progress?.status === 'queued' ? t.modelQueued(choice.progress.ahead) : t.modelPending}
     </span>}
@@ -126,7 +123,7 @@ export function ModelPicker({ selection, busy }: { selection: EditorSelection; b
       <div className="model-menu" role="menu" aria-label={t.modelSwitch} ref={menu}>
         {selection.offers.map(offer => <button type="button" key={offer.local?.index ?? offer.mode}
           role="menuitemcheckbox" aria-checked={selection.chosen.includes(offer)} title={offer.name} onClick={() => selection.toggle(offer)}>
-          <Reading name={offer.name} mode={offer.external ? null : offer.mode} choice={null} at={null} />
+          <Reading legacy={false} name={offer.name} mode={offer.external ? null : offer.mode} choice={null} at={null} />
         </button>)}
       </div>
     </div>}
@@ -146,6 +143,31 @@ function menuKeys(event: React.KeyboardEvent, menu: HTMLDivElement, close: () =>
   const at = items.indexOf(document.activeElement as HTMLButtonElement);
   const next = event.key === 'ArrowDown' ? at + 1 : (at <= 0 ? items.length : at) - 1;
   items[next % items.length]?.focus();
+}
+
+// Keep the table available while looking up the completed readings. A failed lookup is never a legacy verdict.
+function useReviewModels(choices: ModelChoice[]) {
+  const ids = choices.flatMap(choice => choice.state === 'ready' && choice.id && !choice.external ? [choice.id] : []).join(',');
+  const [previous, setPrevious] = React.useState<ReadonlySet<string>>(new Set());
+  const [failed, setFailed] = React.useState(false);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setFailed(false);
+    for (const id of ids.split(',').filter(Boolean)) {
+      void getReviewModel(id, signal).then(({ legacy }) => {
+        if (signal.aborted) return;
+        setPrevious(old => {
+          const next = new Set(old);
+          if (legacy) next.add(id);
+          else next.delete(id);
+          return next;
+        });
+      }, () => { if (!signal.aborted) setFailed(true); });
+    }
+    return () => controller.abort();
+  }, [ids]);
+  return { isLegacy: (choice: ModelChoice) => choice.state === 'ready' && !choice.external && choice.id !== null && previous.has(choice.id), failed };
 }
 
 /** Completed analyses switch on click. Only a deliberate hold sends the record to another model. */
@@ -176,21 +198,22 @@ export function ModelSwitch(props: { models: ModelReviews; at: number | null; ed
   React.useLayoutEffect(() => {
     if (open) return () => onPreview(null);
   }, [open, onPreview]);
-  const legacy = current.legacyVersion;
+  const { isLegacy, failed: modelFailed } = useReviewModels(choices);
+  const legacy = isLegacy(current);
   const marker = legacy && (
     <svg className="model-legacy" viewBox="0 0 24 24" fill="none" stroke="currentColor"
       strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <path d="M3 3v6h6 M3.5 9a9 9 0 1 1 .4 7 M12 7v5l3 2" />
     </svg>
   );
-  const currentLabel = legacy ? `${current.name} (${legacy}) · ${t.modelLegacy}` : current.name;
+  const currentLabel = legacy ? `${current.name} · ${t.modelLegacy}` : current.name;
   if (choose === null) return <span className="model-switch model-switch-fixed" title={currentLabel}>{legacy ? t.modelLegacy : current.name}</span>;
 
   // Group only the menu. The model numbers and the tile bars keep their original order.
   const entries: { choice: ModelChoice | null; offer: Offer | undefined }[] = [];
   for (const offer of offers) {
     const choice = choices.find(item => item.external === offer.external && item.name === offer.name
-      && (item.state !== 'ready' || !item.legacyVersion)) ?? null;
+      && !isLegacy(item)) ?? null;
     if (source || choice) entries.push({ choice, offer });
   }
   for (const choice of choices) {
@@ -198,7 +221,7 @@ export function ModelSwitch(props: { models: ModelReviews; at: number | null; ed
   }
 
   // Pair a saved reading with its replacement. Switching between them must not move either row.
-  const previous = choices.find(item => item.state === 'ready' && item.legacyVersion);
+  const previous = choices.find(isLegacy);
   const replacement = (offer: Offer) => previous && !offer.external && offer.name === previous.name;
   const priority = ({ choice, offer }: typeof entries[number]) => {
     if (choice === previous) return 3;
@@ -246,10 +269,11 @@ export function ModelSwitch(props: { models: ModelReviews; at: number | null; ed
             onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) onPreview(null); }}>
             {entries.map(({ choice, offer }) => {
               if (source && offer && (!choice || choice.state === 'failed')) {
+                const model = offer.external || offer.mode === 'custom' ? offer.name : `${offer.name} · ${modeName(t, offer.mode)}`;
                 const label = choice ? `${t.modelFailed} · ${t.modelHold}` : t.modelHold;
                 return (
                   <HoldButton key={`ask-${offer.local?.index ?? offer.mode}`} role="menuitemradio" tabIndex={editor ? -1 : 0} aria-checked={false}
-                    aria-label={`${offer.name} · ${label}`} className={!choice && replacement(offer) ? 'model-new model-renew' : 'model-new'}
+                    aria-label={`${model} · ${label}`} className={!choice && replacement(offer) ? 'model-new model-renew' : 'model-new'}
                     title={offer.name} onMouseEnter={hover} onMouseLeave={leave} onFocus={() => onPreview(null)}
                     disabled={busy} onSecondary={null}
                     onHold={() => {
@@ -257,7 +281,7 @@ export function ModelSwitch(props: { models: ModelReviews; at: number | null; ed
                       selectedRow()?.focus({ preventScroll: true });
                       void addComparison(source.id, source.main, source, offer, choice?.number ?? null);
                     }}>
-                    <Reading name={offer.name} mode={offer.external ? null : offer.mode} choice={choice} at={null} />
+                    <Reading legacy={false} name={offer.name} mode={offer.external ? null : offer.mode} choice={choice} at={null} />
                     <span className="model-status model-add">{t.modelHold}</span>
                   </HoldButton>
                 );
@@ -266,16 +290,16 @@ export function ModelSwitch(props: { models: ModelReviews; at: number | null; ed
               const reveal = () => onPreview(choice.state === 'ready' ? choice.number : null);
               return (
                 <button type="button" role="menuitemradio" tabIndex={editor ? -1 : 0} key={choice.number}
-                  title={choice.state === 'ready' && choice.legacyVersion ? `${choice.name} (${choice.legacyVersion})` : choice.name} aria-checked={choice.number === current.number}
+                  title={isLegacy(choice) ? `${choice.name} · ${t.modelLegacy}` : choice.name} aria-checked={choice.number === current.number}
                   onMouseEnter={hover} onMouseLeave={leave} onFocus={reveal} disabled={choice.state !== 'ready'}
                   onClick={() => { choose(choice.number); if (!editor) close(); }}>
-                  <Reading name={choice.name} mode={choice.external ? null : choice.review?.mode ?? offer?.mode ?? null}
+                  <Reading legacy={isLegacy(choice)} name={choice.name} mode={choice.external ? null : choice.review?.mode ?? offer?.mode ?? null}
                     choice={choice} at={props.at} />
                 </button>
               );
             })}
           </div>
-          {failed && <span className="nav-help-tip model-hint" role="alert">{t.botReadError}</span>}
+          {(failed || modelFailed) && <span className="nav-help-tip model-hint" role="alert">{failed ? t.botReadError : t.modelVersionError}</span>}
         </div>
       )}
     </div>

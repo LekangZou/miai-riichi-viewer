@@ -16,16 +16,17 @@
 # Reserved.
 """One durable review publisher and status reader for the gateway and table backend."""
 
+import json
 from typing import Callable
 
 from miai.riichi.admission import Admission, Asker, Entry
 from miai.riichi.edit_requests import edit_id
-from miai.riichi.modes import catalog_revision
+from miai.riichi.modes import bot_for, catalog_revision
 from miai.riichi.prepare_inputs import PREPARE_QUEUES, PrepareInputs
 from miai.riichi.review_requests import EDITED, PACE, SIMULATION, SIMULATION_PACE, UNREAD_EVENTS, check_analysis_size, game_id, review_id, review_players, simulation_id
-from miai.riichi.review_store import REVIEW_ID, ReviewStore, ReviewVersions, shown
+from miai.riichi.review_store import REVIEW_ID, ReviewStore, shown
 from miai.server.broker.jobs import JobTable
-from miai.server.broker.client import Publisher
+from miai.server.broker.client import BrokerUnavailable, Publisher
 from miai.server.broker.liveness import pool_descriptor
 from miai.server.broker.messages import Message
 from miai.server.broker.schemas import Body, Schemas
@@ -43,7 +44,6 @@ class BrokerReviews:
         self.schemas = schemas
         self.admission = admission
         self.clock = clock
-        self.versions = ReviewVersions(jobs)
         self.archives = tuple(dict.fromkeys(stores.values()))
         self.inputs = PrepareInputs(stores['riichi.prepared.v4'], jobs, schemas = schemas)
 
@@ -118,12 +118,42 @@ class BrokerReviews:
         """Hosted reviews always run on the integrated engine."""
         return 'miai'
 
+    def review_bot(self, result: str, players: int, mode: str) -> str | None:
+        return bot_for(players, mode)
+
+    def legacy(self, id: str, *, now: float, current_samples: frozenset[tuple[str, str]]) -> bool:
+        """A saved Miai reading is legacy unless it belongs to the current bot or a current published sample."""
+        result, payload = self.completed(id, now = now)
+        players, mode = len(payload["names"]), payload["mode"]
+        bot = self.review_bot(result, players, mode)
+        if bot is None or (result, mode) in current_samples:
+            return False
+        # The link identifies the job even if a model change in the queue gave its result another id.
+        # Read the actual producer and both catalog entries in one snapshot. Staging alone is not publication.
+        with self.jobs.connection() as db:
+            row = db.execute("""
+                SELECT json_extract(producer.state, '$.models.' || :bot) AS recorded,
+                       json_extract(active.state, '$.models.' || :bot) AS published,
+                       json_extract(candidate.state, '$.models.' || :bot) AS staged,
+                       json_extract(candidate.state, '$.hashes.' || :bot) AS fingerprint
+                FROM jobs AS j
+                LEFT JOIN pools AS producer ON producer.worker = j.worker
+                    AND producer.pool = CASE WHEN j.kind = :edit THEN 'edit' ELSE 'review' END
+                LEFT JOIN pools AS active ON active.pool = 'analysis' AND active.worker = 'catalog'
+                LEFT JOIN pools AS candidate ON candidate.pool = 'analysis-candidate' AND candidate.worker = 'catalog'
+                WHERE j.id = :id AND j.result = :result
+            """, dict(id = id, result = result, edit = Kind.EDIT_REVIEW, bot = f'"{players}".{json.dumps(bot)}')).fetchone()
+        if row is None or row["recorded"] is None:
+            return True
+        if row["published"] != row["staged"] or row["fingerprint"] is None:
+            raise BrokerUnavailable("The published analysis fingerprint is unavailable.")
+        return row["recorded"] != row["fingerprint"]
+
     def status(self, id: str, *, now: float) -> dict:
         progress = self.progress(id, now = now)
         if progress["status"] == "done":
             result, payload = self._result(progress["id"])
             progress["reviewer"] = self.reviewer(result)
-            progress["legacy_version"] = self.versions.legacy_version(result)
             progress["review"] = shown(payload)
         return progress
 

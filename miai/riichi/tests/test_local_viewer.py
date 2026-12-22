@@ -507,7 +507,7 @@ def finished_review(page, asked):
 
 
 def test_review_version_tracks_only_the_bot_that_analysed_the_game(local_page):
-    from miai.riichi.pool_descriptor import publish_models
+    from miai.riichi.pool_descriptor import publish_models, stage_models
 
     log = json.loads(SAMPLES[1].read_bytes())
     log['log'] = log['log'][:1]
@@ -515,20 +515,26 @@ def test_review_version_tracks_only_the_bot_that_analysed_the_game(local_page):
         request = dict(log = log, seat = 0, mode = 'balanced')
         route, original = finished_review(page, page.post('/api/reviews', json = request))
         jobs = page.app.state.reviews.jobs
-        hashes = jobs.pool_descriptor('analysis')['state']['hashes']
-        assert page.get(route).json()['legacy_version'] is None
+        hashes = jobs.pool_descriptor('analysis-candidate')['state']['hashes']
+        assert page.get(route + '/model').json() == dict(legacy = False)
         hashes['4']['A'] = hashes['3']['B'] = 'a' * 64
         publish_models(jobs, hashes)
-        assert page.get(route).json()['legacy_version'] is None
+        assert page.get(route + '/model').json() == dict(legacy = False)
         before = hashes['4']['B']
         hashes['4']['B'] = 'b' * 64
+        stage_models(jobs, hashes)
+        assert page.get(route + '/model').status_code == 503
         publish_models(jobs, hashes)
         status = page.get(route).json()
-        assert status['legacy_version'] == '2612'
+        assert 'legacy_version' not in status
+        assert page.get(route + '/model').json() == dict(legacy = True)
         assert status['review'] == original
         hashes['4']['B'] = before
         publish_models(jobs, hashes)
-        assert page.get(route).json()['legacy_version'] is None
+        assert page.get(route + '/model').json() == dict(legacy = False)
+        jobs.evict(status['id'])
+        assert page.get(route + '/model').json() == dict(legacy = True)
+        assert page.get(route).json() == status
 
 
 @pytest.mark.parametrize('stage, fail', [('prepare', False), ('review', False), ('review', True)])

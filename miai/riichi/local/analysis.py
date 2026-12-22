@@ -161,6 +161,12 @@ class DesktopReviews(BrokerReviews):
     def reviewer(self, result: str) -> str:
         return 'external' if isinstance(self.engines.engine(result), Opponent) else 'miai'
 
+    def review_bot(self, result: str, players: int, mode: str) -> str | None:
+        engine = self.engines.engine(result)
+        if isinstance(engine, Opponent):
+            return None
+        return engine.model if isinstance(engine, LocalBot) else bot_for(players, mode)
+
     def branch_source(self, id: str, *, now: float) -> dict:
         result, payload = self.completed(id, now = now)
         engine = self.engines.engine(result)
@@ -327,11 +333,6 @@ class DesktopHandlers(ReviewHandlers):
             if engine is not None and self.engines.engine(result) != engine:
                 self.engines.bindings.assign("review/" + result, engine)
         return result
-
-    def record_version(self, result: str, players: int, bot: str) -> None:
-        # External services own their weights. The projection bot only supplies the local rules.
-        if not isinstance(self.engines.engine(result), Opponent):
-            super().record_version(result, players, bot)
 
     def presentation(self, id: str, players: int, bot: str):
         engine = self.engines.engine(id)

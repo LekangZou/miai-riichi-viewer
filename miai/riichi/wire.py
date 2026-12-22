@@ -263,10 +263,14 @@ class Finished(TypedDict):
 
 
 @with_config(FORBID)
+class ReviewModelStatus(TypedDict):
+    legacy: bool
+
+
+@with_config(FORBID)
 class FinishedReview(TypedDict):
     id: str
     reviewer: Literal["miai", "external"]
-    legacy_version: str | None
     status: Literal["done"]
     review: Review
 

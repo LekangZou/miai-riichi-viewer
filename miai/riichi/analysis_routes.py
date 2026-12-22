@@ -39,7 +39,7 @@ from miai.riichi.game_logs import GameLogs, round_links
 from miai.server.broker.commands import Commands, Receipt
 from miai.riichi.review_requests import LinkCounters, LogOrigins, TENHOU, link_in, refused
 from miai.riichi.wire import (BranchRequest, CheckedEdit, EditCheck, EditRequest, HumanCheck, LinkRequest, ReadLink, ReviewProgress,
-                              ReviewRequest, ReviewStatus)
+                              ReviewModelStatus, ReviewRequest, ReviewStatus)
 from miai.riichi.tenhou import parse_link
 from miai.server.broker.client import BrokerUnavailable, Publisher
 from miai.server.broker.limits import QueueFull
@@ -172,7 +172,8 @@ def install_capabilities(page: PageRouter, features: HumanCheck) -> None:
         return features
 
 
-def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaitable[Response]]) -> None:
+def install_analysis(app: FastAPI, *, current_samples: frozenset[tuple[str, str]],
+                     read_link: Callable[[Request, str], Awaitable[Response]]) -> None:
     @app.exception_handler(BrokerUnavailable)
     async def unavailable(request: Request, error: BrokerUnavailable):
         return service_unavailable_response("Analysis is unavailable. Try again.")
@@ -192,6 +193,12 @@ def install_analysis(app: FastAPI, *, read_link: Callable[[Request, str], Awaita
         # served as it is, never checked again on a read.
         answer = await asyncio.to_thread(lambda: to_json(state.reviews.status(id, now = state.clock())))
         return Response(answer, media_type = "application/json")
+
+    @page.get("/api/reviews/{id}/model")
+    async def review_model(id: str, request: Request) -> ReviewModelStatus:
+        state = request.app.state.gateway
+        legacy = await asyncio.to_thread(state.reviews.legacy, id, now = state.clock(), current_samples = current_samples)
+        return dict(legacy = legacy)
 
     @page.post("/api/reviews")
     async def review(body: ReviewRequest, request: Request) -> ReviewProgress:

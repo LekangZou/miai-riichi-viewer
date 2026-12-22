@@ -80,6 +80,10 @@ export function unreachable(error: unknown): boolean {
     || (error instanceof ServerError && !error.answered && [502, 503, 504].includes(error.status));
 }
 
+export function getReviewModel(id: string, signal: AbortSignal) {
+  return api('GET /api/reviews/{id}/model', { params: { id }, signal });
+}
+
 export function getReview(id: string) {
   return api('GET /api/reviews/{id}', { params: { id } });
 }

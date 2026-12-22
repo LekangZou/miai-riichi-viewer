@@ -90,7 +90,6 @@ export interface Finished {
 export interface FinishedReview {
   id: string;
   reviewer: "miai" | "external";
-  legacy_version: string | null;
   status: "done";
   review: Review;
 }
@@ -324,6 +323,10 @@ export interface ReviewDecision {
 
 export type ReviewMode = ThreePlayerMode | FourPlayerMode;
 
+export interface ReviewModelStatus {
+  legacy: boolean;
+}
+
 export interface ReviewOption {
   event: MjaiEvent;
   p: number;
@@ -517,6 +520,12 @@ export interface Paths {
     query: never;
     body: never;
     response: ReviewStatus;
+  };
+  "GET /api/reviews/{id}/model": {
+    params: { id: string };
+    query: never;
+    body: never;
+    response: ReviewModelStatus;
   };
   "POST /api/reviews/{id}/simulate": {
     params: { id: string };
