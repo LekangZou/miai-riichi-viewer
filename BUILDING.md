@@ -45,7 +45,9 @@ The [Linux viewer check](.github/workflows/ci.yml) runs these steps on each pull
 
 ## Running with models
 
-Use a separate data directory for game records, settings, logs and models. Obtain the three-player model, the standard four-player model and the separate four-player H model from the distributor, together with their SHA-256 digests and the model release label (for example, `2612`). Use the filenames listed in [the model configuration](miai/deploy.toml). With those values set in the shell, run the installation command once for a new data directory.
+Mikiri release numbers start at the release month in `YYMM` form. If a number is taken, increment it until a free number is found. Both table sizes and H share that number. A game record can also identify a model set by its six-digit release date.
+
+Use a separate data directory for game records, settings, logs and models. Obtain the three-player model, the standard four-player model and the separate four-player H model from the distributor, together with their SHA-256 digests and the model release label (for example, `2613`). Use the filenames listed in [the model configuration](miai/deploy.toml). With those values set in the shell, run the installation command once for a new data directory.
 
 ```sh
 python -m miai.riichi.local.packages --data "$DATA" --source "$MODELS" \

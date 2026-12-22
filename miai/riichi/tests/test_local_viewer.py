@@ -78,7 +78,8 @@ def app_for_test(game: GameServer):
 
 
 
-def test_offline_model_set_is_installed_atomically_and_checked_on_reopen(tmp_path, monkeypatch):
+@pytest.mark.parametrize('version', ['2612b', '2613', '261222'])
+def test_offline_model_set_is_installed_atomically_and_checked_on_reopen(tmp_path, monkeypatch, version):
     source, data = tmp_path / 'source', tmp_path / 'data'
     source.mkdir()
     config = packages.settings(data, data / 'models', '2612')
@@ -92,13 +93,13 @@ def test_offline_model_set_is_installed_atomically_and_checked_on_reopen(tmp_pat
     inspected = []
     monkeypatch.setattr(packages, 'packages', lambda config: inspected.append(config["mikiri_models"]))
     with pytest.raises(ValueError, match = 'Wrong digest'):
-        packages.install(data, source, {**digests, '4': '0' * 64}, '2612b')
+        packages.install(data, source, {**digests, '4': '0' * 64}, version)
     assert not config['checkpoint'].exists() and not inspected
-    packages.install(data, source, digests, '2612b')
+    packages.install(data, source, digests, version)
     expected = json.loads((config['checkpoint'] / 'sha256.json').read_text())
     profile = tmp_path / 'profile'
     opened = packages.installed(profile, data / 'models')
-    assert opened['bot_version'] == '2612b'
+    assert opened['bot_version'] == version
     assert opened['database'] == profile / 'library' / 'riichi.sqlite'
     assert opened['comparisons'] == profile / 'comparisons.json'
     assert opened['checkpoint'] == data / 'models'
