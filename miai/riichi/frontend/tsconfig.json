@@ -4,5 +4,5 @@
     "types": ["vite/client"],
     "paths": { "@viewer/contract": ["./src/generated/contract.ts"] }
   },
-  "include": ["src"]
+  "include": ["src", "../local/failure.ts"]
 }

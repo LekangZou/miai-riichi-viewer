@@ -33,7 +33,7 @@ copyFileSync(join(checkout, 'scripts/updates.pem'), join(resources, 'updates.pem
 const paths = [
   'runtime.lock', 'viewer.revision', 'miai/__init__.py', 'miai/broker.toml', 'miai/deploy.toml',
   'miai/requests/*.py', 'miai/server/*.py', 'miai/riichi/*.py', 'riichi_runtime/*.py',
-  'miai/riichi/local/*.mjs', 'miai/riichi/local/*.cjs', 'miai/riichi/local/about.json',
+  'miai/riichi/local/*.mjs', 'miai/riichi/local/*.cjs', 'miai/riichi/local/about.json', 'miai/riichi/local/failure.html',
   'miai/riichi/contract.json', 'miai/riichi/worker/warmup*.json',
   'riichi_runtime/*.npz', 'riichi_runtime/mahjax/LICENSE', 'riichi_runtime/mahjax/NOTICE',
   'riichi_runtime/mahjax/source_manifest.json',
@@ -45,6 +45,11 @@ for (const file of files.split('\0').filter(Boolean)) {
   const dest = join(app, file);
   mkdirSync(dirname(dest), { recursive: true });
   copyFileSync(join(checkout, file), dest);
+}
+const failure = 'miai/riichi/local/dist';
+mkdirSync(join(app, failure));
+for (const file of ['failure.cjs', 'failure.css']) {
+  copyFileSync(join(checkout, failure, file), join(app, failure, file));
 }
 const dist = 'miai/riichi/frontend/dist';
 cpSync(join(checkout, dist), join(app, dist), { recursive: true });

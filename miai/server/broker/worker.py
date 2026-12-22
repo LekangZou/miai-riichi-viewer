@@ -303,7 +303,7 @@ class Worker:
         self.clock, self.events, self.schemas = clock, client.events, schemas
         self.handlers, self.warm_up, self.identity, self.state = handlers, warm_up, identity, state
         self.consumers = Consumers(client, pool, worker, self._delivery)
-        self.watchdog = Watchdog(jobs, worker, self.events)
+        self.watchdog = Watchdog(jobs, self.events)
         self.dispatchers = {}
         for registered in handlers.values():
             for handler in registered.values():
@@ -433,12 +433,11 @@ class Worker:
         queue = delivery.queue
         settings = self.client.topology.queues[queue]
         try:
-            async with self.watchdog.computing(queue, delivery.message, durable = has_job_row(delivery.handler),
+            delivery.fields = {} if delivery.message.kind == PROBE else self.events.message_fields(queue, delivery.message)
+            async with self.watchdog.computing(queue, delivery.message, fields = delivery.fields,
                     stage = None if delivery.row is None else Stage(delivery.row['queue'], delivery.row['kind']),
                     floor = settings.watchdog_floor,
-                    source = lambda: delivery.row['source'] if delivery.row is not None else self.events.source(delivery.message),
                     expected_seconds = 0. if delivery.row is None else delivery.row['expected_seconds']):
-                delivery.fields = {} if delivery.message.kind == PROBE else self.events.message_fields(queue, delivery.message)
                 answer = await self.claim(delivery)
                 if delivery.message.kind != PROBE and delivery.attempt:
                     self.events.record(event = 'redelivered', job_id = delivery.message.message_id,

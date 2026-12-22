@@ -20,6 +20,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { updateFailure } from '../diagnostics.mjs';
 import { createUpdates, downloadArchive, signedFeed } from '../updates.mjs';
 
 const releases = 'https://github.com/nanomena/miai-riichi-viewer/releases';
@@ -54,6 +55,7 @@ for (const [target, suffix] of [['win32-x64', 'win-x64.zip'], ['linux-x64', 'lin
     let installed = false;
     const states = [];
     const updates = createUpdates({
+      report: (stage, error) => updateFailure(folder, version, stage, error),
       preference: join(folder, 'preference'), failure: join(folder, 'failure'),
       feed: signedFeed({ target, version: '0.90.build261217', publicKey }),
       stage: async (offer, signal, progress) => {
@@ -108,6 +110,7 @@ test('automatic updates stage the entire release on launch and install on exit',
   t.mock.method(globalThis, 'fetch', async () => Response.json(signed()));
   const events = [];
   const updates = createUpdates({
+    report: (stage, error) => updateFailure(folder, version, stage, error),
     preference, failure: join(folder, 'failure'),
     feed: signedFeed({ target, version: '0.90.build261217', publicKey }),
     stage: async offer => {
@@ -132,6 +135,7 @@ test('download preference persists, cancels only automatic downloads and keeps t
   const checks = t.mock.fn(async () => ({ version }));
   const installed = [];
   const updates = createUpdates({
+    report: (stage, error) => updateFailure(folder, version, stage, error),
     preference, failure: join(folder, 'failure'), feed: checks,
     write: (path, enabled) => {
       assert.equal(path, preference);
@@ -166,6 +170,7 @@ test('re-enabling automatic downloads waits for cancellation and stages the offe
   const events = [];
   const cleanup = Promise.withResolvers();
   const updates = createUpdates({
+    report: (stage, error) => updateFailure(folder, version, stage, error),
     preference: join(folder, 'preference'), failure: join(folder, 'failure'),
     feed: async () => ({ version }), write: t.mock.fn(), notify: t.mock.fn(),
     stage: async (offer, signal) => {
@@ -188,4 +193,32 @@ test('re-enabling automatic downloads waits for cancellation and stages the offe
   assert.deepEqual(events, [version, 'cancelled', version]);
   await updates.finish();
   assert.deepEqual(events, [version, 'cancelled', version, 'installed']);
+});
+
+test('check, download and Windows install errors survive a restart and a successful retry', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'viewer-update-log-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const failure = join(folder, 'update-failed.txt');
+  const read = () => readFile(join(folder, 'last-update-error.log'), 'utf8');
+  const options = {
+    preference: join(folder, 'preference'), failure, notify: t.mock.fn(),
+    report: (stage, error) => updateFailure(folder, version, stage, error),
+    feed: async () => ({ version }),
+    stage: async (_, signal, progress) => {
+      progress(61);
+      throw Error('disk full');
+    },
+  };
+  const offline = createUpdates({ ...options, feed: async () => { throw Error('offline'); } });
+  assert.equal((await offline.check()).status, 'failed');
+  assert.match(await read(), /checking.*\nError: offline/);
+  const updates = createUpdates(options);
+  assert.equal((await updates.check()).status, 'available');
+  assert.equal((await updates.download()).status, 'failed');
+  assert.match(await read(), /downloading 0.91.build261217 61%\nError: disk full/);
+  await writeFile(failure, 'Windows update failed (5)');
+  const reopened = createUpdates(options);
+  assert.equal((await reopened.check()).status, 'failed');
+  assert.equal((await reopened.check()).status, 'available');
+  assert.match(await read(), /install\nWindows update failed \(5\)/);
 });

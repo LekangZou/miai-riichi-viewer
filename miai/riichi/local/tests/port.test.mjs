@@ -154,3 +154,55 @@ test('portable windows retain the installed origin while only the child receives
   assert.notEqual(await run(43), first);
   assert.deepEqual(connections, []);
 });
+
+test('a packaged service exit shows the entire error without the server and copies it as text', { timeout: 30000 }, async t => {
+  const root = mkdtempSync(join(checkout, 'node_modules/viewer-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const options = await portable(root);
+  const viewer = await _electron.launch(options);
+  const child = viewer.process();
+  const finished = once(child, 'exit');
+  try {
+    const page = await viewer.firstWindow();
+    await page.waitForSelector('.model-pair:visible');
+    await page.evaluate(() => { document.cookie = 'miai_lang=ja;path=/'; });
+    const opened = viewer.waitForEvent('window');
+    await page.evaluate(() => { void fetch('/exit', { method: 'POST' }).catch(() => {}); });
+    const popup = await opened;
+    await popup.locator('#copy').filter({ hasText: 'エラーをコピー' }).waitFor();
+    assert.equal(await popup.locator('html').getAttribute('lang'), 'ja');
+    assert.match(await popup.locator('p').innerText(), /75/);
+    const text = await popup.locator('textarea').inputValue();
+    assert.equal(text, readFileSync(join(root, 'Miai Riichi Preview/Miai/logs/desktop/last-crash.log'), 'utf8'));
+    assert.match(text, /Traceback[\s\S]*ValueError: 東 <test>[\s\S]*fixture review stopped[\s\S]*exited \(75\)/);
+    assert.ok(await popup.locator('textarea').evaluate(el => el.scrollHeight > el.clientHeight));
+    await popup.click('#copy');
+    await popup.locator('#copy').filter({ hasText: 'コピーしました' }).waitFor();
+    assert.equal(await viewer.evaluate(({ clipboard }) => clipboard.readText()), text);
+    await popup.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+    assert.equal((await finished)[0], 1);
+  } finally {
+    if (child.exitCode === null) child.kill('SIGKILL');
+  }
+});
+
+test('a packaged launch failure before port assignment can still open its error window', { timeout: 15000 }, async t => {
+  const root = mkdtempSync(join(checkout, 'node_modules/viewer-'));
+  t.after(() => rmSync(root, { recursive: true }));
+  const options = await portable(root);
+  rmSync(join(root, 'resources/python/bin/python3'));
+  const viewer = await _electron.launch(options);
+  const child = viewer.process();
+  const finished = once(child, 'exit');
+  try {
+    const popup = await viewer.firstWindow();
+    await popup.waitForSelector('textarea');
+    await popup.waitForFunction(() => document.querySelector('textarea').value.includes('ENOENT'));
+    assert.equal(await popup.evaluate(() => typeof window.miaiDesktop), 'undefined');
+    assert.equal(await popup.locator('button').count(), 2);
+    await popup.evaluate(() => document.querySelector('#close').click());
+    assert.equal((await finished)[0], 1);
+  } finally {
+    if (child.exitCode === null) child.kill('SIGKILL');
+  }
+});

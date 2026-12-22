@@ -20,6 +20,7 @@ import asyncio
 from contextlib import closing
 from dataclasses import replace
 import json
+import sqlite3
 from threading import Event
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -39,6 +40,7 @@ from miai.server.broker.local import LocalClient
 from miai.server.broker.messages import Message, MessagePriority
 from miai.server.broker.schemas import PROBE
 from miai.server.broker.topology import Topology
+from miai.server.broker.watchdog import Watchdog
 from miai.server.broker.worker import PROBE_HANDLER, Consumers, DurableHandler, Worker, decode_body, invoke
 from miai.server.database import Database
 from miai.server.faults import Faults
@@ -209,6 +211,29 @@ def deliveries(tmp_path):
 
     return SimpleNamespace(opened = opened, stage = stage, path = path, queue = queue,
                            request_id = request_id, schemas = schemas, body = body, outbox = outbox)
+
+
+def test_failed_estimate_read_keeps_the_last_watchdog_budget(deliveries, caplog):
+    async def run():
+        now = [0.]
+        jobs = Mock()
+        jobs.get.side_effect = sqlite3.OperationalError('estimate unavailable')
+        events = Mock()
+        message = Message('one', deliveries.request_id, 1., Kind.PREPARE, deliveries.body, schemas = deliveries.schemas)
+        timer = Watchdog(jobs, events, clock = lambda: now[0])
+        stage = Stage(deliveries.queue, Kind.PREPARE)
+        async with asyncio.timeout(5), timer.computing(deliveries.queue, message, stage = stage,
+                floor = 3., fields = dict(stage = 'prepare'), expected_seconds = 2.):
+            while 'estimate read failed' not in caplog.text:
+                await asyncio.sleep(.01)
+            assert 'estimate unavailable' in caplog.text
+            now[0] = 8.
+            while not events.record.called:
+                await asyncio.sleep(.01)
+            assert events.record.call_args.kwargs['budget_s'] == 8.
+            assert events.record.call_args.kwargs['event'] == 'watchdog'
+
+    asyncio.run(run())
 
 
 def test_progress_reads_the_job_and_its_place_from_one_snapshot(deliveries, monkeypatch):

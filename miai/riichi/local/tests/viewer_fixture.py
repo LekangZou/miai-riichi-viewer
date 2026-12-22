@@ -20,6 +20,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 import json
+import os
 from pathlib import Path
 import select
 import sys
@@ -137,6 +138,15 @@ async def received(request: Request) -> Response:
     with (data / 'delivered').open('a') as output:
         print(request.headers['x-miai-local-delivery'], file = output)
     return Response(status_code = 204)
+
+
+@app.post('/exit')
+async def exit_service():
+    import faulthandler
+    assert faulthandler.is_enabled()
+    print("Traceback (most recent call last):\n" + "  frame\n" * 100 + "ValueError: 東 <test>", file = sys.stderr)
+    print('fixture review stopped', file = sys.stderr, flush = True)
+    os._exit(75)
 
 
 @app.post('/probe')

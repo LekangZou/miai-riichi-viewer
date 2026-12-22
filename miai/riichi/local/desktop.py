@@ -106,7 +106,8 @@ def desktop_server(game: GameServer, owner: tuple[int, int], port: int) -> Deskt
 
     game.app.state.served_commit = running_commit()
     install_lifespan(game)
-    config = uvicorn.Config(served(game.app), host = '127.0.0.1', port = port, lifespan = 'on')
+    config = uvicorn.Config(served(game.app), host = '127.0.0.1', port = port, lifespan = 'on',
+                            access_log = False, log_level = 'warning')
     return DesktopServer(config, owner, game.app.state.backend.engines.catalog_connections)
 
 

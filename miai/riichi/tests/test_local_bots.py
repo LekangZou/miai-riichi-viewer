@@ -34,7 +34,7 @@ from miai.riichi.local.bot_connection import BotError, Connections, Endpoint, HE
 from miai.riichi.local.bots import BotSession
 from miai.riichi.local.opponents import selected_opponent
 from miai.server.broker.schemas import PROBE
-from miai.server.broker.watchdog import WATCHDOG_EXIT, Watchdog
+from miai.server.broker.watchdog import Watchdog
 
 
 @contextmanager
@@ -279,26 +279,24 @@ def test_external_wait_excludes_only_socket_time_from_the_delivery(monkeypatch, 
     monkeypatch.setattr(ClientConnection, 'recv', slow_recv)
 
     async def scenario(ws):
-        exited, records = [], []
-        timer = Watchdog(None, 'worker', SimpleNamespace(record = lambda **kw: records.append(kw)),
-                         terminate = exited.append, clock = lambda: now[0])
+        records = []
+        timer = Watchdog(None, SimpleNamespace(record = lambda **kw: records.append(kw)), clock = lambda: now[0])
         message = SimpleNamespace(kind = PROBE, message_id = 'seat')
-        async with timer.computing('seat', message, stage = None, durable = False, floor = floor,
-                                   source = lambda: None, expected_seconds = 0.):
+        async with timer.computing('seat', message, stage = None, floor = floor, fields = {}, expected_seconds = 0.):
             now[0] += floor - 1
             pending = asyncio.create_task(asyncio.to_thread(exchange, ws, DRAW))
             try:
                 assert await asyncio.to_thread(reading.wait, 2)
                 await asyncio.sleep(.15)
-                assert not exited
+                assert not records
             finally:
                 resume.set()
                 assert await pending == DISCARD
             now[0] += 1
             async with asyncio.timeout(2):
-                while not exited:
+                while not records:
                     await asyncio.sleep(.01)
-            assert exited == [WATCHDOG_EXIT]
+            assert [r['event'] for r in records] == ['watchdog']
             assert records[0]['compute_s'] == floor
 
     with listening(opponent) as port:

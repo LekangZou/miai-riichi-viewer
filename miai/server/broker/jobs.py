@@ -76,7 +76,7 @@ class JobTable:
     def __init__(self, path: Path) -> None:
         self.database = Database(path)
         self.outbox = self.outbox_type(self.database)
-        self.path, self.transitions = self.database.path, self.database.lock
+        self.path = self.database.path
         with self.connection() as database:
             database.executescript("""
                 CREATE TABLE IF NOT EXISTS jobs (
@@ -250,8 +250,8 @@ class JobTable:
             WHERE id = ?""", (worker, now, row['id']))
         return Claim('RUN', dict(self.record(row), worker = worker, started_at = now if row['started_at'] is None else row['started_at']))
 
-    def stage_failure(self, message: JobMessage, stage: Stage, *, timeout: float = 5.) -> bool:
-        with self.connection(timeout = timeout) as database:
+    def stage_failure(self, message: JobMessage, stage: Stage) -> bool:
+        with self.connection() as database:
             changed = database.execute("""UPDATE jobs SET stage_failures = stage_failures + 1
                 WHERE id = ? AND queue = ? AND kind = ? AND state = 'queued' AND result IS NULL
                 AND EXISTS (SELECT 1 FROM job_steps WHERE id = jobs.id AND step = ?)""",

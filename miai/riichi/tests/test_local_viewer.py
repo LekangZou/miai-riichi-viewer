@@ -62,6 +62,8 @@ from miai.riichi.worker.warmup import SAMPLES
 from miai.riichi.tests.test_review_findings import position
 from miai.riichi.worker.pools import ReviewModel
 from miai.server.broker.commands import digest
+from miai.server.broker.compute_time import current
+from miai.server.broker.events import JobEvents
 from miai.server.broker.worker import Worker
 from miai.riichi.broker_game import RIICHI
 from miai.riichi.server.room_routes import TableGatewayAdapter
@@ -502,6 +504,57 @@ def finished_review(page, asked):
         assert result['status'] in ('queued', 'running') and time.monotonic() < deadline, result
         time.sleep(.01)
     return route, result['review']
+
+
+@pytest.mark.parametrize('stage, fail', [('prepare', False), ('review', False), ('review', True)])
+def test_desktop_watchdog_keeps_the_review_and_its_service_alive(local_page, monkeypatch, tmp_path, stage, fail):
+    reported, resume = Event(), Event()
+    owner, method = (viewer.DesktopPrepare, 'run') if stage == 'prepare' else (viewer.DesktopHandlers, 'review')
+    run, record = getattr(owner, method), JobEvents.record
+
+    def observe(events, **fields):
+        record(events, **fields)
+        if fields['event'] == 'watchdog':
+            reported.set()
+
+    def slow(handler, message, id):
+        if not resume.is_set():
+            # Advance only this delivery's clock, inside its real worker thread.
+            compute = current.get()
+            compute.clock = lambda: compute.began + 600.
+            assert resume.wait(5)
+            if fail:
+                raise ValueError('review failed after the deadline')
+        return run(handler, message, id)
+
+    monkeypatch.setattr(JobEvents, 'record', observe)
+    monkeypatch.setattr(owner, method, slow)
+    log = json.loads(SAMPLES[1].read_bytes())
+    log['log'] = log['log'][:1]
+    with local_page() as page:
+        asked = page.post('/api/reviews', json = dict(log = log, seat = 0, mode = 'balanced'))
+        job = asked.json()['id']
+        try:
+            assert reported.wait(3)
+            assert page.get('/api/bot').status_code == 200
+            assert page.get('/api/reviews/' + job).json()['status'] in ('queued', 'running')
+            row = page.app.state.reviews.jobs.get(job)
+            assert row['stage_failures'] == 0
+        finally:
+            resume.set()
+        if not fail:
+            finished_review(page, asked)
+        _, second = finished_review(page, page.post('/api/reviews', json = dict(log = log, seat = 0, mode = 'first')))
+        assert second['mode'] == 'first'
+        if fail:
+            assert page.get('/api/reviews/' + job).json()['status'] == 'failed'
+    events = [json.loads(line) for path in (tmp_path / 'logs/requests').glob('*/job.jsonl')
+              for line in path.read_text().splitlines()]
+    alerts = [e for e in events if e['event'] == 'watchdog']
+    assert [(e['job_id'], e['stage'], e['compute_s']) for e in alerts] == [(job, stage, 600.)]
+    assert not any(e['event'] == 'redelivered' for e in events)
+    with local_page() as page:
+        assert page.get('/api/reviews/' + job).json()['status'] == ('failed' if fail else 'done')
 
 
 @pytest.mark.parametrize('players', [3, 4])
