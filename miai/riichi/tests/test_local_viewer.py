@@ -529,10 +529,15 @@ def test_review_version_tracks_only_the_bot_that_analysed_the_game(local_page):
         assert 'legacy_version' not in status
         assert page.get(route + '/model').json() == dict(legacy = True)
         assert status['review'] == original
+        samples = {(status['id'], 'balanced')}
+        assert page.app.state.reviews.legacy(status['id'], now = time.time(), current_samples = samples)
         hashes['4']['B'] = before
         publish_models(jobs, hashes)
         assert page.get(route + '/model').json() == dict(legacy = False)
         jobs.evict(status['id'])
+        assert not page.app.state.reviews.legacy(status['id'], now = time.time(), current_samples = samples)
+        samples.clear()
+        assert page.app.state.reviews.legacy(status['id'], now = time.time(), current_samples = samples)
         assert page.get(route + '/model').json() == dict(legacy = True)
         assert page.get(route).json() == status
 
