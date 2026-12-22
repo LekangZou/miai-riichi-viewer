@@ -120,6 +120,9 @@ test('a Mahjong Soul link fills the local form and only selects a seat the link 
     await input.fill(link);
     await reader.click();
     await panel.getByRole('alert').waitFor();
+    writeFileSync(answer, JSON.stringify('unsupported'));
+    await reader.click();
+    await panel.getByText('This game doesn’t match the review rules. Choose another log.').waitFor();
     await expectDeliveries(data, ['chosen']);
     assert.equal(await input.inputValue(), link);
     writeFileSync(answer, JSON.stringify({ log, seat: null }));
@@ -131,7 +134,7 @@ test('a Mahjong Soul link fills the local form and only selects a seat the link 
     assert.ok(await panel.locator('.primary-button').isDisabled());
     await input.fill(JSON.stringify({ name: ['One', 'Two', 'Three', 'Four'], log: [[]] }));
     await panel.locator('button[title="Four"]').waitFor();
-    assert.deepEqual(readFileSync(join(data, 'links'), 'utf8').trim().split('\n'), [link + '_a1', link, link]);
+    assert.deepEqual(readFileSync(join(data, 'links'), 'utf8').trim().split('\n'), [link + '_a1', link, link, link]);
   } finally {
     await viewer.close();
   }
@@ -216,6 +219,19 @@ async function openTestReview(t) {
   await page.waitForSelector('.dcard .dside');
   return { page, viewer, data };
 }
+
+test('takeover opponents and tenpai at a three-player draw follow the review size', { timeout: 30000 }, async t => {
+  const { page, data } = await openTestReview(t);
+  const hint = page.locator('.nav .tipped').nth(1).getByRole('tooltip', { includeHidden: true });
+  assert.equal(await hint.textContent(), 'From here, play against 3 Miai seats');
+  writeFileSync(join(data, 'sanma'), '');
+  await page.reload();
+  await page.waitForSelector('.dcard .dside');
+  assert.equal(await hint.textContent(), 'From here, play against 2 Miai seats');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator('.settle.draw .settle-head b').innerText(), 'All tenpai');
+});
 
 test('the editor keeps the original in the open tab and shares only seat labels', { timeout: 30000 }, async t => {
   const { page } = await openTestReview(t);

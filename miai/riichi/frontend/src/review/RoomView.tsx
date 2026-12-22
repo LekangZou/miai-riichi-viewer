@@ -478,7 +478,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
                   sets the server to work), or edits it. */}
               <BranchButton label={t.navSimulate} hint={t.simulateHint} disabled={!branchable}
                 onFire={belief => props.branching && branch(props.branching.simulate, belief)} />
-              <BranchButton label={t.navTakeOver} hint={t.takeOverHint} disabled={!branchable}
+              <BranchButton label={t.navTakeOver} hint={t.takeOverHint(st.players - 1)} disabled={!branchable}
                 onFire={belief => props.branching && branch(props.branching.takeOver, belief)} />
               <ModelSwitch at={ui.shown.decision ? at.attack?.at ?? null : null} editorOffers={null} models={props.models} onPreview={preview} />
               {/* Editing runs nothing on the server, so it opens on a click. */}

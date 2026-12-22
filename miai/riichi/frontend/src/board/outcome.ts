@@ -199,6 +199,7 @@ const YAKU: Readonly<Record<string, readonly [string, string, string, string]>> 
   小四喜: ['小四喜', '小四喜', '小四喜', 'Shousuushii'],
   四槓子: ['四槓子', '四杠子', '四槓子', 'Suukantsu'],
   ドラ: ['ドラ', '宝牌', '寶牌', 'Dora'],
+  抜きドラ: ['抜きドラ', '拔北宝牌', '拔北寶牌', 'Kita dora'],
   裏ドラ: ['裏ドラ', '里宝牌', '裏寶牌', 'Ura dora'],
   赤ドラ: ['赤ドラ', '红宝牌', '紅寶牌', 'Red fives'],
   流し満貫: ['流し満貫', '流局满贯', '流局滿貫', 'Nagashi mangan'],
