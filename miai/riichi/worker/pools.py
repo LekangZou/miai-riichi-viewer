@@ -92,6 +92,7 @@ async def analysis_pool(runtime: Runtime, client: Transport, worker_id: str, *, 
         store = review_archive(config)
         frames, inputs = preparation_stores(store, game.jobs, runtime.schemas)
         handlers = make_handlers(models = stage_models(game.jobs, model.hashes), library = model.library,
+            hashes = model.hashes, version = config["bot_version"],
             forward = partial(model.forward, map_hands = map_hands),
             reviewer = model.reviewer, simulator = model.simulator, store = store, jobs = game.jobs,
             faults = game.faults, state = {}, frames = frames, inputs = inputs)

@@ -99,6 +99,7 @@ export const en = {
   removeComparisonNamed: (model: string, size: string) => `Remove ${model} (${size})`,
   stopCheck: 'Stop',
   modelSwitch: 'Model',
+  modelLegacy: 'Legacy',
   modelHold: 'Hold to analyse',
   modelQueued: (ahead: number) => ahead > 0 ? `${ahead} ahead` : 'Queued',
   modelPending: 'reviewing',

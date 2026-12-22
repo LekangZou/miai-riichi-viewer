@@ -33,7 +33,7 @@ from miai.riichi.worker.import_log import unanswered
 from miai.riichi.worker.stage_messages import recorded_game
 from miai.riichi.review_requests import (EDITED, IMPORT_SOURCES, PACE_CEILING, PACE_RUNS, REVIEW_SLOW_FACTOR,
                                          SIMULATION_PACE, check_analysis_size, simulation_id)
-from miai.riichi.review_store import ReviewStore
+from miai.riichi.review_store import ReviewStore, ReviewVersions
 from miai.riichi.reviews import Reviewer, SimulationJob, review_payload
 from miai.riichi.pool_descriptor import review_paces
 from miai.server.broker.jobs import JobTable, Stage
@@ -54,8 +54,10 @@ class Execution:
 
 
 class ReviewHandlers:
-    def __init__(self, *, models: dict[str, dict[str, str]], library, forward: Callable, reviewer: Reviewer, simulator: Callable | None, store: ReviewStore,
+    def __init__(self, *, models: dict[str, dict[str, str]], hashes: dict[str, dict[str, str]], version: str,
+                 library, forward: Callable, reviewer: Reviewer, simulator: Callable | None, store: ReviewStore,
                  jobs: JobTable, faults: Faults, state: dict, frames: PreparedStore, inputs: PrepareInputs) -> None:
+        self.versions, self.hashes, self.version = ReviewVersions(jobs), hashes, version
         self.models, self.library, self.model = models, library, pool_identity(models)
         self.reviewer, self.simulator, self.store = reviewer, simulator, store
         self.jobs, self.faults, self.state = jobs, faults, state
@@ -83,6 +85,9 @@ class ReviewHandlers:
         body = cast(SimulationRun, message.body).simulate
         model = self.revision(body.review, len(body.events[1]["scores"]), body.mode)
         return simulation_id(body.review, body.at, body.deal, body.belief, model)
+
+    def record_version(self, result: str, players: int, bot: str) -> None:
+        self.versions.record(result, players, bot, self.hashes[str(players)][bot], self.version)
 
     def presentation(self, id: str, players: int, bot: str):
         return f"Miai {bot}", self.library.scoring(players, bot)
@@ -171,6 +176,7 @@ class ReviewHandlers:
         if body.edited is not None:
             payload['edited'] = body.edited
         seconds = time.monotonic() - began
+        self.record_version(result, len(game.names), prepared.bot)
         won = self.store.publish(self.jobs, id, result, payload, finished_at = time.time(), seconds = seconds,
                                  slow = seconds > REVIEW_SLOW_FACTOR * estimate)
         if won and body.source != EDITED and events:
@@ -206,6 +212,7 @@ class ReviewHandlers:
         try:
             payload = job.run(Execution(self.library, prepared_review, self.simulator), record_id = message.request_id)
             seconds = time.monotonic() - job.started
+            self.record_version(result, len(payload["names"]), bot)
             self.store.publish(self.jobs, id, result, payload, finished_at = time.time(), seconds = seconds,
                                slow = seconds > REVIEW_SLOW_FACTOR * job.estimate(statistics.median(self.paces)))
             return dict(id = id, status = 'done')

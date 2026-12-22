@@ -23,7 +23,7 @@ from miai.riichi.edit_requests import edit_id
 from miai.riichi.modes import catalog_revision
 from miai.riichi.prepare_inputs import PREPARE_QUEUES, PrepareInputs
 from miai.riichi.review_requests import EDITED, PACE, SIMULATION, SIMULATION_PACE, UNREAD_EVENTS, check_analysis_size, game_id, review_id, review_players, simulation_id
-from miai.riichi.review_store import REVIEW_ID, ReviewStore, shown
+from miai.riichi.review_store import REVIEW_ID, ReviewStore, ReviewVersions, shown
 from miai.server.broker.jobs import JobTable
 from miai.server.broker.client import Publisher
 from miai.server.broker.liveness import pool_descriptor
@@ -43,6 +43,7 @@ class BrokerReviews:
         self.schemas = schemas
         self.admission = admission
         self.clock = clock
+        self.versions = ReviewVersions(jobs)
         self.archives = tuple(dict.fromkeys(stores.values()))
         self.inputs = PrepareInputs(stores['riichi.prepared.v4'], jobs, schemas = schemas)
 
@@ -122,6 +123,7 @@ class BrokerReviews:
         if progress["status"] == "done":
             result, payload = self._result(progress["id"])
             progress["reviewer"] = self.reviewer(result)
+            progress["legacy_version"] = self.versions.legacy_version(result)
             progress["review"] = shown(payload)
         return progress
 

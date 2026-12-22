@@ -506,6 +506,31 @@ def finished_review(page, asked):
     return route, result['review']
 
 
+def test_review_version_tracks_only_the_bot_that_analysed_the_game(local_page):
+    from miai.riichi.pool_descriptor import publish_models
+
+    log = json.loads(SAMPLES[1].read_bytes())
+    log['log'] = log['log'][:1]
+    with local_page() as page:
+        request = dict(log = log, seat = 0, mode = 'balanced')
+        route, original = finished_review(page, page.post('/api/reviews', json = request))
+        jobs = page.app.state.reviews.jobs
+        hashes = jobs.pool_descriptor('analysis')['state']['hashes']
+        assert page.get(route).json()['legacy_version'] is None
+        hashes['4']['A'] = hashes['3']['B'] = 'a' * 64
+        publish_models(jobs, hashes)
+        assert page.get(route).json()['legacy_version'] is None
+        before = hashes['4']['B']
+        hashes['4']['B'] = 'b' * 64
+        publish_models(jobs, hashes)
+        status = page.get(route).json()
+        assert status['legacy_version'] == '2612'
+        assert status['review'] == original
+        hashes['4']['B'] = before
+        publish_models(jobs, hashes)
+        assert page.get(route).json()['legacy_version'] is None
+
+
 @pytest.mark.parametrize('stage, fail', [('prepare', False), ('review', False), ('review', True)])
 def test_desktop_watchdog_keeps_the_review_and_its_service_alive(local_page, monkeypatch, tmp_path, stage, fail):
     reported, resume = Event(), Event()

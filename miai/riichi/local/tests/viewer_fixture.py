@@ -106,7 +106,27 @@ async def review(id: str) -> dict:
     if source.exists():
         result['edited'] = dict(review = source.read_text(), focus = 2, edited = [], belief = None,
                                 completion = dict(belief = 'own_draws', fields = []))
-    return dict(id = id, reviewer = 'miai', status = 'done', review = result)
+    legacy = data / 'legacy'
+    previous = legacy.exists() and legacy.read_text() == id
+    if legacy.exists():
+        result['results'] = [['流局', [0] * players]]
+    if previous:
+        # Force the comparison to arrive first when reopening the original.
+        await asyncio.sleep(.1)
+    return dict(id = id, reviewer = 'miai', legacy_version = '2612' if previous else None, status = 'done', review = result)
+
+
+@app.get('/api/review-logs/{id}')
+async def original_record(id: str) -> dict:
+    assert id == (data / 'legacy').read_text()
+    return dict(log = dict(log = []), seat = 0, mode = 'first')
+
+
+@app.post('/api/local/reviews')
+async def compare(body: dict) -> dict:
+    with (data / 'resubmitted').open('a') as output:
+        json.dump(body['request'], output)
+    return dict(status = 'done', id = 'fedcba9876543210fedc')
 
 
 @app.post('/api/edits/check')

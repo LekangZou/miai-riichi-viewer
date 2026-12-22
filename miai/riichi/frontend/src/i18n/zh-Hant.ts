@@ -94,6 +94,7 @@ export const zhHant: RiichiStrings = {
   removeComparisonNamed: (model: string, size: string) => `移除 ${model}（${size}）`,
   stopCheck: '停止',
   modelSwitch: '分析模型',
+  modelLegacy: '舊版',
   modelHold: '長按分析',
   modelQueued: (ahead: number) => ahead > 0 ? `前面還有 ${ahead} 份` : '等待分析',
   modelPending: '分析中',

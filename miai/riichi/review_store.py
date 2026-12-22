@@ -182,6 +182,37 @@ def agreement(decisions: list[dict]) -> float:
                      for decision in decisions if decision["matched"] is not None), 4)
 
 
+class ReviewVersions:
+    """The model that produced each immutable result. A link can point to a different result after handover."""
+
+    def __init__(self, jobs: JobTable) -> None:
+        self.jobs = jobs
+        with jobs.database.connection() as conn:
+            conn.execute("""CREATE TABLE IF NOT EXISTS review_versions (
+                result TEXT PRIMARY KEY, players TEXT NOT NULL, bot TEXT NOT NULL,
+                fingerprint TEXT NOT NULL, version TEXT NOT NULL)""")
+
+    def record(self, result: str, players: int, bot: str, fingerprint: str, version: str) -> None:
+        with self.jobs.database.write_transaction() as conn:
+            conn.execute("""INSERT INTO review_versions VALUES (?, ?, ?, ?, ?)
+                            ON CONFLICT(result) DO NOTHING""", (result, str(players), bot, fingerprint, version))
+
+    def forget(self, result: str) -> None:
+        with self.jobs.database.write_transaction() as conn:
+            conn.execute("DELETE FROM review_versions WHERE result = ?", (result,))
+
+    def legacy_version(self, result: str) -> str | None:
+        with self.jobs.database.connection() as conn:
+            row = conn.execute("SELECT * FROM review_versions WHERE result = ?", (result,)).fetchone()
+        if row is None:
+            return None
+        catalog = self.jobs.pool_descriptor("analysis")
+        if catalog is None:
+            return None
+        active = catalog["state"]["hashes"].get(row["players"], {})
+        return None if active.get(row["bot"]) == row["fingerprint"] else row["version"]
+
+
 class CompletedReview:
     """The index record, built from durable job metadata and its stored payload."""
 
@@ -329,11 +360,14 @@ class ReviewStore:
         return repaired
 
     def sweep(self, jobs: JobTable, *, now: float) -> int:
+        versions = ReviewVersions(jobs)
         gone = 0
         with self.locked():
             for path in self.directory.glob(f"*.v{FORMAT}.json.gz"):
                 if path.stat().st_mtime < now - self.keep_seconds:
-                    jobs.evict(path.name.split('.')[0])
+                    result = path.name.split('.')[0]
+                    jobs.evict(result)
+                    versions.forget(result)
                     path.unlink()
                     gone += 1
             if self.index.is_file():

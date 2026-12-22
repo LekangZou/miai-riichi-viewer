@@ -231,6 +231,38 @@ async function openTestReview(t) {
   return { page, viewer, data };
 }
 
+test('a legacy analysis keeps its row and can be compared with the same bot today', { timeout: 30000 }, async t => {
+  const { page, data } = await openTestReview(t);
+  const submissions = join(data, 'resubmitted');
+  writeFileSync(join(data, 'legacy'), '0123456789abcdef0123');
+  await page.reload();
+  const trigger = page.locator('.nav .model-switch');
+  const menu = page.locator('.model-menu');
+  const marker = trigger.locator('.model-legacy');
+  const before = menu.locator('button[title="Miai A (2612)"]');
+  const after = menu.locator('button[title="Miai A"]:not(.model-new)');
+  assert.equal(await marker.textContent(), 'Legacy');
+  await trigger.click();
+  assert.equal(await before.getAttribute('aria-checked'), 'true');
+  assert.ok(!existsSync(submissions));
+  await menu.locator('.model-renew').hover();
+  await page.mouse.down();
+  await delay(800);
+  await page.mouse.up();
+  await after.click();
+  assert.equal(await marker.count(), 0);
+  await trigger.click();
+  assert.equal(await after.getAttribute('aria-checked'), 'true');
+  await before.click();
+  await marker.waitFor();
+  await page.reload();
+  await marker.waitFor();
+  await trigger.click();
+  await after.waitFor();
+  assert.equal(await before.getAttribute('aria-checked'), 'true');
+  assert.deepEqual(JSON.parse(readFileSync(submissions, 'utf8')), { log: { log: [] }, seat: 0, mode: 'first' });
+});
+
 test('takeover opponents and tenpai at a three-player draw follow the review size', { timeout: 30000 }, async t => {
   const { page, data } = await openTestReview(t);
   const hint = page.locator('.nav .tipped').nth(1).getByRole('tooltip', { includeHidden: true });
