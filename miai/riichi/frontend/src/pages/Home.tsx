@@ -35,7 +35,6 @@ import { reviewerLabels } from '../reviewerLabels';
 import { readReviewLog } from '../recordLink';
 import { standardModels, useHome } from '../useHome';
 import type { HomeModels, HomeProps } from '../useHome';
-import { logPlayers } from '../review/review';
 import type { Players } from '../review/review';
 import PlayerSwitch from './PlayerSwitch';
 
@@ -53,9 +52,9 @@ function desktopModels(list: ModelList | null): HomeModels {
       const mode = comparisons[players][opponent.index].mode;
       return askLocalRoom(revision, opponent.index, tableRequest(players, length, mode, name), headers);
     },
-    review(log, seat, rows, selected, headers) {
+    review(players, log, seat, rows, selected, headers) {
       const { revision, comparisons } = list!;
-      const items = comparisons[logPlayers(log)];
+      const items = comparisons[players];
       const chosen = selected.map(row => ({
         index: row.index, mode: items[row.index].mode, name: reviewName(rows, row), external: row.slot.protocol === 'miai',
       }));
