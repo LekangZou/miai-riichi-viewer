@@ -29,7 +29,9 @@ async function server(t) {
       case '/tiles/sound.json':
         return res.end(JSON.stringify({ ver: 1, se: {
           6: { url: 'tile.wav' }, 9: { url: 'tile.wav' }, 25: { url: 'pon.wav' },
-          26: { url: 'pon-f.wav' }, 28: { url: 'kan.wav' }, 8: { url: 'call.wav' }, 10: { url: 'win.wav' },
+          26: { url: 'pon-f.wav' }, 28: { url: 'kan.wav' }, 1: { url: 'dora.wav' }, 41: { url: 'yakuman.wav' },
+          4: { url: 'deal.wav' }, 5: { url: 'draw.wav' }, 8: { url: 'naki.wav' }, 10: { url: 'agari.wav' }, 11: { url: 'yaku.wav' },
+          3: { url: 'missing-clock.wav' }, 7: { url: 'missing-tick.wav' },
         } }));
       case '/missing':
         return res.writeHead(404).end();
@@ -42,20 +44,22 @@ async function server(t) {
   return { base: 'http://127.0.0.1:' + http.address().port, requests };
 }
 
-test('SE redirect, shared clips, voice pairs and single-sided calls', async t => {
+test('SE redirect, shared clips, voice pairs, single-sided calls and every effect at its own moment', async t => {
   const { base, requests } = await server(t);
   const { name, audio, variants } = await tenhouSounds({ kind: 'link', value: base + '/redirect' });
   assert.equal(name, 'sound.json');
   assert.equal(variants.length, 2);
-  assert.equal(audio.length, 6);
-  assert.equal(requests.length, 8);
+  assert.equal(audio.length, 11);
+  assert.equal(requests.length, 13);
+  assert.ok(requests.every(url => !url.includes('missing')), 'a countdown these tables never sound is not downloaded');
   for (const [i, variant] of variants.entries()) {
     assert.deepEqual(Object.fromEntries(Object.entries(variant).map(([k, id]) => [k, audio[id].name])), {
-      discard: 'tile.wav', kita: 'tile.wav', pon: i === 0 ? 'pon.wav' : 'pon-f.wav',
-      kan: 'kan.wav', added: 'kan.wav', chi: 'call.wav', ron: 'win.wav', tsumo: 'win.wav',
+      start: 'dora.wav', deal: 'deal.wav', draw: 'draw.wav', discard: 'tile.wav', prompt: 'naki.wav', kita: 'tile.wav',
+      win: 'agari.wav', yaku: 'yaku.wav', yakuman: 'yakuman.wav',
+      pon: i === 0 ? 'pon.wav' : 'pon-f.wav', kan: 'kan.wav', added: 'kan.wav',
     });
   }
-  assert.equal(new TextDecoder().decode(audio[0].bytes), '/tiles/tile.wav');
+  assert.equal(new TextDecoder().decode(audio[variants[0].discard].bytes), '/tiles/tile.wav');
 });
 
 const local = se => tenhouSounds({ kind: 'file', value: JSON.stringify({ ver: 1, se }), name: 'local.json' });

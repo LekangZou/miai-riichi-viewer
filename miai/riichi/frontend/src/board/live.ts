@@ -123,6 +123,11 @@ export function automaticPick(switches: TableSwitches, options: readonly MjaiEve
   return null;
 }
 
+/** Whether a decision offers more than which tile to discard: a call, a kan, a riichi, a win or an aborted hand. */
+export function offersMore(options: readonly MjaiEvent[]): boolean {
+  return options.some(e => e.type !== 'dahai' && e.type !== 'none');
+}
+
 export function passes(kind: StepKind): boolean {
   return PASSING.has(kind);
 }

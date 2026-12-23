@@ -31,7 +31,9 @@ TAKES = 4
 GAP_MS = 200
 CONTACT_GAIN = 10 ** (-10 / 20)
 SYNTH_GAIN = 5.4
-GESTURES = ("discard", "call", "kan", "added", "kita", "riichi", "ron", "tsumo")
+GESTURES = ("discard", "draw", "deal", "call", "kan", "added", "kita", "riichi", "ron", "tsumo")
+# The table's own notes have one take each: they are cues alone, with no tile in them.
+NOTES = ("start", "prompt", "win", "yaku", "yakuman")
 
 
 def samples(ms: float) -> int:
@@ -164,9 +166,9 @@ tile = [
 
 
 def wood(action: str, v: int) -> np.ndarray:
-    rng = np.random.default_rng(717 + v * 29 + {"discard": 0, "call": 2, "kan": 5, "kita": 8, "added": 11}[action])
+    rng = np.random.default_rng(717 + v * 29 + {"discard": 0, "call": 2, "kan": 5, "kita": 8, "added": 11, "draw": 14, "deal": 17}[action])
     u = rng.uniform
-    y = np.zeros(samples({"discard": 190, "call": 330, "kan": 414, "kita": 364, "added": 317}[action]))
+    y = np.zeros(samples({"discard": 190, "draw": 130, "deal": 90, "call": 330, "kan": 414, "kita": 364, "added": 317}[action]))
 
     def add(ms: float, x: np.ndarray) -> None:
         j = samples(ms)
@@ -257,6 +259,14 @@ def wood(action: str, v: int) -> np.ndarray:
     if action == "discard":
         place(1, 1.0)
         slide(6, u(50, 73), 0.071)
+    elif action == "draw":
+        # A tile lifted off the wall and set lightly against the hand.
+        slide(1, u(26, 34), 0.12)
+        contact(u(34, 40), 0.42, 0.30, 0.86)
+    elif action == "deal":
+        # Four tiles set down together, their edges not quite at once.
+        for ms in (1, u(3, 6), u(7, 11)):
+            contact(ms, u(0.34, 0.5), 0.42, 0.9)
     elif action in ("call", "kan"):
         # Pinched pair moving as a unit. Hard edges meet, then the group stops against wood.
         contact(2, 0.25, 0.09, 0.91)
@@ -296,7 +306,7 @@ def wood(action: str, v: int) -> np.ndarray:
     y += 0.24 * band(y, 325, 850)
     y = np.tanh(1.18 * y)
     y[-960:] *= np.linspace(1, 0, 960) ** 2
-    target = {"discard": -31.4, "call": -28.7, "kan": -27.25, "kita": -30.4, "added": -29.5}[action] + [
+    target = {"discard": -31.4, "draw": -37.5, "deal": -37, "call": -28.7, "kan": -27.25, "kita": -30.4, "added": -29.5}[action] + [
         0,
         -0.72,
         0.31,
@@ -307,8 +317,30 @@ def wood(action: str, v: int) -> np.ndarray:
     return y
 
 
+def note(action: str) -> np.ndarray:
+    """A few struck tones: the game's opening, a call on offer, a win's settlement and the lines of it."""
+
+    def tones(ms: int, gain: float, *struck: tuple[float, float, float]) -> np.ndarray:
+        sound = gain * mix(ms, *[(offset, declaration(int(ms - offset), freq, freq, decay)) for offset, freq, decay in struck])
+        fade = samples(ms / 4)
+        sound[-fade:] *= np.cos(np.linspace(0, np.pi / 2, fade)) ** 2
+        return sound
+
+    if action == "start":
+        return tones(700, 0.62, (0, 392, 120), (130, 587.3, 120), (260, 784, 170))
+    if action == "prompt":
+        return tones(190, 0.42, (0, 1174.7, 26), (75, 1568, 34))
+    if action == "win":
+        return tones(620, 0.55, (0, 523.3, 150), (55, 659.3, 150), (110, 784, 150), (165, 1046.5, 170))
+    if action == "yaku":
+        return tones(150, 0.4, (0, 880, 32))
+    return tones(1700, 0.66, (0, 392, 260), (140, 523.3, 260), (280, 659.3, 260), (420, 784, 300), (640, 1046.5, 380), (640, 1318.5, 340))
+
+
 def render(action: str, take: int) -> np.ndarray:
-    if action == "discard":
+    if action in NOTES:
+        return SYNTH_GAIN * note(action)
+    if action in ("discard", "draw", "deal"):
         return CONTACT_GAIN * wood(action, take)
 
     if action == "riichi":
@@ -344,8 +376,8 @@ def render(action: str, take: int) -> np.ndarray:
 def main() -> None:
     directory = Path(__file__).resolve().parents[1] / "miai/riichi/frontend/generated-sounds"
     directory.mkdir(parents = True, exist_ok = True)
-    for action in GESTURES:
-        for take in range(TAKES):
+    for action in (*GESTURES, *NOTES):
+        for take in range(1 if action in NOTES else TAKES):
             sound = render(action, take)
             assert np.max(np.abs(sound)) < 0.96
             with wave.open(str(directory / f"{action}-{take}.wav"), "wb") as stream:

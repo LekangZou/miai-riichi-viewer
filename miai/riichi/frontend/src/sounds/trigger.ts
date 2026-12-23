@@ -14,28 +14,65 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
+import type { Yaku } from '../board/outcome.js';
 import type { TableState } from '../board/replay.js';
 
-/** The moves that sound at a live table, in the order the settings list them. */
-export const SOUND_ACTIONS = ['discard', 'riichi', 'chi', 'pon', 'kan', 'added', 'kita', 'ron', 'tsumo'] as const;
+/** Everything a live table sounds, by the moments Tenhou sounds: its own list, less the countdowns of a table with a
+ *  clock, which this one has not. */
+export const SOUND_ACTIONS = ['start', 'deal', 'draw', 'discard', 'prompt', 'riichi', 'chi', 'pon', 'kan', 'added', 'kita',
+  'ron', 'tsumo', 'win', 'yaku', 'yakuman'] as const;
 export type SoundAction = typeof SOUND_ACTIONS[number];
 
-/** The sound of the move a step shows. A riichi sounds with its discard, since the table announces it with that
- *  discard; a double ron sounds once. Draws, a hand's end and the standings are silent. */
-export function stepSound(steps: readonly TableState[], at: number): SoundAction | null {
+/** One sound, whose it is (a seat's, or null for the table's own), and how many ms after its step shows. */
+export interface Cue {
+  action: SoundAction;
+  seat: number | null;
+  after: number;
+}
+
+/** A hand is dealt in four goes, as Tenhou sounds it; a game's first hand after its opening. */
+const DEAL_GOES = 4;
+const DEAL_EVERY = 75;
+const DEAL_AFTER_START = 420;
+/** A settlement's yaku sound one by one, the first once the win has been heard. */
+const YAKU_AFTER = 750;
+const YAKU_EVERY = 250;
+/** The viewer's calls are offered with the step they answer: heard just after it. */
+export const PROMPT_AFTER = 120;
+
+function opensHand(steps: readonly TableState[], at: number): boolean {
+  return steps[at].kind === 'draw' && (at === 0 || steps[at - 1].hand !== steps[at].hand);
+}
+
+/** The sounds of the step a table shows. A riichi sounds with its discard, since the table announces it with that
+ *  discard; a double ron is declared once and settled win by win. A drawn hand's end and the standings are silent.
+ *  `yaku` is what a win's settlement lists. */
+export function stepCues(steps: readonly TableState[], at: number, yaku: readonly Yaku[]): Cue[] {
   const st = steps[at];
+  const own = (action: SoundAction): Cue[] => [{ action, seat: st.actor, after: 0 }];
   switch (st.kind) {
-    case 'discard': return at > 0 && steps[at - 1].kind === 'riichi' ? 'riichi' : 'discard';
+    case 'draw': {
+      if (!opensHand(steps, at)) return own('draw');
+      const starts = at === 0;
+      const goes = Array.from({ length: DEAL_GOES }, (_, i): Cue => (
+        { action: 'deal', seat: null, after: (starts ? DEAL_AFTER_START : 0) + i * DEAL_EVERY }));
+      return starts ? [{ action: 'start', seat: null, after: 0 }, ...goes] : goes;
+    }
+    case 'discard': return own(at > 0 && steps[at - 1].kind === 'riichi' ? 'riichi' : 'discard');
     case 'call':
       // An added kan extends an existing pon. The other kans add a new group.
       if (st.word === 'kan') {
         const seat = st.actor!;
-        return steps[at - 1].melds[seat].length === st.melds[seat].length ? 'added' : 'kan';
+        return own(steps[at - 1].melds[seat].length === st.melds[seat].length ? 'added' : 'kan');
       }
-      return st.word === 'chi' || st.word === 'pon' ? st.word : null;
-    case 'kita': return 'kita';
-    case 'declare': return st.word === 'ron' || st.word === 'tsumo' ? st.word : null;
-    default: return null;
+      return st.word === 'chi' || st.word === 'pon' ? own(st.word) : [];
+    case 'kita': return own('kita');
+    case 'declare': return st.word === 'ron' || st.word === 'tsumo' ? own(st.word) : [];
+    case 'end':
+      if (st.win === null) return [];
+      return [{ action: 'win', seat: null, after: 0 }, ...yaku.map((line, i): Cue => (
+        { action: i === 0 && line.han === null ? 'yakuman' : 'yaku', seat: null, after: YAKU_AFTER + i * YAKU_EVERY }))];
+    default: return [];
   }
 }
 
@@ -56,9 +93,11 @@ export function hear(heard: Heard | null, connection: number, view: { events: re
   return heard;
 }
 
-/** The sound due as the table goes from step `before` to step `at`: the new step's own, if its event came on this
- *  connection. The first step a page shows is silent, and so is a step back (a refused discard taken off the table). */
-export function soundDue(steps: readonly TableState[], before: number | null, at: number, baseline: number | null): SoundAction | null {
-  if (before === null || baseline === null || at <= before || at < 0) return null;
-  return steps[at].at >= baseline ? stepSound(steps, at) : null;
+/** Whether the table's step from `before` to `at` is to be heard: its event came on this connection. The first step a
+ *  page shows is silent, unless the game has only just been dealt, and so is a step back (a refused discard taken off
+ *  the table). */
+export function stepHeard(steps: readonly TableState[], before: number | null, at: number, baseline: number | null): boolean {
+  if (baseline === null || at < 0) return false;
+  if (before === null || before < 0) return at === 0 && steps.length === 1 && opensHand(steps, 0);
+  return at > before && steps[at].at >= baseline;
 }
