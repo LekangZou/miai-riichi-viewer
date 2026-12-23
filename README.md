@@ -12,4 +12,6 @@ Use it online at [riichi.miai.moe](https://riichi.miai.moe/) or download the des
 
 The inference engine and model weights are available in [Mikiri](https://github.com/nanomena/mikiri).
 
+*The interface design is inspired by [Apex](https://github.com/apex/apex-ui), the best theme for my favorite editor. In memory of [Atom](https://github.com/atom/atom).*
+
 [Build from source](BUILDING.md) · [Licenses and credits](LICENSES.md)
