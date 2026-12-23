@@ -14,7 +14,7 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
-import type { SoundAction } from './sounds/trigger';
+import type { ReadTenhouSounds } from './sounds/host';
 import type { BotMode } from './generated/contract';
 import type { TenhouLog } from './review/review';
 import type { LibraryEntry, LibraryImport } from './library';
@@ -62,9 +62,7 @@ export interface DesktopBridge {
   downloadUpdate: () => Promise<UpdateState>;
   /** Every change of the state above as it happens; returns the unsubscribe. */
   onUpdates: (listener: (state: UpdateState) => void) => () => void;
-  tenhouSounds: (source: { kind: 'link'; value: string } | { kind: 'file'; value: string; name: string }) => Promise<{
-    name: string; audio: { name: string; bytes: ArrayBuffer }[]; variants: Partial<Record<SoundAction, number>>[];
-  }>;
+  tenhouSounds: ReadTenhouSounds;
   /** Scope one loopback fetch to this window, including cancellation while it waits for a response. */
   openRead: () => Promise<{ id: string; close: (received: boolean) => void }>;
   /** The library's games, newest first. */

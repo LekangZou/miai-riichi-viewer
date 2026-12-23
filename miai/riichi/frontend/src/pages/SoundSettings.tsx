@@ -18,16 +18,19 @@ import React from 'react';
 import { CloseButton, useStrings } from '@miai/ui';
 import { strings } from '../i18n';
 import { SettingsTable } from '../settingsTable';
-import type { DesktopBridge } from '../desktop';
 import { SoundImport } from './SoundImport';
 import { BUILT_IN, WOOD } from '../sounds/packs';
 import type { Library, Pack } from '../sounds/packs';
-import { importPacks, onSoundsChanged, readSounds, removePack, selectPack, setComputerPack, storeLevel, storedLevel } from '../sounds/clips';
-/** Choose one pack for yourself and a pool for computer seats. With only the built-in
+import { importPacks, onSoundsChanged, readSounds, removePack, selectPack, setComputerPack, storeLevel } from '../sounds/clips';
+import type { SoundHost } from '../sounds/host';
+import { useLevel } from '../sounds/useLevel';
+
+/** The volume and the sound packs, under the heading of the settings block or the table's window that holds them.
+ *  Choose one pack for yourself and a pool for computer seats. With only the built-in
  *  sounds the assignments are implicit. Import stays in the list's last row. */
-export default function SoundSettings(props: { read: DesktopBridge['tenhouSounds'] }): JSX.Element {
+export default function SoundSettings(props: { host: SoundHost }): JSX.Element {
   const t = useStrings(strings);
-  const [level, setLevel] = React.useState<number>(() => storedLevel());
+  const level = useLevel(props.host.level);
   const [sounds, setSounds] = React.useState<Library | null>(null);
   const [importing, setImporting] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -62,22 +65,17 @@ export default function SoundSettings(props: { read: DesktopBridge['tenhouSounds
       setSaving(false);
     }
   }
-  function choose(next: number): void {
-    storeLevel(next);
-    setLevel(next);
-  }
 
   const busy = sounds === null || saving;
   const packs = sounds?.packs ?? [BUILT_IN];
   const several = packs.length > 1;
   return (
-    <div className="field home-ruled settings-sounds" role="group" aria-label={t.sounds}>
-      <h2 className="home-block-title">{t.sounds}</h2>
-      {importing && <SoundImport read={props.read} save={importPacks} close={() => setImporting(false)} />}
+    <>
+      {importing && <SoundImport read={props.host.read} save={importPacks} close={() => setImporting(false)} />}
       <label className="settings-row settings-volume">
         <span>{t.soundVolume}</span>
         <input type="range" min={0} max={100} step={1} value={level}
-          onChange={event => choose(event.target.valueAsNumber)} />
+          onChange={event => storeLevel(event.target.valueAsNumber)} />
         <output className="settings-value">{level}</output>
       </label>
       <SettingsTable rows={Math.min(5, packs.length + 1)} error={failure} widths={[null, '128px', '40px']} head={null}>
@@ -108,6 +106,6 @@ export default function SoundSettings(props: { read: DesktopBridge['tenhouSounds
           </td>
         </tr>
       </SettingsTable>
-    </div>
+    </>
   );
 }

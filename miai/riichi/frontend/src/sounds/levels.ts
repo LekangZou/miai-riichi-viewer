@@ -14,9 +14,9 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
-/** The desktop slider stores an integer percentage. */
-export function readLevel(stored: string | null): number {
-  return stored === null ? 30 : Number(stored);
+/** The slider stores an integer percentage. Null until the player has set one. */
+export function readLevel(stored: string | null): number | null {
+  return stored === null ? null : Number(stored);
 }
 
 export function soundGain(level: number): number {

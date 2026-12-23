@@ -94,7 +94,9 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
   font-weight: var(--type-small-weight);
 }
 .viewer-mac .viewer-tools [role="status"] { order: -1; }
+/* A dialog that reads a link or a file. Its error hangs under it, as a bubble. */
 .viewer-import {
+  overflow: visible;
   border: none;
   padding: 0;
   width: var(--page-form);
@@ -107,7 +109,6 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 .review-check .request-check, .viewer-import .request-check { top: 50%; transform: translate(-50%, -50%); }
 .viewer-import .settings-actions { justify-content: flex-end; }
 .viewer-import .primary-button { height: 34px; padding-block: 0; }
-.viewer-import [role="alert"] { color: var(--bad); }
 .viewer-window .page-home { padding-bottom: 16px; }
 .viewer-window .riichi-home-heading { margin-bottom: 16px; }
 .viewer-window .page-home .card-panel { padding-block: 16px; gap: 12px; }
@@ -123,8 +124,8 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 .markdown-page > .settings-avatar { margin-top: 32px; }
 .settings-actions { display: flex; gap: 8px; margin-top: 4px; }
 .page-settings .settings-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.page-settings .viewer-import .settings-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.page-settings .settings-actions button { padding-inline: 4px; }
+.viewer-import.sound-import .settings-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:is(.page-settings, .sound-import) .settings-actions button { padding-inline: 4px; }
 @media (max-width: 519px) {
   .page-settings .settings-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -630,6 +631,20 @@ button.center-meta:hover .left { color: var(--text); }
   position: absolute; left: 53px; top: 80px; width: 532px; height: 400px; /* centred on the centre box (319, 280), as wide as the frames */
   display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 14px; z-index: 5;
 }
+/* The live table's sounds, on the same centre as the others (the live table's board starts 300px in): the volume, then
+   the packs in four rows whatever the number of them. */
+.popout.sounds { left: 353px; top: 151px; height: auto; }
+/* Its words are the size of every table window's, under a title of the same size in the strong weight. */
+.popout.sounds :is(.settings-row, .settings-table) { font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
+.popout.sounds .settings-table-body { height: calc(4 * var(--settings-line) + 2px); }
+/* A mark alone in the header, without a frame and in the palette's quiet grey: pressed over 28px, its ink as far from the
+   edge as the brand's dot. */
+.sound-button {
+  display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-right: -4px; padding: 0;
+  border: 0; border-radius: 6px; background: none; color: var(--border-strong); cursor: pointer;
+}
+.sound-button:hover, .sound-button[aria-pressed="true"] { color: var(--text-secondary); }
+.sound-button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .scoreboard-tables { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .scoreboard-head-wrap { flex: none; overflow-y: hidden; scrollbar-gutter: stable; }
 .scoreboard-body-wrap { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }

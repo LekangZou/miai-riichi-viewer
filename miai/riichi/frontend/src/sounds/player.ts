@@ -16,17 +16,17 @@
 // Reserved.
 import { readAsset } from '@miai/ui';
 import { soundGain } from './levels.js';
-import { storedLevel } from './clips.js';
+import type { SoundHost } from './host.js';
 import { SOUND_ACTIONS, type SoundAction } from './trigger.js';
 import { WOOD_SOUNDS, VOICES } from './voices.js';
 import type { Library } from './packs.js';
 import type { WoodSound } from './voices.js';
 
-// Vite gives each rendered take a content-hashed URL, including across local upgrades.
-const files = import.meta.glob<string>('/generated-sounds/*.wav', { eager: true, query: '?url', import: 'default' });
+// A browser keeps a page silent until its first press or key, each of which may wake the audio.
+const GESTURES = ['pointerdown', 'click', 'keydown'] as const;
 
 /** Plays the table's sounds through one audio context: the player's own sound for a move where there is one, else
- *  the default, at the profile's level. */
+ *  the default. */
 export class SoundPlayer {
   private context: AudioContext | null = null;
   private wood = new Map<WoodSound, AudioBuffer[]>();
@@ -36,11 +36,21 @@ export class SoundPlayer {
   private seats: Record<number, string> = {};
   private loads = 0;
 
+  constructor(private readonly files: SoundHost['takes']) {}
+
   private audio(): AudioContext {
-    this.context ??= new AudioContext();
-    if (this.context.state === 'suspended') void this.context.resume();
+    if (this.context === null) {
+      this.context = new AudioContext();
+      for (const gesture of GESTURES) window.addEventListener(gesture, this.wake, true);
+    }
+    this.wake();
     return this.context;
   }
+
+  /** A browser that refuses is asked again at the next press or key. */
+  private readonly wake = (): void => {
+    if (this.context !== null && this.context.state !== 'running') this.context.resume().catch(() => undefined);
+  };
 
   /** Decode the short built-in takes once per window, then only the packs used here. */
   async load(sounds: Library, seats: Record<number, string>): Promise<void> {
@@ -63,10 +73,7 @@ export class SoundPlayer {
     if (!this.wood.size) {
       const wood = new Map<WoodSound, AudioBuffer[]>();
       await Promise.all(WOOD_SOUNDS.map(async sound => {
-        const takes = await Promise.all([0, 1, 2, 3].map(async take => {
-          const bytes = await readAsset(files[`/generated-sounds/${sound}-${take}.wav`]);
-          return context.decodeAudioData(bytes);
-        }));
+        const takes = await Promise.all(this.files[sound].map(async file => context.decodeAudioData(await readAsset(file))));
         wood.set(sound, takes);
       }));
       if (load === this.loads) this.wood = wood;
@@ -77,12 +84,13 @@ export class SoundPlayer {
     this.seats = seats;
   }
 
-  play(action: SoundAction, seat: number | null): void {
-    const gain = soundGain(storedLevel());
-    if (gain === 0) return;
+  /** A sound started on audio that has not run yet waits for it, and all that wait start together: one that cannot
+   *  be heard as its move shows is left out. */
+  play(action: SoundAction, seat: number | null, level: number): void {
     const context = this.audio();
+    if (context.state !== 'running') return;
     const out = context.createGain();
-    out.gain.value = gain;
+    out.gain.value = soundGain(level);
     out.connect(context.destination);
     const pack = seat === null ? this.selected : this.seats[seat] ?? this.selected;
     let clip = this.clips.get(pack)?.get(action);
@@ -102,6 +110,7 @@ export class SoundPlayer {
 
   close(): void {
     this.loads++;
+    for (const gesture of GESTURES) window.removeEventListener(gesture, this.wake, true);
     void this.context?.close();
     this.context = null;
   }

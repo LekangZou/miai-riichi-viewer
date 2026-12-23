@@ -14,8 +14,19 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
+import { desktop } from './desktop';
 import { useLocalCheck } from './localCheck';
 import Home from './pages/Home';
+import { takesOf } from './sounds/host';
+import type { SoundHost } from './sounds/host';
 import { createViewerApp } from './ViewerApp';
 
-export default createViewerApp([], { Home, useRequestCheck: useLocalCheck });
+const sounds: SoundHost = {
+  // Vite gives each rendered take a content-hashed URL, including across local upgrades.
+  takes: takesOf(import.meta.glob<string>('/generated-sounds/*.wav', { eager: true, query: '?url', import: 'default' })),
+  level: 30,
+  // The main process reads packs, so their hosts need not admit this page's origin.
+  read: source => desktop!.tenhouSounds(source),
+};
+
+export default createViewerApp([], { Home, useRequestCheck: useLocalCheck, sounds });

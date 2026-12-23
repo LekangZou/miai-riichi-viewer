@@ -15,7 +15,7 @@
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
 // Tenhou's Web/app SE file index: https://tenhou.net/3/se_setting_sample.html
-// Download only the clips named by the sound manifest. The main process uses no browser cookies.
+// Download only the clips named by the sound manifest, in the main process (which has no browser cookies) or in a page.
 // Dedicated voices precede the shared NAKI and AGARI effects.
 const calls = { pon: [25, 8], kan: [27, 8], chi: [29, 8], riichi: [31], ron: [33, 10], tsumo: [35, 10] };
 

@@ -16,7 +16,7 @@
 // Reserved.
 import type { TableState } from '../board/replay.js';
 
-/** The moves that sound at a desktop table, in the order the settings list them. */
+/** The moves that sound at a live table, in the order the settings list them. */
 export const SOUND_ACTIONS = ['discard', 'riichi', 'chi', 'pon', 'kan', 'added', 'kita', 'ron', 'tsumo'] as const;
 export type SoundAction = typeof SOUND_ACTIONS[number];
 
