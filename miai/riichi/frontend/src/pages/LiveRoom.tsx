@@ -17,6 +17,7 @@
 import React from 'react';
 import {
   CanvasFrame,
+  CloseButton,
   ErrorBubble,
   GamePaneHeader,
   PanelBoundary,
@@ -44,10 +45,12 @@ import { replay } from '../board/replay';
 import type { MjaiEvent } from '../review/review';
 import { DrawPanel, FinalPanel, NagashiPanel, WinPanel } from '../board/Settlement';
 import { useTilesReady } from '../board/Tile';
-import { desktop } from '../desktop';
+import type { SoundHost } from '../sounds/host';
+import { useLevel } from '../sounds/useLevel';
 
-// The moves' sounds at a table being played in the desktop app. The web build carries none of them.
-const TableSounds = import.meta.env.MODE === 'desktop' ? lazyComponent(() => import('../sounds/TableSounds')) : null;
+// The moves' sounds, and the window that sets them.
+const TableSounds = lazyComponent(() => import('../sounds/TableSounds'));
+const SoundSettings = lazyComponent(() => import('./SoundSettings'));
 
 /** Each browser's seat at its tables, by room code, as the other games keep theirs: a table the server has closed
  * (left idle) answers room_not_found, and its seat is cleared then. */
@@ -61,6 +64,7 @@ export function leaveTables(): Promise<void> {
 
 interface LiveRoomProps {
   code: string;
+  sounds: SoundHost;
   navigate: (path: string) => void;
 }
 
@@ -121,7 +125,7 @@ export default function LiveRoom(props: LiveRoomProps): JSX.Element {
   else if (view === null || !tilesReady) message = { text: t.joining, home: false };
   return (
     <CanvasFrame portrait="none">
-      <LiveTable code={props.code} view={message === null ? view : null} message={message} connected={connection.connected} connection={connection.opens} operation={connection.move} onHome={home} actions={actions}
+      <LiveTable code={props.code} sounds={props.sounds} view={message === null ? view : null} message={message} connected={connection.connected} connection={connection.opens} operation={connection.move} onHome={home} actions={actions}
         refusal={refusal} />
     </CanvasFrame>
   );
@@ -146,6 +150,7 @@ export interface LiveActions {
 
 interface LiveTableProps {
   code: string | null;
+  sounds: SoundHost;
   view: LiveView | null;
   /** Shown instead of the table: why there is none yet, and whether to offer the way home. */
   message: { text: string; home: boolean } | null;
@@ -157,8 +162,9 @@ interface LiveTableProps {
   actions: LiveActions;
   /** The table's last refusal of one of the viewer's moves, or null. */
   refusal: MoveRefusal | null;
-  /** The debug page's fixed frames: the step to hold, and the call block's level to open on. */
+  /** The debug page's fixed frames: the step to hold, the call block's level to open on, and the sounds' window. */
   hold?: number;
+  soundsOpen?: boolean;
   level?: LivePlay['level'];
   /** The debug page's frame of a table held down: its hand's or game's frame put away. */
   peeking?: boolean;
@@ -281,6 +287,8 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
   // Holding the mouse down on the table puts a hand's or the game's frame away, to look at the table under it.
   const peek = useHoldToPeek(true);
   const peeking = (props.peeking ?? false) || peek.peeking;
+  const [soundsOpen, setSoundsOpen] = React.useState(props.soundsOpen ?? false);
+  const muted = useLevel(props.sounds.level) === 0;
 
   function send(move: LiveMove): void {
     if (view === null || decisionKey === null) return;
@@ -380,20 +388,46 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
     <div className="rr-room live">
       <div className="game-table">
         <GamePaneHeader brand={t.brand} connected={props.connected} onHome={props.onHome}
-          links={view ? [{ value: view.single ? t.singleHand : view.east ? t.eastOnly : t.hanchan }] : []} />
+          links={view ? [{ value: view.single ? t.singleHand : view.east ? t.eastOnly : t.hanchan }] : []}
+          right={(
+            <button type="button" className="sound-button" aria-pressed={soundsOpen} aria-label={t.sounds} title={t.sounds}
+              onClick={() => setSoundsOpen(open => !open)}><SoundIcon muted={muted} /></button>
+          )} />
         <div className="table-area" ref={board} onPointerDown={peek.onPointerDown}
           onDoubleClick={event => {
             if (arming && !(event.target as Element).closest('button, a, input, label')) setRiichiAt(null);
           }}
           onContextMenu={event => {
             if (arming) { event.preventDefault(); setRiichiAt(null); }
-          }}>{body}</div>
+          }}>
+          {body}
+          {soundsOpen && (
+            <div className="popout sounds" role="dialog" aria-label={t.sounds} onPointerDown={e => e.stopPropagation()}>
+              <div className="scoreboard-header">
+                <h3>{t.sounds}</h3>
+                <CloseButton label={t.closeSounds} onClick={() => setSoundsOpen(false)} />
+              </div>
+              <React.Suspense fallback={null}><SoundSettings host={props.sounds} /></React.Suspense>
+            </div>
+          )}
+        </div>
       </div>
       <div className="live-said" aria-live="polite"><span key={said.n}>{said.text}</span></div>
-      {TableSounds !== null && desktop !== undefined && props.code !== null && view !== null && (
-        <React.Suspense fallback={null}><TableSounds key={props.code} code={props.code} view={view} connection={props.connection} steps={steps} at={at} /></React.Suspense>
+      {props.code !== null && view !== null && (
+        <React.Suspense fallback={null}><TableSounds key={props.code} host={props.sounds} code={props.code} view={view} connection={props.connection} steps={steps} at={at} /></React.Suspense>
       )}
     </div>
+  );
+}
+
+/** A speaker with its sound waves, or crossed out while the volume is 0; both take the same room. */
+function SoundIcon(props: { muted: boolean }): JSX.Element {
+  return (
+    <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4"
+      strokeLinecap="round" strokeLinejoin="round">
+      <path d="M1 5.8v4.4h2.8L8 13.6V2.4L3.8 5.8Z" fill="currentColor" />
+      <path d={props.muted ? 'M10.6 5.8 15 10.2 M15 5.8 10.6 10.2' : 'M10.4 5.8a3.1 3.1 0 0 1 0 4.4 M12.5 3.6a6.2 6.2 0 0 1 0 8.8'} />
+    </svg>
   );
 }
 

@@ -24,6 +24,7 @@ import { TileShelf } from './board/Tile';
 import { strings } from './i18n';
 import { desktop } from './desktop';
 import { RequestCheckProvider, type UseRequestCheck } from './requestCheck';
+import type { SoundHost } from './sounds/host';
 import { Viewer } from './Viewer';
 
 // The editor, a room of its own.
@@ -33,18 +34,19 @@ const Settings = lazyComponent(() => import('./pages/Settings'));
 // The desktop app's game library, also only in its windows.
 const Library = lazyComponent(() => import('./pages/Library'));
 
-/** What each host supplies: its home page, and the check its pages' costly requests pass. */
+/** What each host supplies: its home page, the check its pages' costly requests pass, and its table's sounds. */
 export interface Host {
   /** The home page, on its review tab at `/` and its play tab at `/play`. */
   Home: (props: { navigate: (path: string) => void; tab: 'play' | 'review' }) => JSX.Element;
   useRequestCheck: UseRequestCheck;
+  sounds: SoundHost;
 }
 
-const viewerRoutes = (Home: Host['Home']): RouteTable => ({
+const viewerRoutes = ({ Home, sounds }: Host): RouteTable => ({
   routes: [
     { pattern: '/e', path: /^\/e\/?$/, lazy: true, page: () => <Editor navigate={navigate} /> },
     ...(desktop ? [
-      { pattern: '/settings', path: /^\/settings\/?$/, lazy: true, page: () => <Settings navigate={navigate} /> },
+      { pattern: '/settings', path: /^\/settings\/?$/, lazy: true, page: () => <Settings sounds={sounds} navigate={navigate} /> },
       { pattern: '/library', path: /^\/library\/?$/, lazy: true, page: () => <Library navigate={navigate} /> },
     ] : []),
     // A room per review: a simulation's opens fresh, not on the review it came from.
@@ -64,7 +66,7 @@ const viewerRoutes = (Home: Host['Home']): RouteTable => ({
       pattern: '/p/:code',
       path: /^\/p\/([A-Z0-9]{6})\/?$/,
       lazy: false,
-      page: ([code]) => <LiveRoom key={code} code={code} navigate={navigate} />,
+      page: ([code]) => <LiveRoom key={code} code={code} sounds={sounds} navigate={navigate} />,
     },
     { pattern: '/play', path: /^\/play\/?$/, lazy: false, page: () => <Home navigate={navigate} tab="play" /> },
   ],
@@ -73,7 +75,7 @@ const viewerRoutes = (Home: Host['Home']): RouteTable => ({
 
 /** Each host supplies its own pages before the shared player routes. */
 export function createViewerApp(pages: RouteTable['routes'], host: Host) {
-  const shared = viewerRoutes(host.Home);
+  const shared = viewerRoutes(host);
   const table = { routes: [...pages, ...shared.routes], fallback: shared.fallback };
   return function App(): JSX.Element {
     useDocumentTitle(useStrings(strings).documentTitle);

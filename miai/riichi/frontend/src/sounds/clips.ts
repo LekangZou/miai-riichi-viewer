@@ -23,16 +23,18 @@ const DATABASE = 'miai-sounds';
 const CHANNEL = 'miai-sounds';
 const STORES = ['packs', 'settings', 'tables'];
 
-// An app's web view may give the page no storage (`localStorage` is null) or refuse writes: the level is then the
-// default, and a level set lasts as long as the page.
+// An app's web view may give the page no storage (`localStorage` is null) or refuse writes: there is then no
+// level, and one set lasts as long as the page.
 let unkept: number | null = null;
+const levelListeners = new Set<() => void>();
 
-export function storedLevel(): number {
+/** The player's own volume, or null until they set one. */
+export function storedLevel(): number | null {
   if (unkept !== null) return unkept;
   try {
     return readLevel(localStorage.getItem(LEVEL_KEY));
   } catch {
-    return readLevel(null);
+    return null;
   }
 }
 
@@ -43,6 +45,17 @@ export function storeLevel(level: number): void {
   } catch {
     unkept = level;
   }
+  for (const listener of levelListeners) listener();
+}
+
+/** Hears a volume set in this page or in another of this browser's. */
+export function onLevelChanged(listener: () => void): () => void {
+  levelListeners.add(listener);
+  window.addEventListener('storage', listener);
+  return () => {
+    levelListeners.delete(listener);
+    window.removeEventListener('storage', listener);
+  };
 }
 
 function answer<T>(request: IDBRequest<T>): Promise<T> {
@@ -130,14 +143,16 @@ export function removePack(id: string): Promise<void> {
   });
 }
 
-/** A table code owns one draw, including when two windows open the same table together. */
+/** A table code owns one draw from each choice of computer packs, including when two windows open the same table
+ *  together: a pack added at the table is drawn from at once. */
 export function tablePacks(code: string, bots: number[], library: Library): Promise<Record<number, string>> {
   return transact('readwrite', async tx => {
     const store = tx.objectStore('tables');
-    const existing = await answer(store.get(code));
+    const key = [code, ...(library.computers.length ? library.computers : [library.selected])];
+    const existing = await answer(store.get(key));
     if (existing) return existing;
     const seats = seatPacks(library, bots, Math.random);
-    store.add(seats, code);
+    store.add(seats, key);
     return seats;
   });
 }

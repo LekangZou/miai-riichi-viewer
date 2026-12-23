@@ -21,16 +21,18 @@ import { strings } from '../i18n';
 import type { RiichiStrings } from '../i18n';
 import { desktop, sizeText } from '../desktop';
 import type { DesktopBridge, DesktopSettings, UpdateState } from '../desktop';
+import type { SoundHost } from '../sounds/host';
 import { MiaiLogo } from '../MiaiLogo';
 import { ModelSettings } from './ModelSettings';
 
-// The table sounds, in the desktop build alone. The page waits for them, so nothing below moves when they come.
-const SoundSettings = import.meta.env.MODE === 'desktop' ? lazyComponent(() => import('./SoundSettings')) : null;
+// The page waits for the table sounds, so nothing below moves when they come.
+const SoundSettings = lazyComponent(() => import('./SoundSettings'));
 
 export interface SettingsViewProps {
   /** What the app reported, or null until it has. */
   info: DesktopSettings | null;
-  bridge: Pick<DesktopBridge, 'tenhouSounds' | 'saveComparisons' | 'probe' | 'cancelProbe'>;
+  sounds: SoundHost;
+  bridge: Pick<DesktopBridge, 'saveComparisons' | 'probe' | 'cancelProbe'>;
   theme: ThemeChoice;
   onTheme: (theme: ThemeChoice) => void;
   clearing: boolean;
@@ -119,7 +121,10 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
         </div>
         <ModelSettings stored={info && info.comparisons}
           bridge={props.bridge} version={info && info.modelVersion} />
-        {SoundSettings !== null && <SoundSettings read={props.bridge.tenhouSounds} />}
+        <div className="field home-ruled settings-sounds" role="group" aria-label={t.sounds}>
+          <h2 className="home-block-title">{t.sounds}</h2>
+          <SoundSettings host={props.sounds} />
+        </div>
         <div className="field home-ruled">
           <h2 className="home-block-title">{t.data}</h2>
           {usage.map(([key, name]) => <Row key={key} name={t[name] as string}>{size(info?.usage[key])}</Row>)}
@@ -169,11 +174,11 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
 }
 
 /** The settings page in the desktop app, wired to its bridge. */
-export default function Settings(props: { navigate: (path: string) => void }): JSX.Element {
-  return <SettingsPage bridge={desktop!} navigate={props.navigate} />;
+export default function Settings(props: { sounds: SoundHost; navigate: (path: string) => void }): JSX.Element {
+  return <SettingsPage bridge={desktop!} sounds={props.sounds} navigate={props.navigate} />;
 }
 
-function SettingsPage(props: { bridge: DesktopBridge; navigate: (path: string) => void }): JSX.Element {
+function SettingsPage(props: { bridge: DesktopBridge; sounds: SoundHost; navigate: (path: string) => void }): JSX.Element {
   const { bridge } = props;
   const [info, setInfo] = React.useState<DesktopSettings | null>(null);
   const [theme, setTheme] = React.useState<ThemeChoice>(() => readChosenTheme(document.cookie));
@@ -209,7 +214,7 @@ function SettingsPage(props: { bridge: DesktopBridge; navigate: (path: string) =
     void request().then(read => setUpdate(old => old ?? read), () => setUpdateRefused(true));
   };
   return (
-    <SettingsView info={info} bridge={bridge}
+    <SettingsView info={info} bridge={bridge} sounds={props.sounds}
       theme={theme} clearing={clearing} openError={readFailed ? t.botReadError : openError} navigate={props.navigate}
       onTheme={next => { chooseTheme(next); setTheme(next); }}
       onClearCache={() => {

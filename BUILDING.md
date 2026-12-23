@@ -30,6 +30,12 @@ ELECTRON="$PWD/node_modules/electron/dist/electron" PYTHONPATH="$PWD" \
     node --test --test-concurrency=1 miai/riichi/local/tests/*.test.mjs
 ```
 
+The website plays the same sounds from the MP3 files in `miai/riichi/frontend/src/sounds/compressed`: every take of a discard and the first of each other sound. After changing the renderer, encode each of them again from its WAV.
+
+```sh
+ffmpeg -i discard-0.wav -codec:a libmp3lame -b:a 64k -map_metadata -1 -id3v2_version 0 discard-0.mp3
+```
+
 The tests exercise local play, resume, editing, review, simulation and take-over with constructed model outputs. They use the native rule and projection libraries. The tests run without an account or a message broker.
 
 After changing a page route or socket declaration, regenerate the desktop contract from the assembled app and then run the test again to check the generated files.

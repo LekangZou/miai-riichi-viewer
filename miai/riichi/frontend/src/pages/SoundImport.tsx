@@ -15,12 +15,12 @@
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
 import React from 'react';
-import { useStrings } from '@miai/ui';
-import type { DesktopBridge } from '../desktop';
+import { ErrorBubble, useStrings } from '@miai/ui';
 import { strings } from '../i18n';
+import type { SoundHost } from '../sounds/host';
 import type { Pack } from '../sounds/packs';
 
-type Import = DesktopBridge['tenhouSounds'];
+type Import = SoundHost['read'];
 
 /** Download and decode everything before offering a voice or writing anything to the profile. */
 export function SoundImport(props: {
@@ -81,7 +81,7 @@ export function SoundImport(props: {
 
   const ready = packs.length !== 0;
   return (
-    <dialog className="viewer-import" ref={dialog} aria-label={t.soundImport} onCancel={props.close}>
+    <dialog className="viewer-import sound-import" ref={dialog} aria-label={t.soundImport} onCancel={props.close}>
       <form className="card-panel" onSubmit={e => { e.preventDefault(); void (ready ? save() : read(null)); }}>
         {ready ? <>
           <label className="field">
@@ -99,7 +99,6 @@ export function SoundImport(props: {
           <input type="url" autoFocus spellCheck={false} placeholder="https://…/sample.json"
             value={link} disabled={busy} onChange={e => setLink(e.target.value)} />
         </label>}
-        {message && <div role="alert">{message}</div>}
         <input ref={file} type="file" accept=".json,application/json" hidden onChange={e => {
           const chosen = e.target.files?.[0];
           e.target.value = '';
@@ -114,6 +113,7 @@ export function SoundImport(props: {
           </button>
         </div>
       </form>
+      {message && <ErrorBubble text={message} />}
     </dialog>
   );
 }

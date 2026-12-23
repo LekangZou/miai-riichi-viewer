@@ -18,11 +18,16 @@ import React from 'react';
 import type { LiveView } from '../board/live';
 import type { TableState } from '../board/replay';
 import { onSoundsChanged, readSounds, tablePacks } from './clips';
+import type { SoundHost } from './host';
+import { BUILT_IN, WOOD } from './packs';
+import type { Library } from './packs';
 import { SoundPlayer } from './player';
 import { hear, soundDue } from './trigger';
 import type { Heard } from './trigger';
+import { useLevel } from './useLevel';
 
 export interface TableSoundsProps {
+  host: SoundHost;
   code: string;
   view: LiveView;
   /** Which opening of the socket this is. */
@@ -32,17 +37,33 @@ export interface TableSoundsProps {
   at: number;
 }
 
-/** The desktop table's sounds: each move as the table shows it, only for moves that came while this page listened. */
+/** A browser that keeps no sounds (some apps' web views) has the built-in ones alone. */
+async function tableLibrary(code: string, bots: number[]): Promise<{ sounds: Library; seats: Record<number, string> }> {
+  try {
+    const sounds = await readSounds();
+    return { sounds, seats: await tablePacks(code, bots, sounds) };
+  } catch (error) {
+    console.error('Reading the kept sounds failed', error);
+    return { sounds: { packs: [BUILT_IN], selected: WOOD, computers: [WOOD] }, seats: {} };
+  }
+}
+
+/** The live table's sounds: each move as the table shows it, only for moves that came while this page listened.
+ *  Nothing is downloaded while the volume is 0. */
 export default function TableSounds(props: TableSoundsProps): null {
-  const [player] = React.useState(() => new SoundPlayer());
+  const [player] = React.useState(() => new SoundPlayer(props.host.takes));
   const ready = React.useRef<Promise<void> | null>(null);
   const { code, view } = props;
   const [bots] = React.useState(view.miai_seats);
+  const level = useLevel(props.host.level);
+  const volume = React.useRef(level);
+  volume.current = level;
+  const audible = level > 0;
   React.useEffect(() => {
+    if (!audible) return undefined;
     let active = true;
     async function load() {
-      const sounds = await readSounds();
-      const seats = await tablePacks(code, bots, sounds);
+      const { sounds, seats } = await tableLibrary(code, bots);
       if (active) await player.load(sounds, seats);
     }
     const update = () => {
@@ -57,7 +78,7 @@ export default function TableSounds(props: TableSoundsProps): null {
       ready.current = null;
       player.close();
     };
-  }, [player, code, bots]);
+  }, [player, code, bots, audible]);
   const heard = React.useRef<Heard | null>(null);
   React.useEffect(() => {
     heard.current = hear(heard.current, props.connection, props.view);
@@ -69,7 +90,7 @@ export default function TableSounds(props: TableSoundsProps): null {
     if (due === null) return;
     let current = true;
     void ready.current?.then(() => {
-      if (current) player.play(due, props.steps[props.at].actor);
+      if (current) player.play(due, props.steps[props.at].actor, volume.current);
     }, () => { /* The load already reported the failure. */ });
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Sounds when the step on the table changes, reading that render's steps.

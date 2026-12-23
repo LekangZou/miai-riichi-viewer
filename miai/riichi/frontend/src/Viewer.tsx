@@ -15,7 +15,7 @@
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
 import React from 'react';
-import { CanvasCaption, navigate, useStrings } from '@miai/ui';
+import { CanvasCaption, ErrorBubble, navigate, useStrings } from '@miai/ui';
 import type { Position } from './editor/editor';
 import { useRequestCheck } from './requestCheck';
 import { desktop } from './desktop';
@@ -111,13 +111,13 @@ function ImportDialog(props: { close: () => void }) {
           <input type="text" autoFocus spellCheck={false} placeholder="https://riichi.miai.moe/…"
             value={text} disabled={busy} onChange={event => { setText(event.target.value); setMessage(''); }} />
         </label>
-        {message && <div role="alert">{message}</div>}
         {check.slot}
         <div className="settings-actions">
           <button className="secondary-button" type="button" onClick={props.close}>{t.cancelImport}</button>
           <button className="primary-button" type="submit" disabled={busy || !text.trim()}>{busy ? t.readingLink : t.importLink}</button>
         </div>
       </form>
+      {message && <ErrorBubble text={message} />}
     </dialog>
   );
 }
