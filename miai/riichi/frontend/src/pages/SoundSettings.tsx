@@ -72,7 +72,7 @@ export default function SoundSettings(props: { read: DesktopBridge['tenhouSounds
   const several = packs.length > 1;
   return (
     <div className="field home-ruled settings-sounds" role="group" aria-label={t.sounds}>
-      <span>{t.sounds}</span>
+      <h2 className="home-block-title">{t.sounds}</h2>
       {importing && <SoundImport read={props.read} save={importPacks} close={() => setImporting(false)} />}
       <label className="settings-row settings-volume">
         <span>{t.soundVolume}</span>
