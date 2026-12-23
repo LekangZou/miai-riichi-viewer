@@ -132,13 +132,13 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 .settings-volume input[type="range"] { flex: 1; min-width: 0; margin: 0; accent-color: var(--text-secondary); }
 .settings-volume output { width: 3ch; text-align: right; }
 
-/* The models block: its label and the table size's switch on one line, at the switch's height in every state. */
+/* The models block: its title, with the engine that runs them, and the table size's switch on one line, at the switch's
+   height in every state. */
 .settings-block-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--settings-row); }
-.settings-block-head > span {
+.settings-block-head > .home-block-title > span {
   color: var(--text-secondary);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
-  line-height: 16px;
+  font-size: var(--type-body-size);
+  font-weight: var(--type-body-weight);
 }
 /* The form in the row after the last model: the address and port, Connect and the way out, on the
    line's one row of controls. */
@@ -1135,5 +1135,6 @@ button.center-meta:hover .left { color: var(--text); }
 .palette-row.way-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .way-row .action-btn.action-way { grid-column: auto; padding: 0; }
 
-/* A block's own title on the home card (Play's Tenhou private room block): a sub-section's title, under its rule. */
-.home-block-title { margin: 0; font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); color: var(--text); }
+/* The title of a block on a card (Play's Tenhou private room block, each part of the desktop's settings), over fields
+   and rows in body. */
+.home-block-title { margin: 0; font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); color: var(--text); }

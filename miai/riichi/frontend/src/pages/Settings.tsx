@@ -98,7 +98,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
       <HomeHeader title={t.settings} />
       <section className="card-panel">
         <div className="field">
-          <span>{t.language}</span>
+          <h2 className="home-block-title">{t.language}</h2>
           <div className="choices" role="group" aria-label={t.language}>
             {LANGUAGES.map(code => (
               <button type="button" key={code} lang={code} aria-pressed={code === language} onClick={() => choose(code)}>
@@ -108,7 +108,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
           </div>
         </div>
         <div className="field home-ruled">
-          <span>{t.theme}</span>
+          <h2 className="home-block-title">{t.theme}</h2>
           <div className="choices" role="group" aria-label={t.theme}>
             {(['day', 'night', 'system'] as const).map(theme => (
               <button type="button" key={theme} aria-pressed={props.theme === theme} onClick={() => props.onTheme(theme)}>
@@ -121,7 +121,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
           bridge={props.bridge} version={info && info.modelVersion} />
         {SoundSettings !== null && <SoundSettings read={props.bridge.tenhouSounds} />}
         <div className="field home-ruled">
-          <span>{t.data}</span>
+          <h2 className="home-block-title">{t.data}</h2>
           {usage.map(([key, name]) => <Row key={key} name={t[name] as string}>{size(info?.usage[key])}</Row>)}
           <Row name={t.dataCache}>{size(info?.usage.cache)}</Row>
           <div className="settings-actions">
@@ -134,7 +134,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
           </div>
         </div>
         <div className="field home-ruled">
-          <span>{t.updates}</span>
+          <h2 className="home-block-title">{t.updates}</h2>
           <Row name={t.autoUpdate}>
             <label className="od-switch">
               <input type="checkbox" aria-label={t.autoUpdate} checked={update?.automatic ?? false}
@@ -153,7 +153,7 @@ export function SettingsView(props: SettingsViewProps): JSX.Element {
           </div>
         </div>
         <div className="field">
-          <span>{t.about}</span>
+          <h2 className="home-block-title">{t.about}</h2>
           <Row name={t.project}>
             <a href={about.project} target="_blank" rel="noopener noreferrer">{t.homeTitle}</a>
           </Row>

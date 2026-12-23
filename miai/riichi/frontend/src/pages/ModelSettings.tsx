@@ -113,7 +113,7 @@ export function ModelSettings(props: { stored: StoredComparisons | null; bridge:
   return (
     <div className="field home-ruled settings-models" role="group" aria-label={t.models}>
       <div className="settings-block-head">
-        <span>{t.models} · {engine}</span>
+        <h2 className="home-block-title">{t.models}<span> · {engine}</span></h2>
         {/* Another size is another table: a probe or a half-filled form of this one is dropped. */}
         <PlayerSwitch players={players} onPlayers={n => { if (n !== players && !saving) { closeAdding(); setPlayers(n); } }} />
       </div>

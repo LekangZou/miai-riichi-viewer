@@ -313,11 +313,13 @@
                      it, the same in every language
        figure        the number a dashboard panel exists to show
      Outside the tables every page sets them the same way: the page title
-     is title; a section's heading is heading, on a rule; a panel's or a
-     sub-section's title is small-strong; reading text (changelog, guides,
-     the site) is body, a title inside it strong; data, notes and hints in panels and tables are
-     small, and so are a table's heads, in the secondary ink: a head is
-     never smaller than the text under it; a field's label, an axis tick
+     is title; a section's heading is heading, on a rule. A title is never
+     smaller than the text it heads: over reading text (changelog, guides,
+     the site) or over controls and rows in body (a block of a home card or
+     of the settings), it is strong; over the small text of a panel it is
+     small-strong. Reading text is body; data, notes and hints in panels and
+     tables are small, and so are a table's heads, in the secondary ink; a
+     field's label (it names the one control under it), an axis tick
      and a switch's name are label; a figure a panel exists
      to show is figure. Pages outside the tables use no other size.
      Text steps by 2 px (small and label 12, body 14 on the pages; in the
