@@ -36,6 +36,8 @@ export interface TableSoundsProps {
   steps: readonly TableState[];
   /** The step on the table, -1 before the first. */
   at: number;
+  /** Whether the viewer went on from that step, with the next one not here yet. */
+  left: boolean;
   /** The viewer's decision when it offers more than a discard and is theirs to make, by its key; else null. */
   prompt: string | null;
 }
@@ -109,8 +111,8 @@ export default function TableSounds(props: TableSoundsProps): null {
     const due = stepHeard(props.steps, before.current, props.at, heard.current?.baseline ?? null);
     before.current = props.at;
     return due ? sound(stepCues(props.steps, props.at, yakuShown(view, props.steps[props.at]))) : undefined;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- Sounds when the step on the table changes, reading that render's steps.
-  }, [props.at]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Sounds when the step on the table changes, reading that render's steps; leaving it drops what it has still to sound.
+  }, [props.at, props.left]);
   // A decision is offered once: one that comes back after a refusal or a reconnect has been heard.
   const offered = React.useRef(props.prompt);
   React.useEffect(() => {
