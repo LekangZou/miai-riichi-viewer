@@ -37,7 +37,7 @@ import { findTable, leaveRoom, reviewRoom, roomLog } from '../api';
 import { leaveHeldTables } from '../board/heldTables';
 import { NewTabMark } from '../newTab';
 import { strings } from '../i18n';
-import { DEFAULT_SWITCHES, announcement, atDecision, automaticPick, lastShown, movesShown, nextHandLost, openingStep, passes, shownEvents, tableNames } from '../board/live';
+import { DEFAULT_SWITCHES, announcement, atDecision, automaticPick, lastShown, movesShown, nextHandLost, offersMore, openingStep, passes, shownEvents, tableNames } from '../board/live';
 import type { DecisionAt, LiveMove, LiveView, SentMove, TableSwitches } from '../board/live';
 import type { MoveRefusal, PageMessage, ServerMessage } from '../generated/contract';
 import { playMemory } from '../board/playMemory';
@@ -284,6 +284,9 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
     send({ pick });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Picks when the offer, the switches or the connection change, with that render's view and send; hold is fixed for a table's life.
   }, [options, switches, props.connection]);
+  // A decision the switches take is not offered to the viewer.
+  const prompt = view !== null && offersMore(options) && automaticPick(switches, options, view.waiting, view.turn, props.connection, null) === null
+    ? decisionKey : null;
   // Holding the mouse down on the table puts a hand's or the game's frame away, to look at the table under it.
   const peek = useHoldToPeek(true);
   const peeking = (props.peeking ?? false) || peek.peeking;
@@ -414,7 +417,7 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
       </div>
       <div className="live-said" aria-live="polite"><span key={said.n}>{said.text}</span></div>
       {props.code !== null && view !== null && (
-        <React.Suspense fallback={null}><TableSounds key={props.code} host={props.sounds} code={props.code} view={view} connection={props.connection} steps={steps} at={at} /></React.Suspense>
+        <React.Suspense fallback={null}><TableSounds key={props.code} host={props.sounds} code={props.code} view={view} connection={props.connection} steps={steps} at={at} prompt={prompt} /></React.Suspense>
       )}
     </div>
   );

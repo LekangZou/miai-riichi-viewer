@@ -16,14 +16,15 @@
 // Reserved.
 import React from 'react';
 import type { LiveView } from '../board/live';
+import { readOutcome } from '../board/outcome';
 import type { TableState } from '../board/replay';
 import { onSoundsChanged, readSounds, tablePacks } from './clips';
 import type { SoundHost } from './host';
 import { BUILT_IN, WOOD } from './packs';
 import type { Library } from './packs';
 import { SoundPlayer } from './player';
-import { hear, soundDue } from './trigger';
-import type { Heard } from './trigger';
+import { hear, PROMPT_AFTER, stepCues, stepHeard } from './trigger';
+import type { Cue, Heard } from './trigger';
 import { useLevel } from './useLevel';
 
 export interface TableSoundsProps {
@@ -35,6 +36,8 @@ export interface TableSoundsProps {
   steps: readonly TableState[];
   /** The step on the table, -1 before the first. */
   at: number;
+  /** The viewer's decision when it offers more than a discard and is theirs to make, by its key; else null. */
+  prompt: string | null;
 }
 
 /** A browser that keeps no sounds (some apps' web views) has the built-in ones alone. */
@@ -48,7 +51,13 @@ async function tableLibrary(code: string, bots: number[]): Promise<{ sounds: Lib
   }
 }
 
-/** The live table's sounds: each move as the table shows it, only for moves that came while this page listened.
+/** The yaku a win's step lists, as its settlement shows them. */
+function yakuShown(view: LiveView, st: TableState) {
+  const outcome = st.win === null ? null : readOutcome(view.results[st.hand], st.players);
+  return outcome?.kind === 'win' ? outcome.wins.find(win => win.winner === st.actor)?.yaku ?? [] : [];
+}
+
+/** The live table's sounds: each step as the table shows it, only for those that came while this page listened.
  *  Nothing is downloaded while the volume is 0. */
 export default function TableSounds(props: TableSoundsProps): null {
   const [player] = React.useState(() => new SoundPlayer(props.host.takes));
@@ -83,17 +92,32 @@ export default function TableSounds(props: TableSoundsProps): null {
   React.useEffect(() => {
     heard.current = hear(heard.current, props.connection, props.view);
   }, [props.connection, props.view]);
+  /** Plays them once the sounds are loaded; what it returns drops the ones not begun yet. */
+  function sound(cues: readonly Cue[]): () => void {
+    let current = true;
+    let drop = (): void => undefined;
+    void ready.current?.then(() => {
+      if (current) drop = player.play(cues, volume.current);
+    }, () => { /* The load already reported the failure. */ });
+    return () => {
+      current = false;
+      drop();
+    };
+  }
   const before = React.useRef<number | null>(null);
   React.useEffect(() => {
-    const due = soundDue(props.steps, before.current, props.at, heard.current?.baseline ?? null);
+    const due = stepHeard(props.steps, before.current, props.at, heard.current?.baseline ?? null);
     before.current = props.at;
-    if (due === null) return;
-    let current = true;
-    void ready.current?.then(() => {
-      if (current) player.play(due, props.steps[props.at].actor, volume.current);
-    }, () => { /* The load already reported the failure. */ });
-    return () => { current = false; };
+    return due ? sound(stepCues(props.steps, props.at, yakuShown(view, props.steps[props.at]))) : undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Sounds when the step on the table changes, reading that render's steps.
   }, [props.at]);
+  // A decision is offered once: one that comes back after a refusal or a reconnect has been heard.
+  const offered = React.useRef(props.prompt);
+  React.useEffect(() => {
+    if (props.prompt === null || props.prompt === offered.current) return undefined;
+    offered.current = props.prompt;
+    return sound([{ action: 'prompt', seat: null, after: PROMPT_AFTER }]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Sounds when a new decision is offered; `sound` reads only refs and the page's one player.
+  }, [props.prompt]);
   return null;
 }

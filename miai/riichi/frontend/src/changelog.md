@@ -4,7 +4,7 @@ title: Changelog
 
 ## 2026-12-23 — Sounds at the table
 
-- Live tables can play a sound for each move. They start silent: press the speaker at the table's top right and turn the volume up.
+- Live tables have sounds: the deal, every draw and discard, a call or win on offer, calls, wins and their yaku. They start silent: press the speaker at the table's top right and turn the volume up.
 - The same window imports Tenhou sound packs (SE), from a link or a JSON file. Choose one pack for yourself and any number for the bots.
 
 ## 2026-12-16 — Three-player mahjong

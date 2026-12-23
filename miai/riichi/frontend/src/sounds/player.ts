@@ -17,7 +17,7 @@
 import { readAsset } from '@miai/ui';
 import { soundGain } from './levels.js';
 import type { SoundHost } from './host.js';
-import { SOUND_ACTIONS, type SoundAction } from './trigger.js';
+import { SOUND_ACTIONS, type Cue, type SoundAction } from './trigger.js';
 import { WOOD_SOUNDS, VOICES } from './voices.js';
 import type { Library } from './packs.js';
 import type { WoodSound } from './voices.js';
@@ -84,11 +84,20 @@ export class SoundPlayer {
     this.seats = seats;
   }
 
-  /** A sound started on audio that has not run yet waits for it, and all that wait start together: one that cannot
-   *  be heard as its move shows is left out. */
-  play(action: SoundAction, seat: number | null, level: number): void {
+  /** Plays a step's sounds, each at its time, and returns what takes back those not begun yet. A sound started on
+   *  audio that has not run yet waits for it, and all that wait start together: one that cannot be heard as its move
+   *  shows is left out. */
+  play(cues: readonly Cue[], level: number): () => void {
     const context = this.audio();
-    if (context.state !== 'running') return;
+    if (context.state !== 'running') return () => undefined;
+    const from = context.currentTime;
+    const sources = cues.map(cue => ({ at: from + cue.after / 1000, source: this.start(context, cue, level, from + cue.after / 1000) }));
+    return () => {
+      for (const { at, source } of sources) if (at > context.currentTime) source.stop();
+    };
+  }
+
+  private start(context: AudioContext, { action, seat }: Cue, level: number, at: number): AudioBufferSourceNode {
     const out = context.createGain();
     out.gain.value = soundGain(level);
     out.connect(context.destination);
@@ -105,7 +114,8 @@ export class SoundPlayer {
     source.buffer = clip;
     source.connect(out);
     source.onended = () => out.disconnect();
-    source.start();
+    source.start(at);
+    return source;
   }
 
   close(): void {

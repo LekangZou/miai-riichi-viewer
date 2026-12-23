@@ -19,8 +19,8 @@ import type { SoundAction } from './trigger.js';
 /** Built-in declarations and their tile sounds are rendered together. Imported packs
  *  still select their own clip per action, including separate chi and pon voices. */
 export const VOICES = {
-  discard: 'discard', riichi: 'riichi', chi: 'call', pon: 'call', kan: 'kan',
-  added: 'added', kita: 'kita', ron: 'ron', tsumo: 'tsumo',
+  start: 'start', deal: 'deal', draw: 'draw', discard: 'discard', prompt: 'prompt', riichi: 'riichi', chi: 'call',
+  pon: 'call', kan: 'kan', added: 'added', kita: 'kita', ron: 'ron', tsumo: 'tsumo', win: 'win', yaku: 'yaku', yakuman: 'yakuman',
 } as const satisfies Record<SoundAction, string>;
 
 export type WoodSound = typeof VOICES[SoundAction];

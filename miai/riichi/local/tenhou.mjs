@@ -16,8 +16,12 @@
 // Reserved.
 // Tenhou's Web/app SE file index: https://tenhou.net/3/se_setting_sample.html
 // Download only the clips named by the sound manifest, in the main process (which has no browser cookies) or in a page.
-// Dedicated voices precede the shared NAKI and AGARI effects.
-const calls = { pon: [25, 8], kan: [27, 8], chi: [29, 8], riichi: [31], ron: [33, 10], tsumo: [35, 10] };
+// Its client plays KACHI1 as tiles are dealt, KACHI2 at a draw, NAKI when the player may call or win, AGARI as a win's
+// settlement opens and YAKU at each line of it. START and YAKUMAN fall back to DORA. CLOCK and TICK count a thinking
+// time down, which these tables do not have.
+const effects = { start: [40, 1], deal: [4], draw: [5], discard: [6], prompt: [8], kita: [9], win: [10], yaku: [11], yakuman: [41, 1] };
+// The male voice; the female one follows it.
+const calls = { pon: 25, kan: 27, chi: 29, riichi: 31, ron: 33, tsumo: 35 };
 
 async function download(url) {
   if (!['https:', 'http:'].includes(url.protocol)) throw new Error('Expected a web link');
@@ -46,10 +50,9 @@ export async function tenhouSounds(source) {
   // A single voice can cover some calls while only the other voice covers the rest.
   const variants = [0, 1].map(side => {
     const actions = {};
-    if (6 in se) actions.discard = clip(6);
-    if (9 in se) actions.kita = clip(9);
-    for (const [action, [first, ...shared]] of Object.entries(calls)) {
-      const index = [first + side, first + 1 - side, ...shared].find(i => i in se);
+    const sources = { ...effects, ...Object.fromEntries(Object.entries(calls).map(([action, male]) => [action, [male + side, male + 1 - side]])) };
+    for (const [action, indices] of Object.entries(sources)) {
+      const index = indices.find(i => i in se);
       if (index !== undefined) actions[action] = clip(index);
     }
     if ('kan' in actions) actions.added = actions.kan;
@@ -59,6 +62,6 @@ export async function tenhouSounds(source) {
   const audio = await Promise.all([...clips.values()].map(async ({ name, url }) => ({
     name, bytes: await (await download(url)).arrayBuffer(),
   })));
-  const both = Object.values(calls).some(([first]) => first in se && first + 1 in se);
+  const both = Object.values(calls).some(male => male in se && male + 1 in se);
   return { name: label || new URL(base).hostname, audio, variants: both ? variants : [variants[0]] };
 }
