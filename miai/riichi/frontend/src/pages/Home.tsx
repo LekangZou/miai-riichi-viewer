@@ -88,6 +88,7 @@ export default function Home(props: HomeProps): JSX.Element {
     playRows, opponentRow, pickOpponent, seatLabel, logSeats, names, reviewers, reviewerChosen, pickReviewer, canReview, onReview,
   } = useHome(props, useRequestCheck, readReviewLog, desktop ? desktopModels(list) : standardModels);
   const { tab, onTab, text, kind, seat, setSeat, busy, error, setLeft, onPaste, onChange, canRead, read, openGame } = record;
+  const hint = majsoulDisabled ? t.tenhouReviewHint : t.reviewHint;
   const linkError = unread ?? (kind === 'majsoul' && majsoulDisabled ? t.majsoulLogOnly : null);
   const preparing = desktop !== undefined && list === null && !listFailed;
   const listError = desktop !== undefined && listFailed ? t.botReadError : null;
@@ -142,8 +143,8 @@ export default function Home(props: HomeProps): JSX.Element {
 
       <section className="card-panel" hidden={tab !== 'review'}>
         <label className="field">
-          <span>{t.gameLog}</span>
-          <textarea rows={2} value={text} spellCheck={false} placeholder={majsoulDisabled ? t.tenhouReviewHint : t.reviewHint}
+          <span>{kind === 'city' ? t.cityNotice : t.gameLog}</span>
+          <textarea rows={2} value={text} spellCheck={false} placeholder={desktop ? hint + t.cityHint : hint}
             onPaste={onPaste} onChange={e => onChange(e.target.value)} onBlur={() => setLeft(true)} />
         </label>
         {/* Always in its place: usable only for a link not read yet. The check opens under it when needed. */}

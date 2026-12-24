@@ -752,6 +752,27 @@ def test_mahjong_soul_links_share_a_local_game_but_keep_their_own_seat(local_pag
     assert not list((tmp_path / 'library' / 'reviews').glob('*.json.gz'))
 
 
+@pytest.mark.parametrize("players", [3, 4])
+def test_city_link_opens_a_review(local_page, monkeypatch, players):
+    from miai.riichi.local import riichi_city
+
+    game = 'a123456789b123456789'
+    log = json.loads(SAMPLES[players - 3].read_bytes())
+    log.update(ref = game, ratingc = f'PF{players}', rule = dict(disp = f'{players}-Player South', aka = 1),
+               log = log['log'][:1])
+    fetch = AsyncMock(return_value = json.dumps(log).encode())
+    monkeypatch.setattr(riichi_city, 'fetch', fetch)
+    with local_page() as page:
+        answer = page.post('/api/logs', json = dict(link = game + '@2'))
+        assert answer.json() == dict(log = log, seat = 2)
+        fetch.assert_awaited_once_with(game)
+        _, review = finished_review(page, page.post('/api/reviews', json = dict(**answer.json(), mode = 'balanced')))
+        assert review['seat'] == 2 and review['decisions']
+        assert len(review['names']) == players and not review['east']
+        if players == 3:
+            assert sum(event['type'] == 'kita' for event in review['events']) == 3
+
+
 def test_tenhou_links_still_read_the_local_cache_without_the_site(local_page, monkeypatch):
     read = AsyncMock()
     monkeypatch.setattr(majsoul, 'read_link', read)

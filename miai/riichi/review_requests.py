@@ -40,8 +40,9 @@ STALL_SECONDS = 1800  # far past any review's length: a job running this long ha
 
 
 TENHOU, MAJSOUL, PASTED, TABLE = "tenhou", "majsoul", "pasted", "table"
+RIICHI_CITY = "riichi_city"
 # A pasted export can also carry the source of a previously read link.
-IMPORT_SOURCES = (PASTED, TENHOU, MAJSOUL)
+IMPORT_SOURCES = (PASTED, TENHOU, MAJSOUL, RIICHI_CITY)
 
 
 SIMULATION = "simulation"  # a review's hand played on by Miai from a point (branches.py)
@@ -207,7 +208,7 @@ def majsoul_paipu(url: SplitResult) -> str:
 
 
 def link_in(text: str) -> str:
-    """The link pasted text holds: its first web address, else the text itself (a bare Tenhou log id)."""
+    """The link pasted text holds: its first web address, else the text itself (a bare game id)."""
 
     found = WEB_ADDRESS.search(text)
     if not found:
