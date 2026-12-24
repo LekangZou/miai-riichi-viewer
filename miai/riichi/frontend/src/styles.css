@@ -982,11 +982,12 @@ button.center-meta:hover .left { color: var(--text); }
 .dcard.vs .dside { padding-left: 5px; padding-right: 5px; }
 .dcard .dact.call { gap: 4px; }
 /* A phone's card is 134 px a move, and holds a move's longest words in every language: its parts stand closer, and a
-   sideways tile and a call's are the size its button on the table draws, so what follows still fits beside them. */
+   riichi's sideways tile and a call's are the size the table draws them, so what follows still fits beside them. */
 .portrait .dcard .dact { gap: 3px; }
+.portrait .dcard .dact .t.tb.side { --w: 39px; --h: 30px; }
 .portrait .dcard .dact-note { padding: 0 3px; }
 .portrait .dcard .dact.call .t.cm { --w: calc(22px * 10 / 9); --h: calc(29px * 10 / 9); }
-.portrait .dcard .dact .t.cm.side { --w: calc(29px * 10 / 9); --h: calc(22px * 10 / 9); }
+.portrait .dcard .dact.call .t.cm.side { --w: calc(29px * 10 / 9); --h: calc(22px * 10 / 9); }
 /* The switch is DouDizhu's Sort switch (HandSortToggle, shared in ui/chrome.css) without its label. */
 /* A switch in two lines, centred: its name (the label role, as the columns' names) above, the switch below
    (the markup keeps the input just before the switch). The pair is the switch's own width, so the switch stands in
