@@ -35,15 +35,12 @@ const attackLines = (height: number) => Math.floor((height - BELOW_TABLE - ATTAC
 export const REVIEW_PORTRAIT = { minHeight: BELOW_TABLE + (MIN_ROWS + 1) * LINE + ATTACK_FOOT + FOOT, step: LINE };
 export const portraitReviewTracks = (height: number) => `${TABLE}px ${PORTRAIT_CARD}px ${attackLines(height) * LINE + ATTACK_FOOT - PORTRAIT_CARD}px ${FOOT}px`;
 
-// A portrait editor's two columns are each ruled in three: a line (the status, the tabs' switch); the open tab's half,
-// six of the palette's ten lines on the left and four on the right; then two lines of declarations on the left and
-// the controls' four on the right. Nine lines each. The column is as tall as the review's own tracks under the table
-// for five lines, so the analysis of a position keeps the controls where the editor has them.
-export const PALETTE_LINES = 10;
-export const PALETTE_SPLIT = 6;
-const COLUMN = (1 + PALETTE_LINES - PALETTE_SPLIT) * LINE + ATTACK_FOOT + FOOT; // the first line holds its own rule; 3 over the palette's first line and under its last
-export const EDITOR_PORTRAIT = { height: BELOW_TABLE + COLUMN };
-export const portraitEditorTracks = `${TABLE}px ${COLUMN}px`;
+// A portrait editor stands on lines of its own, tall enough for a finger: the table's head is one, and six are under
+// the table. Its canvas is as tall as the review's own tracks with five lines of attack, which the analysis of a
+// position stands on.
+const EDIT_LINE = 64;
+export const EDITOR_PORTRAIT = { height: BELOW_TABLE + 5 * LINE + ATTACK_FOOT + FOOT };
+export const portraitEditorTracks = `${TABLE - LINE + EDIT_LINE}px minmax(0, 1fr)`;
 
 export function roomRows(layout: { height: number; portrait: boolean }) {
   if (!layout.portrait) return { attack: ATTACK_ROWS, defence: DEFENCE_ROWS };

@@ -18,103 +18,164 @@ import React from 'react';
 import { useStrings } from '@miai/ui';
 import { strings } from '../i18n';
 import { MiniMeld } from '../board/Board';
+import { HeldTile, useHeldTile } from '../board/heldTile';
 import { Tile } from '../board/Tile';
 import { kindOf } from '../board/tiles';
 import { placeOf } from '../board/seats';
-import { PALETTE_LINES } from '../review/roomLayout';
 import { NEXT_AT, addAddedKan, addClosedKan, addKita, forcedCut, left, pickConflict, rulesOf, sameCall, seatLines, setCall, setDeclaration, setRiichiNext, viewOf, wayCount } from './editor';
 import type { Call, DeclKind, Discard, Position, Target } from './editor';
 
-/** The palette as the defence table stands on the panel's fifteen lines: its head, then fourteen ruled rows. These are
- *  the first ten, the tiles in four columns read down: each suit 1 to 9 with the red five after its fives, and the honours. */
-const PALETTE_ROWS: (string | null)[][] = Array.from({ length: PALETTE_LINES }, (_, row) => {
+/** The desktop's palette, ten lines of four columns read down: each suit 1 to 9 with the red five after its fives, and
+ *  the honours. */
+const PALETTE_ROWS: (string | null)[][] = Array.from({ length: 10 }, (_, row) => {
   const n = ['1', '2', '3', '4', '5', '5r', '6', '7', '8', '9'][row];
   const suits = ['m', 'p', 's'].map(suit => (n === '5r' ? `5${suit}r` : `${n}${suit}`));
   return [...suits, ['E', 'S', 'W', 'N', 'P', 'F', 'C'][row] ?? null];
 });
 
+/** The portrait editor's, a keypad: each suit three by three, then the red fives, the dragons and, the one line of
+ *  four, the winds last. */
+const square = (suit: string) => [0, 3, 6].map(from => [1, 2, 3].map(n => `${from + n}${suit}`));
+const beside = (left: string[][], right: string[][]) => left.map((row, i) => [...row, ...right[i]]);
+const PAD_ROWS: string[][] = [
+  ...beside(square('m'), square('p')),
+  ...beside(square('s'), [['5mr', '5pr', '5sr'], ['P', 'F', 'C'], ['E', 'S', 'W', 'N']]),
+];
+
 export interface Choice { by: number; kind: DeclKind }
 
 type Edit = (p: Position, focus: Target | null, options?: { notice: string | null }) => void;
 type RelName = (seat: number) => string;
-interface TilesProps {
-  p: Position; focus: Target; place: Target; counts: Map<string, number>;
-  cutNext: boolean; cutAt: (at: number) => void; pickAll: (tiles: string[], drawnCut: boolean) => void;
-  deletable: boolean; del: () => void; undo: (() => void) | null;
+export interface PaletteProps {
+  p: Position; focus: Target; place: Target; seats: ReturnType<typeof seatLines>; edit: Edit;
+  cutNext: boolean; cutAt: (at: number) => void;
+  counts: Map<string, number>; pickAll: (tiles: string[], drawnCut: boolean) => void;
+  deletable: boolean; del: () => void;
+  undo: (() => void) | null; redo: (() => void) | null;
+  clearHand: (() => void) | null; clearPlay: (() => void) | null;
+  choosing: Choice | null; setChoosing: (choice: Choice | null) => void; cutBy: (k: number) => string | null; relName: RelName;
 }
 
-interface ActionsProps {
-  choosing: Choice | null; setChoosing: (choice: Choice | null) => void;
-  p: Position; focus: Target; seats: ReturnType<typeof seatLines>; edit: Edit; cutBy: (k: number) => string | null; relName: RelName;
-  /** `seat`: a line to each seat, in its place at the table. `turn`: two lines, the eight declarations a moment allows. */
-  lines: 'seat' | 'turn';
+function PaletteKey(props: { label: string; run: (() => void) | null; on?: boolean; shortcut?: string; title?: string }): JSX.Element {
+  return <button type="button" className="action-btn" aria-pressed={props.on} aria-keyshortcuts={props.shortcut} title={props.title}
+    disabled={props.run === null} onClick={props.run ?? undefined}>{props.label}</button>;
 }
 
-type PaletteProps = TilesProps & ActionsProps;
-
-function ShortcutsHelp() {
+/** The palette's first line of keys: back and on through the edits, and the two that clear a whole part. */
+export function PaletteEdits({ undo, redo, clearHand, clearPlay }: PaletteProps): JSX.Element {
   const t = useStrings(strings);
   return (
-    <span className="nav-help palette-help" tabIndex={0} role="img" aria-label={t.shortcutsLabel}>
-      ?
-      <span className="nav-help-tip" role="tooltip">
-        {t.editShortcuts.split('\n').map(line => line.split('|')).map(([keys, what]) => (
-          <span className="nav-help-row" key={keys}><b>{keys}</b><span>{what}</span></span>))}
-      </span>
-    </span>
+    <div className="palette-row">
+      <PaletteKey label={t.editUndo} shortcut="Control+Z" run={undo} />
+      <PaletteKey label={t.editRedo} shortcut="Control+Shift+Z" run={redo} />
+      <PaletteKey label={t.editClearHand} run={clearHand} />
+      <PaletteKey label={t.editClearRiver} run={clearPlay} />
+    </div>
   );
 }
 
-/** The palette's lines `from` up to `to`, the tiles and its three keys: a column holds all ten, a portrait editor's two
- *  panels a run each. What cannot go into the frame is off. */
-export function PaletteTiles({ p, focus, place, counts, cutNext, cutAt, pickAll, deletable, del, undo, from, to }: TilesProps & { from: number; to: number }) {
+/** What is done to the framed tile: deleted, or as a discard, the framed one or the next, its two switches. One seat at
+ *  most may declare riichi at a moment, so that switch names none. */
+function TileKeys({ p, focus, seats, edit, cutNext, cutAt, deletable, del }: PaletteProps): JSX.Element {
   const t = useStrings(strings);
+  const atNext = focus.kind === 'next';
+  const framed = focus.kind === 'step' ? viewOf(p).play[focus.k] : undefined;
+  const cutIndex = atNext ? viewOf(p).play.length : focus.kind === 'step' && framed?.kind === 'discard' ? focus.k : null;
+  const forced = cutIndex === null ? null : forcedCut(p, cutIndex);
+  const cutOn = atNext ? forced ?? cutNext : framed?.kind === 'discard' && framed.tsumogiri;
+  const cutLocked = cutIndex === null || (forced !== null && forced === cutOn);
+  const { riichi } = seats.lines[framed?.kind === 'discard' ? framed.seat : seats.actor];
+  const toggleRiichi = () => {
+    if (atNext) edit(setRiichiNext(p, !viewOf(p).riichiNext), focus);
+    else if (focus.kind === 'step') edit(setDeclaration(p, focus.k, !riichi.on), focus);
+  };
+  return (
+    <>
+      <PaletteKey label={t.editRemove} shortcut="Delete Backspace" run={deletable ? del : null} />
+      <PaletteKey label={t.editToggleRiichi} on={riichi.on} run={riichi.on || riichi.allowed ? toggleRiichi : null} />
+      <PaletteKey label={t.editToggleTsumogiri} on={cutOn} run={cutLocked ? null : () => cutAt(atNext ? NEXT_AT : cutIndex!)} />
+    </>
+  );
+}
+
+/** What the frame takes: a tile picked, from the hand or as the drawn one's cut, or neither. */
+function usePicks({ p, focus, place, counts, cutNext }: PaletteProps) {
   const rules = rulesOf(p);
   const atNext = focus.kind === 'next';
   const framedStep = focus.kind === 'step' ? viewOf(p).play[focus.k] : undefined;
   const discardFramed = atNext || (framedStep?.kind === 'discard' && framedStep.call === null);
+  return {
+    exists: (pai: string) => rules.kinds.includes(kindOf(pai)) && (!pai.endsWith('r') || rules.reds.includes(pai)),
+    rest: (pai: string) => Math.max(0, left(rules, counts, pai)),
+    primary: (pai: string) => pickConflict(p, place, pai, atNext ? cutNext : undefined) === null,
+    drawnCut: (pai: string) => discardFramed && pickConflict(p, place, pai, true) === null,
+  };
+}
+
+/** The desktop's tiles, each with how many are left. What cannot go into the frame is off. */
+export function PaletteTiles(props: PaletteProps): JSX.Element {
+  const t = useStrings(strings);
+  const { pickAll } = props;
+  const picks = usePicks(props);
   const cell = (pai: string) => {
-    const rest = left(rules, counts, pai);
-    const primary = pickConflict(p, place, pai, atNext ? cutNext : undefined) === null;
-    const drawnCut = discardFramed && pickConflict(p, place, pai, true) === null;
+    const primary = picks.primary(pai);
+    const drawnCut = picks.drawnCut(pai);
     return (
       <button type="button" key={pai} className="edit-tile palette-cell" disabled={!primary && !drawnCut} title={t.editCellHint}
         onMouseDown={e => e.preventDefault()} onClick={() => pickAll([pai], false)}
         onContextMenu={e => { e.preventDefault(); if (drawnCut) pickAll([pai], true); }}>
         <Tile name={pai} size="tb" />
-        <small>×{Math.max(0, rest)}</small>
+        <small>×{picks.rest(pai)}</small>
       </button>
     );
   };
-
-  const cutIndex = atNext ? viewOf(p).play.length : focus.kind === 'step' && framedStep?.kind === 'discard' ? focus.k : null;
-  const forced = cutIndex === null ? null : forcedCut(p, cutIndex);
-  const cutOn = atNext ? forced ?? cutNext : framedStep?.kind === 'discard' && framedStep.tsumogiri;
-  const cutLocked = cutIndex === null || (forced !== null && forced === cutOn);
-  const keyCells: Record<number, React.ReactNode> = {
-    7: <button type="button" key="cut" className="action-btn palette-key" aria-pressed={cutOn} disabled={cutLocked} onClick={() => cutAt(atNext ? NEXT_AT : cutIndex!)}>{t.editTsumogiri}</button>,
-    8: <button type="button" key="delete" className="action-btn palette-key" aria-keyshortcuts="Delete Backspace" disabled={!deletable} onClick={del}>{t.editRemove}</button>,
-    9: <button type="button" key="undo" className="action-btn palette-key" aria-keyshortcuts="Control+Z" disabled={!undo} onClick={undo ?? undefined}>{t.editUndo}</button>,
-  };
   return (
     <div className="palette-tiles">
-      {PALETTE_ROWS.slice(from, to).map((row, i) => row.map((pai, k) => (
-        pai !== null && rules.kinds.includes(kindOf(pai)) && (!pai.endsWith('r') || rules.reds.includes(pai)) ? cell(pai)
-          : k === 3 && keyCells[from + i] !== undefined ? keyCells[from + i] : <span key={`${from + i}-${k}`} aria-hidden="true" />)))}
+      {PALETTE_ROWS.map((row, i) => row.map((pai, k) => (pai !== null && picks.exists(pai) ? cell(pai) : <span key={`${i}-${k}`} aria-hidden="true" />)))}
     </div>
   );
 }
 
-/** The declarations; while one's ways are open, the ways. */
-export function PaletteActions({ p, focus, seats, choosing, setChoosing, edit, cutBy, relName, lines }: ActionsProps) {
+/** The portrait editor's tiles, as large as the hand's: held, slid over and let go (`useHeldTile`). */
+export function PalettePad(props: PaletteProps & { onHeld: (pai: string | null) => void }): JSX.Element {
   const t = useStrings(strings);
+  const picks = usePicks(props);
+  const pick = (pai: string) => props.pickAll([pai], false);
+  const { held, handlers } = useHeldTile(pick, props.onHeld);
+  return (
+    <div className="palette-pad" role="group" aria-label={t.editPalette} {...handlers}>
+      {PAD_ROWS.map((row, i) => (
+        <div className="pad-row" key={i}>
+          {row.map(pai => {
+            if (!picks.exists(pai)) return <span className="pad-tile" key={pai} aria-hidden="true" />;
+            const off = !picks.primary(pai);
+            // A finger's click follows its press, which has picked already; a keyboard's has none before it.
+            return (
+              <button type="button" key={pai} className={`pad-tile${held === pai ? ' held' : ''}`} data-pai={off ? undefined : pai} aria-disabled={off || undefined}
+                onMouseDown={e => e.preventDefault()} onClick={e => { if (e.detail === 0 && !off) pick(pai); }}>
+                <Tile name={pai} size="hd" cls={off ? 'dim' : ''} />
+                {held === pai && <HeldTile name={pai} />}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Three lines of keys: the framed tile's own and the one call a single seat may make; the pons; the kans, a column to
+ *  each seat. While a call's ways are open the three lines are theirs, two to a line, each drawn whole as the meld it
+ *  makes, and Cancel first: six places, and a call has five ways at most. */
+export function PaletteActions(props: PaletteProps): JSX.Element {
+  const t = useStrings(strings);
+  const { p, seats, choosing, setChoosing, edit, cutBy, relName } = props;
   const viewer = p.seat;
   const rules = rulesOf(p);
   const { subjectK, subject, current, actor } = seats;
   const applyCall = (call: Call) => {
     if (subjectK !== null) edit(setCall(p, subjectK, sameCall(call, current) ? null : call), null, { notice: cutBy(subjectK) });
   };
-  const atNext = focus.kind === 'next';
   // A closed kan is a "?" kan, its kind chosen on the palette; the seat's own hand is the person's, apart from it.
   const declareClosed = () => {
     const next = addClosedKan(p);
@@ -129,25 +190,21 @@ export function PaletteActions({ p, focus, seats, choosing, setChoosing, edit, c
     else if (w.closed) declareClosed();
     else if (w.added.length === 1) edit(addAddedKan(p, w.added[0]), null);
   };
-  const toggleDeclaration = (seat: number) => {
-    if (atNext) edit(setRiichiNext(p, !viewOf(p).riichiNext), focus);
-    else if (focus.kind === 'step' && viewOf(p).play[focus.k]?.seat === seat) edit(setDeclaration(p, focus.k, !seats.lines[seat].riichi.on), focus);
-  };
   const kindName = { chi: t.editChi, pon: t.editPon, kan: t.editKan } as const;
-  let actionRows: React.ReactNode[];
   if (choosing !== null) {
-    // Cancel, which leaves the choice; then each way drawn as the meld it makes, the called tile on its side. A call
-    // has five ways at most, so the places hold them all.
     const w = seats.lines[choosing.by].ways[choosing.kind];
     const ways: React.ReactNode[] = [
-      <button type="button" className="action-btn action-way" key="cancel" aria-keyshortcuts="Escape"
+      <button type="button" className="action-btn" key="cancel" aria-keyshortcuts="Escape"
         aria-label={`${t.cancel} ${t.seatAction(relName(choosing.by), kindName[choosing.kind])}`} onClick={() => setChoosing(null)}>{t.cancel}</button>,
       ...w.open.map((call, i) => (
         <button type="button" className="action-btn action-way" key={`call${i}`} aria-pressed={sameCall(call, current)} onClick={() => applyCall(call)}>
           <MiniMeld option={{ event: { type: call.kind, actor: call.by, target: subject?.seat, pai: subject?.pai,
             consumed: call.tiles.filter((_, j) => j !== call.tiles.indexOf(subject?.pai ?? '')) } }} />
         </button>)),
-      ...(w.closed ? [<button type="button" className="action-btn action-way" key="closed" onClick={declareClosed}>{t.editAnkan}</button>] : []),
+      ...(w.closed ? [
+        <button type="button" className="action-btn action-way" key="closed" aria-label={t.editAnkan} onClick={declareClosed}>
+          <MiniMeld option={{ event: { type: 'ankan', actor, consumed: ['', '', '', ''] } }} />
+        </button>] : []),
       ...w.added.map(k => {
         const tiles = (viewOf(p).play[k] as Discard).call!.tiles;
         return (
@@ -156,83 +213,51 @@ export function PaletteActions({ p, focus, seats, choosing, setChoosing, edit, c
           </button>);
       }),
     ];
-    // Four lines hold them two to a line; two lines three to a line.
-    actionRows = lines === 'seat'
-      ? [0, 1, 2, 3].map(r => <div className="palette-row action-row" key={r}>{ways.slice(r * 2, r * 2 + 2)}</div>)
-      : [0, 1].map(r => <div className="palette-row action-row way-row" key={r}>{ways.slice(r * 3, r * 3 + 3)}</div>);
-  } else {
-    const kitaKey = (seat: number) => (
-      <button type="button" className="action-btn" key="kita" disabled={!seats.lines[seat].kita}
-        onClick={() => edit(addKita(p), null)}>{t.seatAction(relName(seat), t.kita)}</button>);
-    const callKey = (seat: number, kind: DeclKind) => {
-      const line = seats.lines[seat];
-      return (
-        <button type="button" className="action-btn" key={`${kind}${seat}`} aria-pressed={line.pressed[kind]}
-          disabled={!line.pressed[kind] && wayCount(line.ways[kind]) === 0} title={subjectK === null ? t.editNoSubject : undefined}
-          onClick={() => choose(seat, kind)}>{t.seatAction(relName(seat), kindName[kind])}</button>);
-    };
-    const riichiKey = (seat: number) => {
-      const { riichi } = seats.lines[seat];
-      return (
-        <button type="button" className="action-btn" key="riichi" aria-pressed={riichi.on} disabled={!riichi.on && !riichi.allowed}
-          onClick={() => toggleDeclaration(seat)}>{t.seatAction(relName(seat), t.editRiichiShort)}</button>);
-    };
-    if (lines === 'seat') {
-      const seatAt = (place: number) => seats.lines.findIndex((_, s) => placeOf(s, viewer) === place);
-      // A seat's line keeps its place at the table: at three seats the opening North stays empty, and the chi a
-      // three-seat table has none of gives its place to setting a North aside.
-      actionRows = [0, 1, 2, 3].map(place => {
-        const seat = seatAt(place);
-        return (
-          <div className="palette-row action-row seat-row" key={place}>
-            {seat >= 0 && <>
-              {rules.kita ? kitaKey(seat) : null}
-              {(rules.chi ? ['chi', 'pon', 'kan'] as const : ['pon', 'kan'] as const).map(kind => callKey(seat, kind))}
-              {riichiKey(seat)}
-            </>}
-          </div>
-        );
-      });
-    } else {
-      // One moment allows eight declarations at most: the discard's next seat may chi it, each other seat pon or kan it,
-      // and one seat declares riichi, the framed discard's or the seat to discard next. So eight places, each one kind's,
-      // named by the seat that holds it now: the callers in turn order from the discard's next seat, the seat to
-      // discard next where no discard is acted on. A three-seat table has a caller less, and setting a North aside in
-      // the chi's place.
-      const count = seats.lines.length;
-      const first = subject === null ? actor : (subject.seat + 1) % count;
-      const callers = Array.from({ length: count - 1 }, (_, i) => (first + i) % count);
-      const declarer = focus.kind === 'step' && subject !== null ? subject.seat : actor;
-      const pad = Array.from({ length: 3 - callers.length }, (_, i) => <span key={`pad${i}`} />);
-      actionRows = [
-        <div className="palette-row action-row seat-row" key="calls">
-          {rules.kita ? kitaKey(actor) : rules.chi ? callKey(first, 'chi') : <span key="none" />}
-          {callers.map(seat => callKey(seat, 'pon'))}
-          {pad}
-        </div>,
-        <div className="palette-row action-row seat-row" key="kans">
-          {riichiKey(declarer)}
-          {callers.map(seat => callKey(seat, 'kan'))}
-          {pad}
-        </div>,
-      ];
-    }
+    return (
+      <div className="palette-actions">
+        {[0, 1, 2].map(r => <div className="palette-row way-pair" key={r}>{ways.slice(r * 2, r * 2 + 2)}</div>)}
+      </div>
+    );
   }
-  return <div className="palette-actions">{actionRows}</div>;
+  const callKey = (seat: number, kind: DeclKind) => {
+    const line = seats.lines[seat];
+    const on = line.pressed[kind];
+    return <PaletteKey key={`${kind}${seat}`} label={t.seatAction(relName(seat), kindName[kind])} on={on} title={subjectK === null ? t.editNoSubject : undefined}
+      run={on || wayCount(line.ways[kind]) > 0 ? () => choose(seat, kind) : null} />;
+  };
+  // The discard's next seat, the one that may chi it; the seat to discard next where no discard is acted on.
+  const first = subject === null ? actor : (subject.seat + 1) % seats.lines.length;
+  // One seat may chi or set a North aside at a moment, so either is one key, named by that seat; a three-seat table
+  // has no chi, and its North takes the place.
+  const oneSeat = rules.kita ? <PaletteKey label={t.seatAction(relName(actor), t.kita)} run={seats.lines[actor].kita ? () => edit(addKita(p), null) : null} />
+    : rules.chi ? callKey(first, 'chi') : <span />;
+  // A seat's column keeps its place at the table: at three seats the opening North's stays empty.
+  const seatAt = [0, 1, 2, 3].map(place => seats.lines.findIndex((_, s) => placeOf(s, viewer) === place));
+  const kindLine = (kind: 'pon' | 'kan') => (
+    <div className="palette-row">{seatAt.map((seat, place) => seat < 0 ? <span key={`none${place}`} /> : callKey(seat, kind))}</div>);
+  return (
+    <div className="palette-actions">
+      <div className="palette-row">
+        <TileKeys {...props} />
+        {oneSeat}
+      </div>
+      {kindLine('pon')}
+      {kindLine('kan')}
+    </div>
+  );
 }
 
-/** The palette as a column: its name, the open declaration and the shortcuts on the head line, the tiles, then the
- *  declarations. */
-export function EditorPalette(props: PaletteProps) {
+/** The desktop's palette, a column: its name, the tiles, the keys. */
+export function EditorPalette(props: PaletteProps): JSX.Element {
   const t = useStrings(strings);
   return (
     <aside className="side-panel palette" aria-label={t.editPalette}>
-      <div className="palette-row action-row action-head">
-        <span className="edit-title palette-title">{t.editPositionTitle}</span>
-        <ShortcutsHelp />
+      <div className="edit-title">{t.editPositionTitle}</div>
+      <PaletteTiles {...props} />
+      <div className="palette-keys">
+        <PaletteEdits {...props} />
+        <PaletteActions {...props} />
       </div>
-      <PaletteTiles {...props} from={0} to={PALETTE_LINES} />
-      <PaletteActions {...props} />
     </aside>
   );
 }

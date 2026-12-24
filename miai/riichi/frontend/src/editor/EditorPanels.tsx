@@ -179,7 +179,31 @@ function fillStyle(fill: Fill | null): React.CSSProperties | undefined {
   return { '--fill-ms': `${whole}ms`, animationDelay: `${-fill.from * whole}ms` } as React.CSSProperties;
 }
 
-/** Three command rows give way to the model list, in the same place as in the review room. */
+function ShortcutsHelp() {
+  const t = useStrings(strings);
+  return (
+    <span className="nav-help edit-help" tabIndex={0} role="img" aria-label={t.shortcutsLabel}>
+      ?
+      <span className="nav-help-tip" role="tooltip">
+        {t.editShortcuts.split('\n').map(line => line.split('|')).map(([keys, what]) => (
+          <span className="nav-help-row" key={keys}><b>{keys}</b><span>{what}</span></span>))}
+      </span>
+    </span>
+  );
+}
+
+/** What the frame moves by: back and on through the edits, the shortcuts, then the frame's own steps. */
+export interface FrameMoves {
+  turn: { back: (() => void) | null; on: (() => void) | null };
+  stops: ReturnType<typeof frameStops>;
+  frame: (target: Target) => void;
+  undo: (() => void) | null;
+  redo: (() => void) | null;
+}
+
+/** The game's line, its last key the analysis, where the review room has its Edit. Under it, on the desktop alone,
+ *  `moves`: a portrait editor's frame goes where a tile of the table is touched. While an analysis shows, the three
+ *  lines are the model list's, as in the review room. */
 export function EditorControls(props: {
   p: Position;
   selection: EditorSelection;
@@ -191,13 +215,7 @@ export function EditorControls(props: {
    *  is. */
   filling: Fill | null;
   onGame: (q: Position) => void;
-  turn: { back: (() => void) | null; on: (() => void) | null };
-  stops: ReturnType<typeof frameStops>;
-  frame: (target: Target) => void;
-  undo: (() => void) | null;
-  redo: (() => void) | null;
-  onClearHand: (() => void) | null;
-  onClearPlay: (() => void) | null;
+  moves: FrameMoves | null;
   onAnalyse: () => void;
   onCheckAgain: (() => void) | null;
   onEdit: () => void;
@@ -207,8 +225,8 @@ export function EditorControls(props: {
   const nav = (label: string, run: (() => void) | null | undefined, key?: string) => (
     <button type="button" className="action-btn" aria-keyshortcuts={key} disabled={!run} onClick={() => run?.()}>{label}</button>
   );
-  const { stops, models } = props;
-  const move = (target: Target | undefined) => target ? () => props.frame(target) : null;
+  const { moves, models } = props;
+  const move = (target: Target | undefined) => target && moves ? () => moves.frame(target) : null;
   return (
     <div className="nav edit-controls">
       <button type="button" className="action-btn" aria-pressed={p.east} aria-label={`${t.gameLength} ${t.eastOnly}`}
@@ -226,19 +244,19 @@ export function EditorControls(props: {
           key={props.filling === null ? 'analyse' : `analyse-${props.filling.key}`} style={fillStyle(props.filling)}>
           <span>{props.onCheckAgain !== null ? t.editRetryCheck : t.editEvaluate}</span>
         </button>}
-      {models === null && <>
-        {nav(t.editUndo, props.undo, 'Control+Z')}
-        {nav(t.editRedo, props.redo, 'Control+Shift+Z')}
-        {nav(t.editClearHand, props.onClearHand)}
-        {nav(t.editClearRiver, props.onClearPlay)}
-        {nav(t.editFirst, move(stops.first))}
-        {nav(t.editLast, move(stops.last))}
-        {nav(t.editPrevTurn, props.turn.back)}
-        {nav(t.editNextTurn, props.turn.on)}
-        {nav(t.editPrevGap, move(stops.before))}
-        {nav(t.editNextGap, move(stops.after))}
-        {nav(t.editPrevPlace, move(stops.back), 'ArrowLeft')}
-        {nav(t.editNextPlace, move(stops.on), 'ArrowRight')}
+      {models === null && moves !== null && <>
+        {nav(t.editUndo, moves.undo, 'Control+Z')}
+        {nav(t.editRedo, moves.redo, 'Control+Shift+Z')}
+        <span aria-hidden="true" />
+        <ShortcutsHelp />
+        {nav(t.editFirst, move(moves.stops.first))}
+        {nav(t.editLast, move(moves.stops.last))}
+        {nav(t.editPrevTurn, moves.turn.back)}
+        {nav(t.editNextTurn, moves.turn.on)}
+        {nav(t.editPrevGap, move(moves.stops.before))}
+        {nav(t.editNextGap, move(moves.stops.after))}
+        {nav(t.editPrevPlace, move(moves.stops.back), 'ArrowLeft')}
+        {nav(t.editNextPlace, move(moves.stops.on), 'ArrowRight')}
       </>}
     </div>
   );

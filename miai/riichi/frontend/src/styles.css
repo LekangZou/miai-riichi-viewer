@@ -254,7 +254,7 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 .side-panel, .side-col,
 .portrait .playing .side-col > :first-child,
 .portrait .playing .controls > :first-child,
-.portrait .playing .side-foot, .edit-col {
+.portrait .playing .side-foot {
   background: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-panel);
 }
 .side-panel {
@@ -859,18 +859,18 @@ button.center-meta:hover .left { color: var(--text); }
    panel by a box over all the room's tracks, so each panel names its place and nothing is laid out around the box. */
 .portrait .rr-room.review { gap: 0; }
 .portrait .rr-room.review::before { content: ''; grid-area: 1 / 1 / -1 / -1; border-radius: 10px; box-shadow: var(--shadow-panel); pointer-events: none; }
-.portrait .rr-room.review > .game-table, .portrait .rr-room.review > .side-panel, .edit-col,
+.portrait .rr-room.review > .game-table, .portrait .rr-room.review > .side-panel,
 .portrait .playing .side-col > :first-child, .portrait .playing .controls > :first-child, .portrait .playing .side-foot { box-shadow: none; }
-.portrait .rr-room.review:not(.playing) > .side-panel:first-child, .edit-col:has(+ .edit-col) { grid-area: 2 / 1; }
-.portrait .rr-room.review:not(.playing) > .game-table ~ .side-panel, .edit-col + .edit-col { grid-area: 2 / 2; }
+.portrait .rr-room.review:not(.playing) > .side-panel:first-child { grid-area: 2 / 1; }
+.portrait .rr-room.review:not(.playing) > .game-table ~ .side-panel { grid-area: 2 / 2; }
 .portrait .rr-room.review > .game-table { border-radius: 10px 10px 0 0; }
-.portrait .rr-room.review > .side-panel, .edit-col,
+.portrait .rr-room.review > .side-panel,
 .portrait .playing .side-col > :first-child, .portrait .playing .controls > :first-child, .portrait .playing .side-foot { border-top: 0; border-radius: 0; }
-.portrait .rr-room.review > .side-panel:first-child, .portrait .playing .controls > :first-child, .edit-col:has(+ .edit-col) { border-right: 0; }
+.portrait .rr-room.review > .side-panel:first-child, .portrait .playing .controls > :first-child { border-right: 0; }
 .portrait .playing .side-col > :first-child, .portrait .playing .controls > :first-child { border-bottom: 0; }
 .portrait .rr-room.review.playing > .defence, .portrait .playing .side-foot { border-top: 1px solid var(--border); }
-.portrait .rr-room.review > .side-panel:first-child, .edit-col:has(+ .edit-col) { border-bottom-left-radius: 10px; }
-.portrait .rr-room.review > .game-table ~ .side-panel, .portrait .playing .side-foot, .edit-col + .edit-col { border-bottom-right-radius: 10px; }
+.portrait .rr-room.review > .side-panel:first-child { border-bottom-left-radius: 10px; }
+.portrait .rr-room.review > .game-table ~ .side-panel, .portrait .playing .side-foot { border-bottom-right-radius: 10px; }
 .portrait .playing .side-col, .portrait .playing .controls { display: contents; }
 .portrait .playing > .defence { grid-area: 3 / 1 / 5 / 2; }
 .portrait .playing .side-col > :first-child { grid-area: 2 / 2 / 4 / 3; }
@@ -1012,65 +1012,41 @@ button.center-meta:hover .left { color: var(--text); }
 .page-home .card-panel { position: relative; }
 
 /* ---------- the editor: the review room's grid, the palette on the left, the edit on the right ---------- */
-/* The palette as the defence table stands: a head the game pane header's height naming the columns, then fourteen
-   rows a line each, unruled, the tiles on the first ten in four columns. */
-.rr-room.editor .palette { padding: 0; }
-/* One grid for the column: the palette's four tracks, which the seats' lines share, each button naming its seat. */
-.palette-head, .palette-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 6px; padding: 0 12px; }
-.palette-head {
-  height: var(--line); align-items: end; padding-bottom: 7px; border-bottom: 1px solid var(--border);
-  font-size: var(--type-label-size); font-weight: var(--type-label-weight); color: var(--text-secondary);
-}
-.palette-row { height: var(--line); align-items: center; margin: 0 12px; padding: 0; }
-.palette-tiles {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: var(--line); column-gap: 6px; align-items: center;
-  margin: 0 12px;
-}
+/* The palette stands on the panel's fifteen lines: its name, ten lines of tiles in four columns, four of keys. */
+.rr-room.editor .palette { padding: 0 12px; }
+/* One grid for every line of keys and tiles: four tracks, a key its own cell. */
+.palette-row, .palette-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: var(--line); column-gap: 6px; align-items: center; }
 /* A palette tile takes its whole cell, a button's size: the tile, its count and the space around them all pick it. */
 .palette-cell { align-items: center; gap: 4px; justify-self: stretch; height: var(--side-btn); border-radius: 6px; }
 .palette-cell:hover:not(:disabled) { background: var(--bg-page); }
 .palette-cell small { font-size: var(--type-small-size); font-weight: var(--type-small-weight); color: var(--text-secondary); white-space: nowrap; }
 .palette-cell:disabled { cursor: default; opacity: var(--opacity-dim); }
-/* The palette's two keys, in its empty cells: as tall as a tile with its margin, the cell's width. */
-.palette-tiles .action-btn.palette-key { height: var(--side-btn); min-width: 0; padding: 0; }
-/* The shortcuts' mark at the head line's right end, as the column's name stands at its left; its tip opens below it,
-   the column's width, over the palette. */
-.side-panel.palette { overflow: visible; }
-.palette-row .palette-help { margin: auto; }
-.action-head .palette-help { grid-column: 4; justify-self: end; margin: auto 0; }
-.palette-help .nav-help-tip { left: auto; right: 0; top: calc(100% + 8px); bottom: auto; width: 252px; }
-.palette-help .nav-help-row span { white-space: normal; }
-/* The declarations on the palette's last four lines: the palette's four columns, each button its cell, as tall as the
-   review's controls and the live table's calls; a shape of a call is the tiles it takes, as a call button draws them. */
-.palette-row.action-row { column-gap: 6px; }
-.action-row .action-btn { height: var(--side-btn); min-width: 0; padding: 0 4px; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
-/* A seat's word and its declaration; where a language's words do not fit one line, two. */
-.seat-row .action-btn { padding: 0; white-space: normal; word-break: keep-all; line-height: 1.15; text-align: center; }
-.action-row .mini { display: flex; align-items: flex-end; }
-.action-row .mini .t + .t { margin-left: -1px; }
-/* The column's name on its head line, as the right column's block names itself. */
-.action-head .palette-title { grid-column: 1; height: auto; border: 0; white-space: nowrap; }
-/* A way of a call, drawn as the meld it makes, takes two of the palette's cells. */
-.action-row .action-btn.action-way { grid-column: span 2; }
-/* The head line: Back one where the suits' names stood, the head's height, its rule below. */
-.palette-row.action-head { height: var(--line); margin: 0 12px; }
-/* Four rules cross the side columns from edge to edge: under each column's head, and above the seats' lines, which
-   set the calls apart from the tiles on the left and the scores apart from the round on the right. They are drawn over
-   the lines' own height, so nothing moves. */
-.palette-row.action-head, .edit-panel .edit-title, .palette-actions, .edit-panel .edit-section { position: relative; }
-.palette-row.action-head::after, .edit-panel .edit-title::after, .palette-actions::before, .edit-panel .edit-section::before {
+/* A key's label too long for one line takes two, broken where its string marks. */
+.palette-row .action-btn {
+  height: var(--side-btn); min-width: 0; padding: 0; white-space: normal; word-break: keep-all; line-height: 1.15; text-align: center;
+}
+/* The ways of a call, each drawn as the meld it makes, two columns to a way. */
+.palette-row.way-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.palette-row .action-way { display: flex; align-items: center; justify-content: center; }
+.action-way .mini { display: flex; align-items: flex-end; }
+.action-way .mini .t + .t { margin-left: -1px; }
+/* The shortcuts' mark, in the cell the review room keeps its own in; its tip opens above it, the column's width. */
+.edit-help .nav-help-tip { left: auto; right: 0; width: 252px; }
+.edit-help .nav-help-row span { white-space: normal; }
+/* Four rules cross the side columns from edge to edge: under each column's name, over the palette's keys and over the
+   scores. They are drawn over the lines' own height, so nothing moves. */
+.edit-title, .palette-keys, .edit-panel .edit-section { position: relative; }
+.edit-title::after, .palette-keys::before, .edit-panel .edit-section::before {
   content: ''; position: absolute; left: -12px; right: -12px; height: 1px; background: var(--border); pointer-events: none;
 }
-.palette-row.action-head::after, .edit-panel .edit-title::after { bottom: 0; }
-.palette-actions::before { top: 0; left: 0; right: 0; }
+.edit-title::after { bottom: 0; }
 /* The editor's columns keep the 11 px their lines leave at their blocks' edges: on the left 3 under the head, 3 on each
-   side of the rule over the seats' lines (level with the right column's over its controls) and 2 under them; on the
-   right 3 under the head, 3 on each side of the rule over the scores, as on the left, and 3 over the status, the rest as
-   the review's right column keeps it. */
-.editor .palette-tiles { margin-top: 3px; }
-.editor .palette-actions { padding-top: 6px; }
-.editor .palette-actions::before { top: 3px; }
-.editor .edit-panel .edit-title { margin-bottom: 3px; }
+   side of the rule over the keys (level with the right column's over its controls) and 2 under them; on the right 3
+   under the head, 3 on each side of the rule over the scores, as on the left, and 3 over the status, the rest as the
+   review's right column keeps it. */
+.edit-title { margin-bottom: 3px; }
+.palette-keys { padding-top: 6px; }
+.palette-keys::before { top: 3px; }
 .editor .edit-panel .edit-section { margin-top: 6px; }
 .editor .edit-panel .edit-section::before { top: -3px; }
 .action-who { font-size: var(--type-label-size); font-weight: var(--type-label-weight); color: var(--text-secondary); white-space: nowrap; }
@@ -1113,8 +1089,8 @@ button.center-meta:hover .left { color: var(--text); }
 .edit-score:focus-within { border-color: var(--done); }
 .edit-score span { font-size: var(--type-label-size); font-weight: var(--type-label-weight); color: var(--text-secondary); }
 .edit-value:focus-visible { outline: none; border-color: var(--done); }
-/* A track's button wraps where a language's words do not fit one line, at a phrase where the language marks none. */
-.nav.edit-controls > .action-btn { white-space: normal; line-height: 1.15; overflow-wrap: anywhere; }
+/* A track's button wraps where a language's words do not fit one line, at the end of a word its string marks. */
+.nav.edit-controls > .action-btn { white-space: normal; word-break: keep-all; line-height: 1.15; overflow-wrap: anywhere; }
 .edit-status { align-items: center; }
 /* Analyse while its analysis runs: the plain button Edit is sweeps over it from the left at an even pace, its label
    turning with it, so the answer comes as the sweep ends. */
@@ -1133,22 +1109,53 @@ button.center-meta:hover .left { color: var(--text); }
 .edit-conflict { margin: 0; color: var(--bad); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 
 /* ---------- the portrait editor: the review room's places ---------- */
-/* Under a portrait table two panels stand side by side, each a column wide and ruled in three. A line at the top:
-   the status on the left, the switch between the tabs filling the right. Then the open tab, a half in each: the
-   palette's ten lines, six and four, or the round's fields beside its scores. Last, on the left the palette's two
-   lines of declarations (the eight a moment allows) and on the right the controls' four, which no tab moves. */
-.edit-col { grid-row: 2; display: flex; flex-direction: column; min-width: 0; }
-.edit-strip { flex: none; height: var(--line); display: flex; flex-direction: column; justify-content: center; padding: 0 12px; border-bottom: 1px solid var(--border); }
-.edit-strip > .player-switch { display: grid; }
-.edit-strip > p { line-height: 14px; }
-.edit-half { flex: 1; min-height: 0; display: grid; align-content: start; padding: 3px 12px; }
-.edit-half > .palette-tiles { margin: 0; }
-.edit-calls { flex: none; padding: 3.5px 0; border-top: 1px solid var(--border); }
-.editor .edit-calls > .palette-actions { padding-top: 0; }
-.edit-calls > .palette-actions::before { content: none; }
-/* A way of a call among three to a line: a third of the line each. */
-.palette-row.way-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.way-row .action-btn.action-way { grid-column: auto; padding: 0; }
+/* Under a portrait table six lines of 64 px in two columns, a finger's size: the desktop's 45 px lines and everything
+   on them at 64 / 45. The table's head is one more such line. */
+.portrait .rr-room.editor:not(.playing) { --line: 64px; --side-btn: 54px; }
+.portrait .rr-room.editor:not(.playing) > .game-table { height: auto; }
+.portrait .editor:not(.playing) :is(.game-pane-header, .table-status, .edit-lines) {
+  --type-body-size: 21.33px; --type-strong-size: 21.33px; --type-small-size: 18.49px; --type-small-strong-size: 18.49px; --type-label-size: 15.64px;
+}
+.edit-lines {
+  grid-area: 2 / 1 / 3 / 3; position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: var(--line);
+  padding: 5px 0; background: var(--bg-panel); border: 1px solid var(--border); border-top: 0; border-radius: 0 0 10px 10px;
+}
+/* The rule between the columns stands on the screen's middle; the one across parts the open tab's keys from the
+   lines above them, or the scores from the round's fields. */
+.edit-lines::before, .edit-lines::after { content: ''; position: absolute; background: var(--border); pointer-events: none; }
+.edit-lines::before { left: calc(50% - 0.5px); top: 0; bottom: 0; width: 1px; }
+.edit-lines::after { right: 0; height: 1px; }
+.edit-lines.position::after { left: 50%; top: calc(5px + 3 * var(--line)); }
+.edit-lines.round::after { left: 0; top: calc(5px + 4 * var(--line)); }
+.edit-lines > .palette-row, .edit-lines > .side-foot, .edit-lines > .palette-actions, .edit-tabs { grid-column: 2; padding: 0 12px; }
+.edit-tabs { grid-row: 1; display: grid; align-items: center; }
+.edit-tabs > .player-switch { display: grid; }
+.edit-tabs .player-switch > button { height: 40px; padding: 0; }
+.edit-lines > .palette-row { grid-row: 2; }
+.edit-lines > .side-foot { grid-row: 3; border: 0; }
+.edit-lines > .side-foot .nav { grid-template-rows: var(--line); }
+.edit-lines > .palette-actions { grid-row: 4 / 7; }
+.palette-pad { grid-area: 1 / 1 / 7 / 2; }
+.edit-fields { grid-area: 1 / 1 / 5 / 2; padding: 0 12px; }
+.edit-scores { grid-area: 5 / 1 / 7 / 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.edit-scores > .edit-line { padding: 0 12px; }
+.edit-lines .edit-step svg { width: 14px; height: 11px; }
+.edit-lines .t.cm { --w: 27px; --h: 35px; }
+.edit-lines .t.cm.side { --w: 36px; --h: 27px; }
+/* The pad's tiles are the hand's, each overlapping the last by its edge, the two squares apart by a key's gap. */
+.palette-pad { padding-left: 12px; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.pad-row { display: grid; grid-template-columns: repeat(7, 41px); height: var(--line); align-items: center; }
+.pad-tile { position: relative; height: var(--line); display: flex; align-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.pad-tile:nth-child(n + 4) { left: 6.5px; }
+.pad-tile[aria-disabled] { cursor: default; }
+.pad-tile.held { z-index: 3; }
+.pad-tile.held > .t { transform: translateY(-8px); }
+.held-tile { position: absolute; left: 21px; bottom: calc(100% + 4px); transform: translateX(-50%); pointer-events: none; }
+.t.held { --w: 84px; --h: 112px; border-radius: 4px; box-shadow: var(--shadow-panel); }
+.t.ghost img { opacity: 0.5; }
+/* The status between the rivers and the hand, where a live game's calls stand. */
+.table-status { position: absolute; left: 53px; right: 53px; bottom: 67px; height: 64px; display: grid; place-content: center; text-align: center; pointer-events: none; }
+.table-status > p { line-height: 1.08; }
 
 /* The title of a block on a card (Play's Tenhou private room block, each part of the desktop's settings), over fields
    and rows in body. */

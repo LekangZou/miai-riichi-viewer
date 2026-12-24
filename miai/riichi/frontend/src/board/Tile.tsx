@@ -63,7 +63,7 @@ export function TileShelf(): JSX.Element {
   );
 }
 
-export type TileSize = 'tb' | 'hd' | 'cm' | 'sm';
+export type TileSize = 'held' | 'hd' | 'tb' | 'cm' | 'sm';
 
 interface TileProps {
   /** MJAI tile name; omitted for a face-down tile; empty for a tile still to be chosen (the editor's), drawn as a

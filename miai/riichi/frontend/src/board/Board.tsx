@@ -121,9 +121,15 @@ export interface BoardEdit {
   /** A seat's meld by its place among the seat's melds. */
   meld?: (seat: number, index: number) => string;
   onMeld?: (seat: number, index: number) => void;
+  /** The palette's tile under the finger, shown in the framed place until it is let go. */
+  held: string | null;
   /** What a river tile's right click and double click do, shown under the pointer. */
   riverHint?: string;
 }
+
+/** An editor's place as drawn: its own tile, or in the frame the one under the finger. */
+const placed = (edit: BoardEdit | undefined, name: string, marks: string) => (
+  edit?.held && /\bediting\b/.test(marks) ? { name: edit.held, cls: `${marks} ghost` } : { name, cls: marks });
 
 /** An editor's place takes no focus from a press: the frame is its one mark, so no focus ring stands beside it. */
 const keepFocus = (e: React.MouseEvent) => e.preventDefault();
@@ -314,7 +320,8 @@ export function Board(props: BoardProps): JSX.Element {
   const callers = st.kind === 'declare' ? st.declared : st.actor === null ? [] : [st.actor];
   const edit = props.edit;
   const doraRow = [0, 1, 2, 3, 4].map(i => {
-    const tile = <Tile key={i} name={st.doras[i]} size="cm" cls={[props.believed?.doras[i] ? 'believed' : '', edit ? edit.dora(i) : ''].join(' ').trim()} />;
+    const place = placed(edit, st.doras[i], edit ? edit.dora(i) : '');
+    const tile = <Tile key={i} name={place.name} size="cm" cls={[props.believed?.doras[i] ? 'believed' : '', place.cls].join(' ').trim()} />;
     return edit && i < st.doras.length
       ? <button type="button" className="edit-tile" key={i} onMouseDown={keepFocus} onClick={() => edit.onDora(i)}>{tile}</button>
       : tile;
@@ -351,9 +358,10 @@ export function Board(props: BoardProps): JSX.Element {
                 {rows.map((row, r) => (
                   <div className="river-row" key={r}>
                     {row.map((tile, j) => {
-                      const face = <Tile key={j} name={tile.pai} size="tb" side={tile.riichi}
+                      const place = placed(edit, tile.pai, edit ? edit.river(tile.at) : '');
+                      const face = <Tile key={j} name={place.name} size="tb" side={tile.riichi}
                         cls={[tile.called ? 'dim' : '', tile.tsumogiri ? 'tsumogiri' : '', r * 6 + j === latest ? 'latest' : '',
-                          edit ? edit.river(tile.at) : ''].join(' ')} />;
+                          place.cls].join(' ')} />;
                       if (edit) {
                         return <button type="button" className="edit-tile" key={j} title={edit.riverHint} onMouseDown={keepFocus} onClick={() => edit.onRiver(tile.at)}
                           onDoubleClick={() => edit.onRiverJump?.(tile.at)}
@@ -426,11 +434,12 @@ export function Board(props: BoardProps): JSX.Element {
             const bars = compared && !slot.gap && nth === 0 ? oddsOn(matches) : undefined;
             const fills = bars !== undefined && (discard !== undefined || bars.some(bar => bar.p > 0))
               ? bars : slot.p === undefined ? undefined : [{ current: true, p: slot.p }];
+            const place = placed(edit, slot.name, edit && !slot.gap ? edit.hand(slot.name, slot.drawn, nth) : '');
             const face = slot.gap
               ? <span className="t hd gap" aria-hidden="true" />
-              : <Tile name={slot.name} size="hd" bars={fills}
+              : <Tile name={place.name} size="hd" bars={fills}
                 cls={[slot.pick ? 'pick' : '', slot.drawn && props.believed?.drawn ? 'believed' : '',
-                  edit && !slot.gap ? edit.hand(slot.name, slot.drawn, nth) : ''].join(' ').trim()} />;
+                  place.cls].join(' ').trim()} />;
             const option = slot.option;
             const content = <>{discard !== undefined && !liftedByCall && <OddsTip option={discard} pick={shown[0]} />}{face}</>;
             const enter = () => props.onHover?.({ key: slot.name, slot: i });
