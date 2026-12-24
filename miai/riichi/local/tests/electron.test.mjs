@@ -278,6 +278,13 @@ test('takeover opponents and tenpai at a three-player draw follow the review siz
   assert.equal(await page.locator('.settle.draw .settle-head b').innerText(), 'All tenpai');
 });
 
+test('a live table leaves its sounds to Settings', { timeout: 30000 }, async t => {
+  const { page } = await openTestReview(t);
+  await page.goto(new URL('/p/AB12CD', page.url()).href);
+  await page.waitForSelector('.rr-room.live .game-pane-header');
+  assert.equal(await page.locator('.header-right button').count(), 0);
+});
+
 test('the editor keeps the original in the open tab and shares only seat labels', { timeout: 30000 }, async t => {
   const { page } = await openTestReview(t);
   const source = '0123456789abcdef0123';
