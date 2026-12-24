@@ -2,6 +2,13 @@
 title: Changelog
 ---
 
+## 2026-12-24 — On a phone
+
+- Live tables now fill a phone held upright, and tiles and buttons are larger there on the table, in reviews and in the editor.
+- At a live table on a phone, press a tile or a button to see it enlarged, slide to change it, and let go to choose it. Let go elsewhere to choose nothing.
+- A review on a phone shows attack and defence together, for Miai's choice and the move played. Tap another tile to see its chances.
+- The position editor has one key for riichi and one for chi, and draws each way to call as the whole meld.
+
 ## 2026-12-23 — Sounds at the table
 
 - Live tables have sounds: the deal, every draw and discard, a call or win on offer, calls, wins and their yaku. They start silent: press the speaker at the table's top right and turn the volume up.
