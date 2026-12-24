@@ -34,6 +34,7 @@ import {
 import { Board } from '../board/Board';
 import type { LivePlay } from '../board/Board';
 import { findTable, leaveRoom, reviewRoom, roomLog } from '../api';
+import { desktop } from '../desktop';
 import { leaveHeldTables } from '../board/heldTables';
 import { NewTabMark } from '../newTab';
 import { strings } from '../i18n';
@@ -392,7 +393,8 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
       <div className="game-table">
         <GamePaneHeader brand={t.brand} connected={props.connected} onHome={props.onHome}
           links={view ? [{ value: view.single ? t.singleHand : view.east ? t.eastOnly : t.hanchan }] : []}
-          right={(
+          // The desktop app sets its sounds in Settings.
+          right={desktop ? undefined : (
             <button type="button" className="sound-button" aria-pressed={soundsOpen} aria-label={t.sounds} title={t.sounds}
               onClick={() => setSoundsOpen(open => !open)}><SoundIcon muted={muted} /></button>
           )} />
