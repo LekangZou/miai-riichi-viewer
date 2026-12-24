@@ -88,7 +88,9 @@ export function useOddsVisibility(initial?: boolean): [boolean, (on: boolean) =>
 }
 
 export function AnalysisPanel(props: {
-  side: AnalysisSide; rows: AnalysisRow[]; count: number; enabled: boolean; peeking: boolean; onShown: (on: boolean) => void;
+  side: AnalysisSide; rows: AnalysisRow[]; count: number;
+  /** Its head column last, on the room's outer edge. */
+  mirrored: boolean; enabled: boolean; peeking: boolean; onShown: (on: boolean) => void;
   hover: ReviewHover | null; onHover: (hover: ReviewHover | null) => void; onPoint: (pointed: { index: number | null } | null) => void;
   pointed: { side: AnalysisSide; index: number | null } | null; onZoom: (group: ZoomGroup | null) => void;
   /** Per column, whether anyone sits there: a three-player table leaves one defence column blank. */
@@ -101,7 +103,7 @@ export function AnalysisPanel(props: {
   const visible = shownRows(rows, props.count, props.hover?.key);
   const labels = attack ? [t.riichi, t.dama, t.called] : [t.previousSeat, t.oppositeSeat, t.nextSeat];
   const titles = attack ? [t.winRiichi, t.winDama, t.winCalled] : [t.dealPrevious, t.dealOpposite, t.dealNext];
-  const cells = (head: React.ReactNode, groups: React.ReactNode) => attack ? <>{groups}{head}</> : <>{head}{groups}</>;
+  const cells = (head: React.ReactNode, groups: React.ReactNode) => props.mirrored ? <>{groups}{head}</> : <>{head}{groups}</>;
   const leave = () => { props.onHover(null); props.onPoint(null); };
   // The panel names its own zoom, from its own rows: a panel that fails to draw names none, and its failure stays its own.
   // The zoom is one value while the rows, the pointed move and the pointer's place are what they were, so naming it
@@ -114,7 +116,7 @@ export function AnalysisPanel(props: {
     return () => onZoom(null);
   }, [zoom, onZoom]);
   return (
-    <aside className={`side-panel ${side}${shown ? '' : ' covered'}`} aria-label={t[side]} onMouseEnter={() => props.onPoint({ index: null })} onMouseLeave={leave}>
+    <aside className={`side-panel ${side}${props.mirrored ? ' mirrored' : ''}${shown ? '' : ' covered'}`} aria-label={t[side]} onMouseEnter={() => props.onPoint({ index: null })} onMouseLeave={leave}>
       <div className={`side-body od ${attack ? 'good' : 'bad'}`}>
         <table className="od-table">
           <colgroup>{cells(<col className="tile" />, <><col /><col /><col /></>)}</colgroup>
@@ -155,8 +157,9 @@ export function AnalysisPanel(props: {
   );
 }
 
-/** A sibling of the cards, positioned in room coordinates so their overflow never clips it. It opens within its panel, away from its row. */
-export function AnalysisZoom(props: { group: ZoomGroup | null }): JSX.Element {
+/** A sibling of the cards, positioned in room coordinates so their overflow never clips it. It opens within its panel,
+ *  away from its row; a phone's has a place of its own, over the keys (styles.css). */
+export function AnalysisZoom(props: { group: ZoomGroup | null; portrait: boolean }): JSX.Element {
   const t = useStrings(strings);
   const box = React.useRef<HTMLDivElement>(null);
   const last = React.useRef<ZoomGroup | null>(null);
@@ -166,6 +169,11 @@ export function AnalysisZoom(props: { group: ZoomGroup | null }): JSX.Element {
   React.useLayoutEffect(() => {
     const el = box.current;
     if (props.group === null || el === null) { setOpen(false); return undefined; }
+    setOpen(true);
+    if (props.portrait) {
+      Object.assign(el.style, { left: '', top: '' });
+      return undefined;
+    }
     const parent = el.parentElement!;
     const { side, row: { key }, within } = props.group;
     const line = [...parent.querySelectorAll<HTMLElement>(`.side-panel.${side} tr.row`)].find(tr => tr.dataset.row === key)!;
@@ -181,9 +189,8 @@ export function AnalysisZoom(props: { group: ZoomGroup | null }): JSX.Element {
     // Every zoom sits in the middle of its panel's width.
     const left = (from + to) / 2;
     // It stays over its panel, for the table's discards, and opens away from the row it speaks of: down from the upper
-    // half and up from the lower, so that row stays in sight. Where the canvas ends too soon on that side (a short
-    // portrait panel, a tall zoom over a low row) it opens on the other, and where neither side holds it, it stays
-    // within the canvas and covers what it must.
+    // half and up from the lower, so that row stays in sight. Where the canvas ends too soon on that side it opens
+    // on the other, and where neither side holds it, it stays within the canvas and covers what it must.
     const below = (row.bottom - room.top) / scale + ZOOM_GAP;
     const above = (row.top - room.top) / scale - ZOOM_GAP - el.offsetHeight;
     const upperHalf = row.top + row.height / 2 < panel.top + panel.height / 2;
@@ -192,8 +199,8 @@ export function AnalysisZoom(props: { group: ZoomGroup | null }): JSX.Element {
     const down = within && fitsBelow && (upperHalf || !fitsAbove);
     const top = !within ? ((foot.top + foot.bottom) / 2 - room.top) / scale - el.offsetHeight / 2 : down ? below : Math.max(0, Math.min(parent.clientHeight - el.offsetHeight, above));
     Object.assign(el.style, { left: `${left}px`, top: `${top}px` });
-    setOpen(true);
-  }, [props.group]);
+    return undefined;
+  }, [props.group, props.portrait]);
   const attack = group?.side === 'attack';
   const titles = attack ? [t.winRiichi, t.winDama, t.winCalled] : [t.dealPrevious, t.dealOpposite, t.dealNext];
   // A whole row sums its three groups by size: a tile's deal-ins to whomever, an option's wins however it wins.

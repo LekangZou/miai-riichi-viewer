@@ -14,40 +14,14 @@
 // The Initial Developer of the Original Code is nanomena.
 // All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 // Reserved.
+/** The rows of each analysis panel: beside the table the attack's best and every tile the hand can hold, under a phone's
+ *  Miai's choice and the played one. */
 export const ATTACK_ROWS = 8;
 export const DEFENCE_ROWS = 14;
-const MIN_ROWS = 3;
-const TABLE = 688;
-const EDGES = 8 * 2;
-const LINE = 45;
-const NAV = 4 * LINE + 8; // four button lines, padding and rule
-// Under a portrait table the panels stand against it and against each other, a column a box, ruled where two meet.
-// Both columns keep one grid of lines from the table down, so their rules meet across the rule between them: the card
-// is two lines with the rule under it, the attack panel a whole count of lines and the 6px it keeps under its last
-// row's rule, as on the desktop, the controls last.
-const BELOW_TABLE = EDGES + TABLE;
-const RULE = 1;
-const FOOT = NAV + RULE; // the controls and the column's own edge
-const PORTRAIT_CARD = 2 * LINE - RULE;
-const ATTACK_FOOT = 6;
-const attackLines = (height: number) => Math.floor((height - BELOW_TABLE - ATTACK_FOOT - FOOT) / LINE);
+export const PORTRAIT_ROWS = 2;
 
-export const REVIEW_PORTRAIT = { minHeight: BELOW_TABLE + (MIN_ROWS + 1) * LINE + ATTACK_FOOT + FOOT, step: LINE };
-export const portraitReviewTracks = (height: number) => `${TABLE}px ${PORTRAIT_CARD}px ${attackLines(height) * LINE + ATTACK_FOOT - PORTRAIT_CARD}px ${FOOT}px`;
-
-// A portrait editor's two columns are each ruled in three: a line (the status, the tabs' switch); the open tab's half,
-// six of the palette's ten lines on the left and four on the right; then two lines of declarations on the left and
-// the controls' four on the right. Nine lines each. The column is as tall as the review's own tracks under the table
-// for five lines, so the analysis of a position keeps the controls where the editor has them.
-export const PALETTE_LINES = 10;
-export const PALETTE_SPLIT = 6;
-const COLUMN = (1 + PALETTE_LINES - PALETTE_SPLIT) * LINE + ATTACK_FOOT + FOOT; // the first line holds its own rule; 3 over the palette's first line and under its last
-export const EDITOR_PORTRAIT = { height: BELOW_TABLE + COLUMN };
-export const portraitEditorTracks = `${TABLE}px ${COLUMN}px`;
-
-export function roomRows(layout: { height: number; portrait: boolean }) {
-  if (!layout.portrait) return { attack: ATTACK_ROWS, defence: DEFENCE_ROWS };
-  const lines = attackLines(layout.height);
-  // The first line is the panel head. The defence panel stands under the card, beside the controls too, less the rule over it and its own edge.
-  return { attack: lines - 1, defence: Math.floor((lines * LINE + ATTACK_FOOT + FOOT - PORTRAIT_CARD - 2 * RULE) / LINE) - 1 };
-}
+/** A phone's canvases, 656 wide (styles.css: `.portrait`). The review room and the editor are one height, the table over six
+ *  lines of 64 px, as wide as the window where it is 390 by 694 or taller for its width. The live table is as tall as the
+ *  window, and no less than its head, the table and one line of switches. */
+export const REVIEW_PORTRAIT = { height: 1170 };
+export const LIVE_PORTRAIT = { minHeight: 861, step: 1 };

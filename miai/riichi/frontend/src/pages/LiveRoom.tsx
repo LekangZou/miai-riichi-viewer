@@ -31,8 +31,8 @@ import {
   useStrings,
   useTableShown,
 } from '@miai/ui';
-import { Board } from '../board/Board';
-import type { LivePlay } from '../board/Board';
+import { Board, TableButtons } from '../board/Board';
+import type { LivePlay, TableButton } from '../board/Board';
 import { findTable, leaveRoom, reviewRoom, roomLog } from '../api';
 import { desktop } from '../desktop';
 import { leaveHeldTables } from '../board/heldTables';
@@ -44,6 +44,7 @@ import type { MoveRefusal, PageMessage, ServerMessage } from '../generated/contr
 import { playMemory } from '../board/playMemory';
 import { replay } from '../board/replay';
 import type { MjaiEvent } from '../review/review';
+import { LIVE_PORTRAIT } from '../review/roomLayout';
 import { DrawPanel, FinalPanel, NagashiPanel, WinPanel } from '../board/Settlement';
 import { useTilesReady } from '../board/Tile';
 import type { SoundHost } from '../sounds/host';
@@ -69,7 +70,8 @@ interface LiveRoomProps {
   navigate: (path: string) => void;
 }
 
-/** The live table: the viewer against Miai, on the review room's table in one wood pane. */
+/** The live table: the viewer against Miai, on the review room's table in one wood pane. A phone's stands over one line
+ *  of switches. */
 export default function LiveRoom(props: LiveRoomProps): JSX.Element {
   const t = useStrings(strings);
   const playerErrorText = usePlayerErrorText();
@@ -125,9 +127,9 @@ export default function LiveRoom(props: LiveRoomProps): JSX.Element {
   } else if (connection.link.status === 'gone') message = { text: playerErrorText(connection.link.code), home: true };
   else if (view === null || !tilesReady) message = { text: t.joining, home: false };
   return (
-    <CanvasFrame portrait="none">
-      <LiveTable code={props.code} sounds={props.sounds} view={message === null ? view : null} message={message} connected={connection.connected} connection={connection.opens} operation={connection.move} onHome={home} actions={actions}
-        refusal={refusal} />
+    <CanvasFrame portrait={LIVE_PORTRAIT}>
+      {layout => <LiveTable portrait={layout.portrait} code={props.code} sounds={props.sounds} view={message === null ? view : null} message={message} connected={connection.connected} connection={connection.opens} operation={connection.move} onHome={home} actions={actions}
+        refusal={refusal} />}
     </CanvasFrame>
   );
 }
@@ -150,6 +152,8 @@ export interface LiveActions {
 }
 
 interface LiveTableProps {
+  /** On a phone held upright. */
+  portrait: boolean;
   code: string | null;
   sounds: SoundHost;
   view: LiveView | null;
@@ -346,7 +350,7 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
         {/* A board that fails to draw leaves the note in its place. Its tiles and calls go with it, so no move is chosen by
             hand until it draws again at the next step or offer; the switches' own picks, the frames and the buttons run on. */}
         <PanelBoundary name="board" shows={`${at}:${decisionKey}`}>
-          <Board state={st} viewer={view.seat} names={names} decision={null} models={[]} open={false}
+          <Board portrait={props.portrait} state={st} viewer={view.seat} names={names} decision={null} models={[]} open={false}
             live={{
               options, onPick: pick => send({ pick }), riichiDiscards: options.length > 0 ? view.riichi_discards : NO_OPTIONS,
               arming, onArm: on => setRiichiAt(on ? { turn: view.turn, connection: props.connection } : null),
@@ -359,12 +363,12 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
         {framed && st.kind === 'nagashi' && <PanelBoundary name="nagashi panel" shows={at}><NagashiPanel review={record} state={st} viewer={view.seat} /></PanelBoundary>}
         {framed && st.kind === 'final' && <PanelBoundary name="final panel" shows={at}><FinalPanel review={record} state={st} viewer={view.seat} /></PanelBoundary>}
         {ending && shown <= last && (shown < last || view.waiting) && (
-          <SlotButtons note={refused} buttons={[{ label: t.nextHand, primary: true, onClick: goOn }]} />
+          <SlotButtons portrait={props.portrait} note={refused} buttons={[{ key: 'next', label: t.nextHand, primary: true, onClick: goOn }]} />
         )}
         {st.kind === 'final' && (
-          <SlotButtons note={failure} buttons={[
+          <SlotButtons portrait={props.portrait} note={failure} buttons={[
             // The game's rounds, kept for good at their own address, open in a new tab.
-            { label: <><span>{t.openLog}</span><NewTabMark /></>, primary: false, disabled: kept === null, onClick: () => {
+            { key: 'log', label: <><span>{t.openLog}</span><NewTabMark /></>, primary: false, disabled: kept === null, onClick: () => {
               setFailure(null);
               if (kept !== null && 'id' in kept) window.open(`/log/${kept.id}`, '_blank', 'noopener');
               else if (kept !== null) {
@@ -373,11 +377,11 @@ export function LiveTable(props: LiveTableProps): JSX.Element {
                 setAsks(count => count + 1);
               }
             } },
-            { label: busy ? t.sending : t.reviewGame, primary: false, disabled: busy, onClick: () => {
+            { key: 'review', label: busy ? t.sending : t.reviewGame, primary: false, disabled: busy, onClick: () => {
               setBusy(true);
               void run(actions.review, () => undefined).finally(() => setBusy(false));
             } },
-            { label: t.playAgain, primary: true, onClick: actions.playAgain },
+            { key: 'again', label: t.playAgain, primary: true, onClick: actions.playAgain },
           ]} />
         )}
       </div>
@@ -448,23 +452,8 @@ function Message(props: { text: string; action?: { label: string; onClick: () =>
 /** A hand's or the game's buttons, filled from the call block's lower right as the calls are: the main one (Next
  * hand, New game) in Skip's slot, where the player's main button stands, as the other games put theirs in the play
  * button's slot. They stay put while the frame is held away. */
-function SlotButtons(props: {
-  buttons: { label: React.ReactNode; primary: boolean; onClick: () => void; disabled?: boolean }[];
-  note?: string | null;
-}): JSX.Element {
-  return (
-    <div className="board board-overlay">
-      <div className="calls live">
-        {Array.from({ length: 10 - props.buttons.length }, (_, i) => <span key={i} />)}
-        {props.buttons.map((button, i) => (
-          // By place, not label: a label that changes (Sending) keeps its button and its focus.
-          <button type="button" key={`button-${i}`} disabled={button.disabled}
-            className={`action-btn${button.primary ? ' action-btn-primary' : ''}`} onClick={button.onClick}>
-            {button.label}
-          </button>
-        ))}
-      </div>
-      {props.note && <ErrorBubble text={props.note} above className="live-note" />}
-    </div>
-  );
+function SlotButtons(props: { portrait: boolean; buttons: TableButton[]; note: string | null }): JSX.Element {
+  // Named by what each does: a label that changes (Sending) keeps its button and its focus.
+  return <TableButtons portrait={props.portrait} of={null} buttons={props.buttons}
+    note={props.note && <ErrorBubble text={props.note} above className="live-note" />} />;
 }

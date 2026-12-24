@@ -23,7 +23,8 @@
 import React from 'react';
 import { AnalysisPanel, AnalysisZoom, useAnalysisVisibility, useOddsVisibility } from './AnalysisPanel';
 import type { AnalysisArea, AnalysisSide, ZoomGroup } from './AnalysisPanel';
-import { attackRows, defenceColumns, defenceRows } from './analysis';
+import { attackRows, choiceFirst, defenceColumns, defenceRows } from './analysis';
+import { ATTACK_ROWS, DEFENCE_ROWS, PORTRAIT_ROWS } from './roomLayout';
 import { openingSeat } from '../board/replay';
 import { Board } from '../board/Board';
 import type { BoardProps } from '../board/Board';
@@ -72,12 +73,16 @@ export function useDecisionView(initial: { analysis?: boolean; odds?: boolean; d
 }
 export type DecisionView = ReturnType<typeof useDecisionView>;
 
-/** The left panel: how likely each tile deals in, and to whom. */
-export function DefencePanel(props: { at: DecisionAt; ui: DecisionView; count: number }): JSX.Element {
-  const { at, ui } = props;
+/** How likely each tile deals in, and to whom: the left panel, the lower one on a phone. */
+export function DefencePanel(props: { at: DecisionAt; ui: DecisionView; portrait: boolean }): JSX.Element {
+  const { at, ui, portrait } = props;
+  const count = portrait ? PORTRAIT_ROWS : DEFENCE_ROWS;
   const columns = React.useMemo(() => defenceColumns(openingSeat(at.state, at.review.seat), at.state.players), [at]);
-  const rows = React.useMemo(() => defenceRows(at.tiles, at.decision, props.count, columns), [at, props.count, columns]);
-  return <AnalysisPanel side="defence" count={props.count} rows={rows} enabled={ui.shown.defence} peeking={ui.peeking === 'defence'} seated={columns.map(c => c !== null)}
+  const rows = React.useMemo(() => {
+    const ranked = defenceRows(at.tiles, at.decision, count, columns);
+    return portrait ? choiceFirst(ranked) : ranked;
+  }, [at, count, columns, portrait]);
+  return <AnalysisPanel side="defence" mirrored={false} count={count} rows={rows} enabled={ui.shown.defence} peeking={ui.peeking === 'defence'} seated={columns.map(c => c !== null)}
     onShown={on => ui.changeShown('defence', on)} hover={ui.hoverFor('defence')} onHover={ui.setHover}
     onPoint={pointed => ui.setPointed(pointed && { side: 'defence', ...pointed })}
     pointed={ui.pointed} onZoom={ui.setZoom.defence} />;
@@ -85,11 +90,15 @@ export function DefencePanel(props: { at: DecisionAt; ui: DecisionView; count: n
 
 const ALL_SEATED = [true, true, true];
 
-/** The right panel: Miai's moves and where each leads. */
-export function AttackPanel(props: { at: DecisionAt; ui: DecisionView; count: number }): JSX.Element {
-  const { at, ui } = props;
-  const rows = React.useMemo(() => attackRows(at.attack, props.count), [at, props.count]);
-  return <AnalysisPanel side="attack" count={props.count} rows={rows} enabled={ui.shown.attack} peeking={ui.peeking === 'attack'} seated={ALL_SEATED}
+/** Miai's moves and where each leads: the right panel, the upper one on a phone. */
+export function AttackPanel(props: { at: DecisionAt; ui: DecisionView; portrait: boolean }): JSX.Element {
+  const { at, ui, portrait } = props;
+  const count = portrait ? PORTRAIT_ROWS : ATTACK_ROWS;
+  const rows = React.useMemo(() => {
+    const ranked = attackRows(at.attack, count);
+    return portrait ? choiceFirst(ranked) : ranked;
+  }, [at, count, portrait]);
+  return <AnalysisPanel side="attack" mirrored={!portrait} count={count} rows={rows} enabled={ui.shown.attack} peeking={ui.peeking === 'attack'} seated={ALL_SEATED}
     onShown={on => ui.changeShown('attack', on)} hover={ui.hoverFor('attack')} onHover={ui.setHover}
     onPoint={pointed => ui.setPointed(pointed && { side: 'attack', ...pointed })}
     pointed={ui.pointed} onZoom={ui.setZoom.attack} />;
@@ -102,13 +111,13 @@ export function MiaiCard(props: { name: string; at: DecisionAt; ui: DecisionView
 
 /** The table at the step, its marks and its riichi to look into. A page adds what its table does besides. */
 export function DecisionBoard(props: { at: DecisionAt; ui: DecisionView; names: string[] }
-  & Pick<BoardProps, 'models' | 'open' | 'onRound' | 'onTurns' | 'onRiverJump'>): JSX.Element {
+  & Pick<BoardProps, 'portrait' | 'models' | 'open' | 'onRound' | 'onTurns' | 'onRiverJump'>): JSX.Element {
   const { at, ui, names, ...rest } = props;
   return <Board state={at.state} viewer={at.review.seat} names={names} decision={at.decision} odds={ui.odds}
     declaring={ui.declaring} onDeclaring={ui.setDeclaring} believed={at.believed} hover={ui.hoverFor('hands')} onHover={ui.setHover} {...rest} />;
 }
 
 /** The pointed move enlarged, as each panel that is on and drawn names it. */
-export function DecisionZoom(props: { ui: DecisionView }): JSX.Element {
-  return <><AnalysisZoom group={props.ui.zooms.defence} /><AnalysisZoom group={props.ui.zooms.attack} /></>;
+export function DecisionZoom(props: { ui: DecisionView; portrait: boolean }): JSX.Element {
+  return <>{(['defence', 'attack'] as const).map(side => <AnalysisZoom key={side} group={props.ui.zooms[side]} portrait={props.portrait} />)}</>;
 }

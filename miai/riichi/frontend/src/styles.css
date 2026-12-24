@@ -220,6 +220,26 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 /* ---------- the room: 280 | 640 | 280 ---------- */
 .rr-room :is(input, textarea) { user-select: text; }
 .rr-room { user-select: none; flex: 1; min-height: 0; display: grid; gap: 20px; grid-template-columns: 280px 640px 280px; }
+/* --u is one desktop pixel as large as its place draws it. On a phone what lies on the table is 10/9 of the desktop's,
+   the hand alone its own size; what stands around the table is 64/45, a line there being 64 px, a finger's, where the
+   desktop's is 45. The type goes with it, and doubles
+   on a key under a finger. */
+.rr-room { --u: 1px; }
+.portrait .rr-room .table-area { --u: calc(10px / 9); }
+.portrait .rr-room :is(.game-pane-header, .side-panel, .edit-lines, .od-zoom, .table-status, .table-switches, .calls.live, .live-note, .od-tip) { --u: calc(64px / 45); }
+.portrait .rr-room .held-key { --u: calc(128px / 45); }
+.portrait .rr-room :is(.table-area, .game-pane-header, .side-panel, .edit-lines, .od-zoom, .table-status, .table-switches, .calls.live, .held-key, .live-note, .od-tip) {
+  --type-body-size: calc(15 * var(--u)); --type-strong-size: calc(15 * var(--u)); --type-tag-size: calc(15 * var(--u));
+  --type-small-size: calc(13 * var(--u)); --type-small-strong-size: calc(13 * var(--u)); --type-label-size: calc(11 * var(--u));
+}
+.portrait .rr-room .table-area {
+  --type-title-size: calc(28 * var(--u)); --type-heading-size: calc(22 * var(--u)); --type-figure-size: calc(24 * var(--u));
+  --glyph-figure-size: calc(28 * var(--u)); --glyph-callout-size: calc(52 * var(--u)); --glyph-score-hundreds-size: calc(11 * var(--u));
+}
+.rr-room .hand-sort-switch { width: calc(28 * var(--u)); height: calc(16 * var(--u)); border-radius: calc(8 * var(--u)); }
+.rr-room .hand-sort-switch::after { top: calc(2 * var(--u)); left: calc(2 * var(--u)); width: calc(12 * var(--u)); height: calc(12 * var(--u)); }
+.rr-room input:checked + .hand-sort-switch::after { transform: translateX(calc(12 * var(--u))); }
+.rr-room .header-dot { width: calc(8 * var(--u)); height: calc(8 * var(--u)); }
 .game-table {
   height: 688px; background: var(--bg-table); border: 1px solid var(--border); border-radius: 10px;
   box-shadow: var(--shadow-panel); overflow: hidden; display: flex; flex-direction: column; min-width: 0;
@@ -234,6 +254,8 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
   display: grid; grid-auto-flow: column; grid-template-columns: calc(8px + 6px + 94px + 32px); grid-auto-columns: auto minmax(94px, max-content);
   column-gap: 6px; align-items: center;
 }
+/* A phone's three tracks hold the widest language's words and no more: with the switches they take the whole line. */
+.portrait .game-table > .game-pane-header .header-left { grid-template-columns: 166px; grid-auto-columns: auto minmax(78px, max-content); }
 .game-table > .game-pane-header .header-left > * { justify-self: start; white-space: nowrap; }
 /* Each "·" leads the text after it, 4px before it, since that text keeps its place; the track before takes the slack. */
 .game-table > .game-pane-header .header-sep { margin: 0 -2px 0 0; }
@@ -251,10 +273,7 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 .review-progress-fill { display: block; height: 100%; background: var(--live); transition: width 100ms linear; }
 .review-progress-fill.waiting { background: var(--wait); }
 
-.side-panel, .side-col,
-.portrait .playing .side-col > :first-child,
-.portrait .playing .controls > :first-child,
-.portrait .playing .side-foot, .edit-col {
+.side-panel, .side-col {
   background: var(--bg-panel); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-panel);
 }
 .side-panel {
@@ -288,16 +307,16 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 .dside.unknown { box-shadow: inset 0 0 0 var(--frame) var(--border-strong); }
 .dact-overridden { line-height: 18px; color: var(--text-secondary); white-space: normal; font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
 /* one height whether it shows a tile, a meld or only a verb, so the label above never moves */
-.dact { display: flex; align-items: center; gap: 6px; height: 36px; min-width: 0; white-space: nowrap; }
+.dact { display: flex; align-items: center; gap: calc(6 * var(--u)); height: calc(36 * var(--u)); min-width: 0; white-space: nowrap; }
 .dact-tiles { flex: none; display: flex; align-items: flex-end; }
 /* The discard a call leads to, small under the call's word, where a discard's note stands: its word, then the tile. */
-.dact-then { flex: none; display: flex; align-items: center; gap: 3px; margin-top: -1px; color: var(--text-secondary); font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: 17px; }
+.dact-then { flex: none; display: flex; align-items: center; gap: calc(3 * var(--u)); margin-top: -1px; color: var(--text-secondary); font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: calc(17 * var(--u)); }
 /* the verb keeps its height whether a note follows or not */
-.dact-words { display: flex; flex-direction: column; align-items: flex-start; align-self: flex-start; gap: 2px; min-width: 0; padding-top: 1px; }
-.dact-verb { line-height: 18px; color: var(--text); font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); }
+.dact-words { display: flex; flex-direction: column; align-items: flex-start; align-self: flex-start; gap: calc(2 * var(--u)); min-width: 0; padding-top: 1px; }
+.dact-verb { line-height: calc(18 * var(--u)); color: var(--text); font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); }
 /* never under 11px: the canvas scales down a little more on a small laptop */
 .dact-note {
-  flex: none; padding: 0 5px; border-radius: 4px; line-height: 15px; font-style: normal; color: var(--text-secondary);
+  flex: none; padding: 0 calc(5 * var(--u)); border-radius: 4px; line-height: calc(15 * var(--u)); font-style: normal; color: var(--text-secondary);
   background: var(--bg-panel);
   font-size: var(--type-label-size); font-weight: var(--type-label-weight);
 }
@@ -305,7 +324,7 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 .nav .action-btn { height: 34px; min-width: 0; padding: 0; white-space: nowrap; }
 /* The shortcuts' mark sits in its own cell of the grid; the tip opens above it, over the decision card. */
 .nav-help {
-  position: relative; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: auto;
+  position: relative; display: inline-flex; align-items: center; justify-content: center; width: calc(28 * var(--u)); height: calc(28 * var(--u)); margin: auto;
   border: 1px solid var(--border-strong); border-radius: 50%; background: var(--bg-panel); color: var(--text-secondary); cursor: help;
   font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight);
 }
@@ -353,6 +372,7 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 .nav .model-switch:has(+ .model-popover) { border-color: var(--text-secondary); background: var(--bg-page); }
 /* The list spans the grid and stays below both tile charts. */
 .model-popover { position: absolute; z-index: 1; inset: var(--line) 0 auto; }
+.portrait .model-popover { padding: calc((var(--line) - var(--side-btn)) / 2) 0; }
 .model-menu {
   display: flex; flex-direction: column; gap: calc(var(--line) - var(--side-btn)); height: calc(2 * var(--line) + var(--side-btn));
   overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
@@ -411,25 +431,45 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 .t.tsumogiri { background: var(--card-paper-grey); }
 /* Marks are drawn inside the tile's own 1px edge, so the face never shrinks for them. */
 .t.latest { outline: 2px solid var(--done); outline-offset: -2px; }
-.t.tb { --w: 27px; --h: 35px; border-radius: 2px; }
-.t.tb.side { --w: 36px; --h: 27px; }
+.t.tb { --w: calc(27 * var(--u)); --h: calc(35 * var(--u)); border-radius: 2px; }
+.t.tb.side { --w: calc(36 * var(--u)); --h: calc(27 * var(--u)); }
+.portrait .table-area .t.tb { --w: 30px; --h: 39px; }
+.portrait .table-area .t.tb.side { --w: 39px; --h: 30px; }
 .t.hd { --w: 42px; --h: 56px; border-radius: 3px; }
 /* the third tile size, after the hand's and the table's: indicators, call buttons and the analysis tables */
-.t.cm { --w: 22px; --h: 29px; border-radius: 2px; }
-.t.cm.side { --w: 29px; --h: 22px; }
+.t.cm { --w: calc(22 * var(--u)); --h: calc(29 * var(--u)); border-radius: 2px; }
+.t.cm.side { --w: calc(29 * var(--u)); --h: calc(22 * var(--u)); }
 /* The fourth and smallest: a tile named under a word, in a note's place, the discard a call leads to. */
-.t.sm { --w: 13px; --h: 17px; border-radius: 1px; }
+.t.sm { --w: calc(13 * var(--u)); --h: calc(17 * var(--u)); border-radius: 1px; }
 
-/* ---- the table, 632 wide: every seat drawn as if at the bottom, then turned about the centre (316, 280). The
-   centre sits high, so the bottom keeps room for the call block and the player's own hand. ---- */
+/* ---- the table: every seat drawn as if at the bottom, then turned about the centre, which sits high, so the bottom keeps
+   room for the call block and the player's own hand. On the desktop it is 632 wide in a square of lines: every seat's line
+   starts and ends at the same places, the one across nearer the centre. ---- */
+.table-area {
+  --cx: 316px; --cy: 280px; --own: 579px;
+  --call-top: 479px; --call-right: 50px; --call-width: 100px; --call-height: 40px; --call-gap: 8px; --call-row-gap: 8px;
+}
 .board {
   position: absolute; left: 3px; top: 0; width: 632px; height: 643px;
-  --call-top: 479px; --call-right: 50px; --call-width: 100px; --call-height: 40px; --call-gap: 8px;
+  --river-x: 78px; --river-y: 83px; --river-row: 35px; --meld-gap: 6px; --drawn-gap: 6px;
+  --plate-x: 191px; --plate-y: 155px; --plate-width: 108px; --plate-height: 36px; --box: 157px; --box-y: 79px;
 }
+/* A phone's table is the whole 638, its seats a pinwheel: each line runs past the end of the next seat's, so the tiles are
+   larger and four open kans still lie on one line. The melds keep the corner at their seat's own right hand. */
+.portrait .table-area { --cx: 319px; --cy: 304px; }
+.portrait .board {
+  left: 0; width: 638px; height: 100%;
+  --river-x: 87.5px; --river-y: 92px; --river-row: 39px; --meld-gap: 3px; --drawn-gap: 5px;
+  --plate-x: 212px; --plate-y: 171px; --plate-width: 120px; --plate-height: 40px; --box: 175px; --box-y: 87.5px;
+}
+/* A review's calls are looked at, a live table's are pressed: a finger's size, on two rows further apart, and the hand
+   under them lower. */
+.portrait .table-area { --own: 629px; --call-top: 525px; --call-right: 49px; --call-gap: 5px; --call-row-gap: 6px; }
+.portrait .live .table-area { --own: 650px; --call-top: 521px; --call-height: 54px; --call-row-gap: 10px; }
 .board-overlay { pointer-events: none; }
-.seat-group { position: absolute; inset: 0; transform-origin: 316px 280px; pointer-events: none; }
-.river { position: absolute; left: 238px; top: 363px; display: flex; flex-direction: column; gap: 1px; }
-.river-row { display: flex; align-items: flex-end; height: 35px; }
+.seat-group { position: absolute; inset: 0; transform-origin: var(--cx) var(--cy); pointer-events: none; }
+.river { position: absolute; left: calc(var(--cx) - var(--river-x)); top: calc(var(--cy) + var(--river-y)); display: flex; flex-direction: column; gap: 1px; }
+.river-row { display: flex; align-items: flex-end; height: var(--river-row); }
 .meld { display: flex; align-items: flex-end; }
 /* An added kan: its fourth tile lies on the called one, toward the table's middle, and the meld keeps a pon's width. */
 .meld-stack { display: flex; flex-direction: column; }
@@ -441,15 +481,20 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
 /* the other hands 6px off their edges: concealed tiles from a fixed start, melds laid from the fixed end leftwards */
 /* Long enough for three open kans and the hand they leave (498px), so a seat's tiles always lie in the same places. Four
    melds with open kans need 540: the concealed tiles then start 42px earlier (lineShift), the melds never move. */
-.opp-line { position: absolute; left: 94px; width: 498px; height: 35px; }
-.opp-drawn { margin-left: 6px; display: flex; }
+.opp-line { position: absolute; left: 94px; top: 558px; width: 498px; height: var(--river-row); }
+.place-2 > .opp-line { top: 519px; }
+/* The pinwheel's: 553 and 581 long, each ending where the next seat's line leaves it room. */
+.portrait .opp-line { left: 64px; top: 578px; width: 553px; }
+.portrait .place-2 > .opp-line { left: 79px; top: 563px; }
+.portrait .place-3 > .opp-line { left: 90px; }
+.opp-drawn { margin-left: var(--drawn-gap); display: flex; }
 .opp-line .conc { position: absolute; left: 0; bottom: 0; display: flex; align-items: flex-end; }
-.melds { display: flex; flex-direction: row-reverse; gap: 6px; align-items: flex-end; }
+.melds { display: flex; flex-direction: row-reverse; gap: var(--meld-gap); align-items: flex-end; }
 .opp-line .melds { position: absolute; right: 0; bottom: 0; }
 /* names: a plate left of each river on its third row, turned with the seat; the name stands on the plate's rule, as a
    seat's name on its result does, a space clear of the river */
 .plate {
-  position: absolute; left: 125px; top: 435px; width: 108px; height: 36px; display: flex; align-items: flex-end;
+  position: absolute; left: calc(var(--cx) - var(--plate-x)); top: calc(var(--cy) + var(--plate-y)); width: var(--plate-width); height: var(--plate-height); display: flex; align-items: flex-end;
   justify-content: flex-end; padding: 0 6px var(--frame) 0; line-height: 1.25; color: var(--text); white-space: nowrap; overflow: hidden;
   font-size: var(--type-small-size); font-weight: var(--type-small-weight);
 }
@@ -465,14 +510,19 @@ html.viewer-window:has(body .page) { scrollbar-gutter: auto; }
   width: 105px; height: var(--call-height); display: flex; align-items: center;
 }
 .kita-cell > .t + .t { margin-left: -1px; }
+/* A phone's added kan would reach them there: they stand right of the seat's own river, two to a row. */
+.portrait .kita-cell {
+  left: calc(var(--cx) + 110px); top: calc(var(--cy) + var(--river-y)); right: auto; width: 59px; height: auto; flex-wrap: wrap; row-gap: 1px;
+}
+.portrait .kita-cell > .t:nth-child(odd) { margin-left: 0; }
 
 /* centre: Tenhou's box, one river row wide */
 .center-box {
-  position: absolute; left: 238px; top: 201px; width: 157px; height: 157px; background: var(--bg-panel);
+  position: absolute; left: calc(var(--cx) - var(--river-x)); top: calc(var(--cy) - var(--box-y)); width: var(--box); height: var(--box); background: var(--bg-panel);
   border: 1px solid var(--border); border-radius: 6px;
 }
 .center-core {
-  position: absolute; inset: 26px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+  position: absolute; inset: calc(26 * var(--u)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(7 * var(--u));
 }
 .round-name {
   font-family: var(--font-display); font-size: var(--type-heading-size); font-weight: var(--type-heading-weight); line-height: 1.1; white-space: nowrap;
@@ -483,41 +533,41 @@ button.round-name { cursor: pointer; }
 button.round-name:hover { color: var(--button); }
 /* The sticks and the tiles left each hold a cell as wide as the widest language's: no count moves another. */
 .sticks {
-  display: grid; grid-template-columns: 20px 20px; column-gap: 6px;
+  display: grid; grid-template-columns: calc(20 * var(--u)) calc(20 * var(--u)); column-gap: calc(6 * var(--u));
   color: var(--text-secondary); font-variant-numeric: tabular-nums;
   font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight);
 }
-.center-meta { display: grid; grid-template-columns: 46px 46px; column-gap: 8px; align-items: center; white-space: nowrap; }
+.center-meta { display: grid; grid-template-columns: calc(46 * var(--u)) calc(46 * var(--u)); column-gap: calc(8 * var(--u)); align-items: center; white-space: nowrap; }
 button.center-meta { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 button.center-meta:hover .left { color: var(--text); }
 .center-meta .left { color: var(--text-secondary); font-variant-numeric: tabular-nums; font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
-.stk { display: flex; align-items: center; gap: 4px; }
+.stk { display: flex; align-items: center; gap: calc(4 * var(--u)); }
 .stk i, .edge-stick i {
-  display: inline-block; width: 20px; height: 5px; border-radius: 3px; background: var(--card-paper); border: 1px solid var(--border-strong); position: relative;
+  display: inline-block; width: calc(20 * var(--u)); height: calc(5 * var(--u)); border-radius: 3px; background: var(--card-paper); border: 1px solid var(--border-strong); position: relative;
 }
 .stk i.s1000::after, .edge-stick i::after {
-  content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; background: var(--bad);
+  content: ""; position: absolute; left: 50%; top: 50%; width: calc(3 * var(--u)); height: calc(3 * var(--u)); margin: calc(-1.5 * var(--u)); border-radius: 50%; background: var(--bad);
 }
 .stk i.s100::before, .stk i.s100::after {
-  content: ""; position: absolute; left: 50%; width: 2px; height: 2px; margin-left: -1px; border-radius: 50%; background: var(--text);
+  content: ""; position: absolute; left: 50%; width: calc(2 * var(--u)); height: calc(2 * var(--u)); margin-left: -1px; border-radius: 50%; background: var(--text);
 }
-.stk i.s100::before { top: 3px; }
-.stk i.s100::after { bottom: 3px; }
+.stk i.s100::before { top: calc(3 * var(--u)); }
+.stk i.s100::after { bottom: calc(3 * var(--u)); }
 /* upright in the centre box */
-.stk i { width: 5px; height: 16px; }
+.stk i { width: calc(5 * var(--u)); height: calc(16 * var(--u)); }
 .dora-row { display: flex; }
 .dora-row > * + * { margin-left: -1px; }
 /* The edges only show the seats' winds and points: clicks pass through to the round's name. */
 .edge { position: absolute; inset: 0; pointer-events: none; }
 /* The wind and the points each hold a cell, the pair centred: neither a wider wind nor a longer score moves the other. */
 .edge-label {
-  position: absolute; left: 0; right: 0; bottom: 5px; display: grid; grid-template-columns: 16px 48px; column-gap: 6px;
+  position: absolute; left: 0; right: 0; bottom: calc(5 * var(--u)); display: grid; grid-template-columns: calc(16 * var(--u)) calc(48 * var(--u)); column-gap: calc(6 * var(--u));
   justify-content: center; align-items: baseline; font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; line-height: 1;
   font-size: var(--type-tag-size); font-weight: var(--type-tag-weight);
 }
 /* each edge, rim inwards: the turn line with the riichi stick laid over it, then the score */
 .edge-stick { position: absolute; left: 0; right: 0; bottom: -1px; display: flex; justify-content: center; z-index: 1; }
-.edge-stick i { width: 36px; height: 5px; }
+.edge-stick i { width: calc(36 * var(--u)); height: calc(5 * var(--u)); }
 .sc { font-variant-numeric: tabular-nums; }
 .sc.gap.pos { color: var(--good); }
 .sc.gap.neg { color: var(--bad); }
@@ -527,18 +577,19 @@ button.center-meta:hover .left { color: var(--text); }
 /* The dealer's wind, East, in the palette's navy, so the dealer is found at a glance. */
 .wind.dealer { color: var(--dealer); }
 /* the seat to act: a green line along its side of the centre box, as Tenhou draws it */
-.edge-turn { position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; border-radius: 2px; background: var(--live); }
+.edge-turn { position: absolute; left: calc(8 * var(--u)); right: calc(8 * var(--u)); bottom: 0; height: calc(3 * var(--u)); border-radius: 2px; background: var(--live); }
 
 /* a call, riichi or win announced over the caller's river for that step; not a heading, so it may stand heavier
    than the titles (miai/tests/test_design_tokens.py lets it) */
 .callout {
-  position: absolute; transform: translate(-50%, -50%); color: var(--done);
+  position: absolute; left: calc(var(--cx) + var(--dx) * 137 * var(--u)); top: calc(var(--cy) + var(--dy) * 137 * var(--u)); transform: translate(-50%, -50%); color: var(--done);
   text-shadow: 0 0 2px var(--bg-panel), 0 0 6px var(--bg-panel), 0 0 12px var(--overlay); font-family: var(--font-display); letter-spacing: 0.02em; white-space: nowrap; pointer-events: none; z-index: 2;
   font-size: var(--glyph-callout-size); font-weight: var(--glyph-callout-weight);
 }
 
 /* the player's own hand, 6px off the table's foot and 12px under the call block; the 8px hover lift keeps clear */
-.self { position: absolute; left: 23px; top: 579px; display: flex; align-items: flex-end; pointer-events: auto; }
+.self { position: absolute; left: 23px; top: var(--own); display: flex; align-items: flex-end; pointer-events: auto; }
+.portrait .self { left: 18px; }
 .self .t { transition: transform 80ms ease; }
 .self .t:hover { transform: translateY(-8px); }
 .choice { display: flex; flex-direction: column; align-items: center; width: 42px; }
@@ -575,14 +626,15 @@ button.center-meta:hover .left { color: var(--text); }
 }
 .choice.pick .t, .calls .odds.pick { outline: var(--frame) solid var(--live); outline-offset: calc(-1 * var(--frame)); }
 .choice.played .t, .calls .odds.played, .settle-hand .won .t { outline: var(--frame) solid var(--done); outline-offset: calc(-1 * var(--frame)); }
-/* on the hand's foot line (635), so an added kan's taller stack rises and no meld moves */
-.self-melds { position: absolute; right: 23px; bottom: 8px; }
+/* on the hand's foot line, so an added kan's taller stack rises and no meld moves */
+.self-melds { position: absolute; right: 23px; bottom: calc(100% - var(--own) - 56px); }
+.portrait .self-melds { right: 6px; }
 
 /* the call block: two rows of five above the hand, between the side hands, filled from its lower right in
    priority order (each way to chi, each way to pon, kan, riichi, ron or tsumo, skip) */
 .calls {
   position: absolute; right: var(--call-right); top: var(--call-top); display: grid; grid-template-columns: repeat(5, var(--call-width));
-  grid-auto-rows: var(--call-height); gap: var(--call-gap);
+  grid-auto-rows: var(--call-height); gap: var(--call-row-gap) var(--call-gap);
 }
 .calls .odds {
   position: relative; height: var(--call-height); border: 1px solid var(--border); border-radius: 6px;
@@ -596,6 +648,13 @@ button.center-meta:hover .left { color: var(--text); }
 /* ---------- the live table: one wood pane, no side modules, the review's table drawn in its middle ---------- */
 .rr-room.live { grid-template-columns: 1240px; }
 .live-board { position: absolute; left: 300px; top: 0; width: 640px; height: 100%; }
+/* A phone's: the table, then one line for its switches; a taller screen's pane goes on under them. */
+.portrait .rr-room.live { --line: 64px; grid-template-columns: 640px; }
+.portrait .rr-room.live .game-pane-header { min-height: var(--line); }
+.portrait .live > .game-table { height: auto; }
+.portrait .live-board { left: 0; width: 638px; height: 715px; }
+.portrait .calls .t.cm { --w: calc(22px * 10 / 9); --h: calc(29px * 10 / 9); }
+.portrait .calls .t.cm.side { --w: calc(29px * 10 / 9); --h: calc(22px * 10 / 9); }
 /* the call block's buttons share its tracks: every slot 100 × 40, a word or the meld a way makes */
 .calls.live { pointer-events: auto; }
 .calls.live .action-btn { height: var(--call-height); min-width: 0; padding: 0; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
@@ -606,8 +665,23 @@ button.center-meta:hover .left { color: var(--text); }
 .self.live button.choice:hover .t, .self.live button.choice:focus-visible .t { transform: translateY(-8px); }
 .self.live button.choice:focus-visible { outline: none; }
 .self.live .choice.off .t { opacity: var(--opacity-dim); }
+/* a phone's hand and calls take a press held: the piece under the finger rises, drawn twice its size over it */
+.portrait :is(.self.live, .calls.live) { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+.portrait .self.live .choice:not(.on):hover .t { transform: none; }
+.self .choice.on > .held-tile { bottom: calc(100% + 12px); }
+.self .choice.on > .held-tile .t { transform: none; }
+:is(.self, .pad-row) > :first-child > .held-tile { left: 42px; }
+.calls.live .action-btn { position: relative; }
+.held-key {
+  position: absolute; z-index: 3; left: 50%; bottom: calc(100% + 8px); width: calc(2 * var(--call-width)); height: calc(2 * var(--call-height)); transform: translateX(-50%);
+  display: flex; align-items: center; justify-content: center; box-shadow: var(--shadow-panel); pointer-events: none;
+}
+.calls.live .held-key.action-btn { position: absolute; height: calc(2 * var(--call-height)); }
+.calls.live > :nth-child(5n) > .held-key { left: auto; right: calc(-1 * (var(--call-right) - 4px)); transform: none; }
+.portrait .held-key .t.cm { --w: calc(44px * 10 / 9); --h: calc(58px * 10 / 9); }
+.portrait .held-key .t.cm.side { --w: calc(58px * 10 / 9); --h: calc(44px * 10 / 9); }
 /* a refused request, in a bubble over the call block's buttons */
-.live-note { left: auto; right: 50px; top: 519px; bottom: auto; width: fit-content; max-width: 532px; transform: translateY(-100%); pointer-events: none; }
+.live-note { left: auto; right: var(--call-right); top: calc(var(--call-top) + var(--call-height)); bottom: auto; width: fit-content; max-width: 532px; transform: translateY(-100%); pointer-events: none; }
 /* the table's switches, the review header's (.od-switch, its name above it), on the hand's foot line, each
    column against the inner edge of where the review's side column stands: the room's 280 | 20 | 640 | 20 | 280 puts
    those edges at 280 and 960, which in the table area (inside the pane's 1px border) are 279 and 959. Each name sits
@@ -616,8 +690,12 @@ button.center-meta:hover .left { color: var(--text); }
 .table-switches.left { right: calc(100% - 279px); justify-items: end; }
 .table-switches.right { left: 959px; justify-items: start; }
 .table-switches .od-switch { width: auto; }
+.portrait .table-switches { top: 715px; bottom: auto; height: var(--line); display: flex; align-items: center; column-gap: 28px; }
+.portrait .table-switches.left { left: 13px; right: auto; }
+.portrait .table-switches.right { left: auto; right: 13px; }
 .table-switches.left .od-switch { align-items: flex-end; }
 .table-switches.right .od-switch { align-items: flex-start; }
+.portrait .table-switches .od-switch { align-items: center; }
 
 /* the hands table (Guan Dan's scoreboard popout) */
 /* Every overlay on the table (the hand-end and game-end frames, the hands table) is the other games'
@@ -628,69 +706,72 @@ button.center-meta:hover .left { color: var(--text); }
 }
 /* One fixed size whatever the game's length, as the other games' scoreboards: the rows scroll. */
 .popout {
-  position: absolute; left: 53px; top: 80px; width: 532px; height: 400px; /* centred on the centre box (319, 280), as wide as the frames */
-  display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 14px; z-index: 5;
+  position: absolute; left: calc(319px - 266 * var(--u)); top: calc(var(--cy) - 200 * var(--u)); width: calc(532 * var(--u)); height: calc(400 * var(--u)); /* centred on the centre box (319, 280), as wide as the frames */
+  display: flex; flex-direction: column; gap: calc(8 * var(--u)); padding: calc(12 * var(--u)) calc(16 * var(--u)) calc(14 * var(--u)); z-index: 5;
 }
 /* The live table's sounds, on the same centre as the others (the live table's board starts 300px in): the volume, then
    the packs in four rows whatever the number of them. */
-.popout.sounds { left: 353px; top: 151px; height: auto; }
+.popout.sounds { left: calc(300px + 319px - 266 * var(--u)); top: calc(var(--cy) - 129 * var(--u)); height: auto; }
 /* Its words are the size of every table window's, under a title of the same size in the strong weight. */
+/* A phone's board starts at the pane's own edge. */
+.portrait .popout.sounds { left: calc(319px - 266 * var(--u)); --settings-row: calc(34 * var(--u)); --settings-line: calc(40 * var(--u)); }
 .popout.sounds :is(.settings-row, .settings-table) { font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
-.popout.sounds .settings-table-body { height: calc(4 * var(--settings-line) + 2px); }
+.popout.sounds .settings-table-body { height: calc(4 * var(--settings-line) + calc(2 * var(--u))); }
 /* A mark alone in the header, without a frame and in the palette's quiet grey: pressed over 28px, its ink as far from the
    edge as the brand's dot. */
 .sound-button {
-  display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-right: -4px; padding: 0;
+  display: flex; align-items: center; justify-content: center; width: calc(28 * var(--u)); height: calc(28 * var(--u)); margin-right: calc(-4 * var(--u)); padding: 0;
   border: 0; border-radius: 6px; background: none; color: var(--border-strong); cursor: pointer;
 }
+.sound-button svg { width: calc(20 * var(--u)); height: calc(20 * var(--u)); }
 .sound-button:hover, .sound-button[aria-pressed="true"] { color: var(--text-secondary); }
 .sound-button:focus-visible { outline: 2px solid var(--live); outline-offset: 2px; }
 .scoreboard-tables { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
 .scoreboard-head-wrap { flex: none; overflow-y: hidden; scrollbar-gutter: stable; }
 .scoreboard-body-wrap { flex: 1 1 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
 /* The hand's turns, in the scoreboard's window: Miai's move and the played one, each with its win and deal-in bars. */
-.turns-table col.turn-no { width: 34px; }
-.turns-table col.turn-move { width: 116px; }
+.turns-table col.turn-no { width: calc(34 * var(--u)); }
+.turns-table col.turn-move { width: calc(116 * var(--u)); }
 .popout.scoreboard .turns-table th { text-align: center; }
-.turns-table td { height: 42px; padding: 0 6px; vertical-align: middle !important; }
-.turns-table td.turn-move { padding: 0 2px; text-align: center; white-space: nowrap; overflow: visible; }
+.turns-table td { height: calc(42 * var(--u)); padding: 0 calc(6 * var(--u)); vertical-align: middle !important; }
+.turns-table td.turn-move { padding: 0 calc(2 * var(--u)); text-align: center; white-space: nowrap; overflow: visible; }
 .turns-table td.turn-move > .t { margin: 0 auto; }
 .turns-table td.turn-move .od-head { justify-content: center; }
 /* A meld stays centred with the tiles above and below it; its word hangs beside it and moves nothing. */
 .turns-table td.turn-move .od-head.called { position: relative; width: max-content; margin: 0 auto; }
-.turns-table td.turn-move .od-head.called > span:last-child { position: absolute; left: calc(100% + 4px); }
+.turns-table td.turn-move .od-head.called > span:last-child { position: absolute; left: calc(100% + calc(4 * var(--u))); }
 /* A difference or a bad move colours its whole row; the row the table is on keeps that colour between two heavy rules. */
 .popout.scoreboard .turns-table tr.differs td { background: var(--done-bg); }
 .popout.scoreboard .turns-table tr.bad td { background: var(--bad-bg); }
 .popout.scoreboard .turns-table tr.on:not(.differs):not(.bad) td { background: var(--bg-page); }
 .popout.scoreboard .turns-table tr.on { box-shadow: inset 0 2px 0 var(--text-secondary), inset 0 -2px 0 var(--text-secondary); }
-.turns-table td.od { padding: 0 6px 3px; vertical-align: bottom !important; }
-.turns-table .od-hist { height: 37px; }
+.turns-table td.od { padding: 0 calc(6 * var(--u)) calc(3 * var(--u)); vertical-align: bottom !important; }
+.turns-table .od-hist { height: calc(37 * var(--u)); }
 .popout .sum { table-layout: fixed; }
 .popout .sum td { overflow: hidden; text-overflow: ellipsis; }
-.popout .sum th { letter-spacing: 0.04em; overflow: hidden; line-height: 15px; }
+.popout .sum th { letter-spacing: 0.04em; overflow: hidden; line-height: calc(15 * var(--u)); }
 /* A result line never wraps: each name is cut short in its own box, the words around it stay whole. */
 .result-line { white-space: nowrap; overflow: hidden; }
 .result-line .nm { display: inline-block; max-width: 5.5em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
-.scoreboard-header-right { display: flex; align-items: center; justify-content: flex-end; gap: 2px; min-width: 0; }
+.scoreboard-header-right { display: flex; align-items: center; justify-content: flex-end; gap: calc(2 * var(--u)); min-width: 0; }
 /* The totals: each label and value in a cell of its own, so a longer label in one language moves no value. */
 .popout.scoreboard .scoreboard-header { flex-wrap: nowrap; }
 .popout.scoreboard .scoreboard-header h3 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: 0; }
 .popout.scoreboard .scoreboard-totals {
-  display: grid; grid-template-columns: repeat(3, 70px 52px); column-gap: 3px; align-items: baseline; flex-wrap: nowrap;
+  display: grid; grid-template-columns: repeat(3, calc(70 * var(--u)) calc(52 * var(--u))); column-gap: calc(3 * var(--u)); align-items: baseline; flex-wrap: nowrap;
 }
-.popout.scoreboard .totals-label { text-align: right; line-height: 15px; }
+.popout.scoreboard .totals-label { text-align: right; line-height: calc(15 * var(--u)); }
 .popout.scoreboard .totals-value { margin-right: 0; }
 
-.popout-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
+.popout-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: calc(8 * var(--u)); }
 .popout-head b { font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 .popout-head span { color: var(--text-secondary); font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
 .sum { width: 100%; border-collapse: collapse; font-size: var(--type-small-size); font-weight: var(--type-small-weight); font-variant-numeric: tabular-nums; }
 .sum th {
   font-size: var(--type-small-size); font-weight: var(--type-small-weight); color: var(--text-secondary);
-  text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); white-space: nowrap;
+  text-align: left; padding: calc(4 * var(--u)) calc(6 * var(--u)); border-bottom: 1px solid var(--border); white-space: nowrap;
 }
-.sum td { padding: 5px 6px; border-bottom: 1px solid var(--border); color: var(--text-secondary); }
+.sum td { padding: calc(5 * var(--u)) calc(6 * var(--u)); border-bottom: 1px solid var(--border); color: var(--text-secondary); }
 .sum td.n, .sum th.n { text-align: right; white-space: nowrap; }
 .sum tr.open { cursor: pointer; }
 .sum tr.open:not(.on):hover td { background: var(--bg-page); }
@@ -710,66 +791,66 @@ button.center-meta:hover .left { color: var(--text); }
 /* Every frame is the call block's width (532: five 100px slots and four 8px gaps) and centred on the centre box
    (319, 280), so its edges stand over the call block's; each kind keeps one height. */
 .settle {
-  position: absolute; left: 53px; top: 98px; width: 532px; height: 364px; z-index: 4;
-  display: grid; grid-template-rows: 32px 40px 144px 84px; gap: 12px;
-  padding: 14px 18px; color: var(--text);
+  position: absolute; left: calc(319px - 266 * var(--u)); top: calc(var(--cy) - 182 * var(--u)); width: calc(532 * var(--u)); height: calc(364 * var(--u)); z-index: 4;
+  display: grid; grid-template-rows: calc(32 * var(--u)) calc(40 * var(--u)) calc(144 * var(--u)) calc(84 * var(--u)); gap: calc(12 * var(--u));
+  padding: calc(14 * var(--u)) calc(18 * var(--u)); color: var(--text);
 }
 /* The title row: the word on the left, then who, who paid and the round in cells of their own from the right,
    each frame's word cell wider than its widest word in any language. Every cell is drawn, empty or not. */
 .settle-head {
-  display: grid; grid-template-columns: minmax(0, 1fr) 116px 116px 120px; column-gap: 10px; align-items: baseline;
+  display: grid; grid-template-columns: minmax(0, 1fr) calc(116 * var(--u)) calc(116 * var(--u)) calc(120 * var(--u)); column-gap: calc(10 * var(--u)); align-items: baseline;
   white-space: nowrap; min-width: 0;
 }
 .settle-head > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.settle.nagashi .settle-head, .settle.draw .settle-head { grid-template-columns: minmax(0, 1fr) 126px 120px; }
-.settle.report .settle-head { grid-template-columns: minmax(0, 1fr) 160px; }
+.settle.nagashi .settle-head, .settle.draw .settle-head { grid-template-columns: minmax(0, 1fr) calc(126 * var(--u)) calc(120 * var(--u)); }
+.settle.report .settle-head { grid-template-columns: minmax(0, 1fr) calc(160 * var(--u)); }
 .settle.final .settle-head { grid-template-columns: minmax(0, 1fr); }
-.settle-word { font-family: var(--font-display); font-size: var(--type-title-size); font-weight: var(--type-title-weight); line-height: 32px; color: var(--done); }
+.settle-word { font-family: var(--font-display); font-size: var(--type-title-size); font-weight: var(--type-title-weight); line-height: calc(32 * var(--u)); color: var(--done); }
 .settle-head b { font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); }
 .settle-from { color: var(--text-secondary); font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
 .settle-round { text-align: right; color: var(--text-secondary); font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
 /* A kan lies as its four tiles side by side (MeldTiles' upright), and with these gaps four kans and their pair fill the
    frame's 496px exactly: every hand keeps to one line. */
-.settle-hand { display: flex; align-items: flex-end; gap: 8px; }
+.settle-hand { display: flex; align-items: flex-end; gap: calc(8 * var(--u)); }
 .settle-hand .conc, .settle-hand .won, .settle-hand .melds, .settle-hand .meld { display: flex; align-items: flex-end; }
-.settle-hand .melds { gap: 2px; margin-left: auto; }
+.settle-hand .melds { gap: calc(2 * var(--u)); margin-left: auto; }
 .settle-hand.settle-river { gap: 1px; }
 /* The yaku on the left, six to a column; the value and the indicators on the right. */
-.settle-main { display: grid; grid-template-columns: 1fr 196px; column-gap: 18px; min-height: 0; }
+.settle-main { display: grid; grid-template-columns: 1fr calc(196 * var(--u)); column-gap: calc(18 * var(--u)); min-height: 0; }
 .settle-yaku {
-  display: grid; grid-template-rows: repeat(6, 24px); grid-auto-flow: column; grid-auto-columns: 1fr; column-gap: 16px;
+  display: grid; grid-template-rows: repeat(6, calc(24 * var(--u))); grid-auto-flow: column; grid-auto-columns: 1fr; column-gap: calc(16 * var(--u));
   align-content: start; overflow: hidden;
 }
-.settle-yaku .yaku { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); white-space: nowrap; font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
+.settle-yaku .yaku { display: flex; justify-content: space-between; align-items: center; gap: calc(8 * var(--u)); border-bottom: 1px solid var(--border); white-space: nowrap; font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
 .settle-yaku .han { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.settle-side { display: flex; flex-direction: column; gap: 6px; border-left: 1px solid var(--border); padding-left: 16px; }
+.settle-side { display: flex; flex-direction: column; gap: calc(6 * var(--u)); border-left: 1px solid var(--border); padding-left: calc(16 * var(--u)); }
 .settle-value { display: flex; flex-direction: column; margin-bottom: auto; }
 .settle-value .count { color: var(--text-secondary); font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
 .settle-value .points { font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; font-size: var(--glyph-figure-size); font-weight: var(--glyph-figure-weight); }
 /* The indicators sit as in the centre box's dora row: edge to edge, sharing their borders. */
 .settle-indicators { display: flex; align-items: center; }
 .settle-indicators > .t + .t { margin-left: -1px; }
-.settle-indicators .lab { color: var(--text-secondary); margin-right: 6px; min-width: 44px; font-size: var(--type-label-size); font-weight: var(--type-label-weight); }
+.settle-indicators .lab { color: var(--text-secondary); margin-right: calc(6 * var(--u)); min-width: calc(44 * var(--u)); font-size: var(--type-label-size); font-weight: var(--type-label-weight); }
 .settle-indicators.unseen { visibility: hidden; }
 /* A draw: the title row and the seats only, over the centre box as Tenhou lays it. */
-.settle.draw { top: 186px; height: 188px; grid-template-rows: 1fr 84px; }
+.settle.draw { top: calc(var(--cy) - 94 * var(--u)); height: calc(188 * var(--u)); grid-template-rows: 1fr calc(84 * var(--u)); }
 .settle.draw .settle-head { align-self: center; }
 /* Every seat's name over its points and change, where it sits: across on top and the viewer below in the
  * middle column, the left and right seats beside them, as Tenhou lays them. */
 .settle-seat-deltas {
-  display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr; column-gap: 12px; row-gap: 6px; align-items: center;
-  border-top: 1px solid var(--border); padding-top: 6px;
+  display: grid; grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr 1fr; column-gap: calc(12 * var(--u)); row-gap: calc(6 * var(--u)); align-items: center;
+  border-top: 1px solid var(--border); padding-top: calc(6 * var(--u));
 }
 /* One width for every seat: the name over a rule, then the points and the change on one line, split on the
    cell's centre line so the change's sign stands on it. */
-.seat-delta { display: flex; flex-direction: column; width: 128px; justify-self: center; line-height: 1.25; }
+.seat-delta { display: flex; flex-direction: column; width: calc(128 * var(--u)); justify-self: center; line-height: 1.25; }
 .seat-delta .who {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: var(--text-secondary);
-  border-bottom: 1px solid var(--border); margin-bottom: 2px;
+  border-bottom: 1px solid var(--border); margin-bottom: calc(2 * var(--u));
   font-size: var(--type-small-size); font-weight: var(--type-small-weight);
 }
 .seat-delta .score { display: grid; grid-template-columns: 1fr 1fr; font-variant-numeric: tabular-nums; font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
-.seat-delta .num { text-align: right; padding-right: 6px; }
+.seat-delta .num { text-align: right; padding-right: calc(6 * var(--u)); }
 .seat-delta .change { text-align: left; color: var(--text-secondary); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 .seat-delta.top { grid-column: 2; grid-row: 1; }
 .seat-delta.bottom { grid-column: 2; grid-row: 2; }
@@ -778,10 +859,10 @@ button.center-meta:hover .left { color: var(--text); }
 :is(.seat-delta, .standing) .change.pos { color: var(--good); }
 :is(.seat-delta, .standing) .change.neg { color: var(--bad); }
 /* The game's end: places, final points and the change over the game. */
-.settle.final { top: 168px; height: 224px; grid-template-rows: 32px 152px; }
-.standings { display: grid; grid-template-rows: repeat(4, 38px); }
+.settle.final { top: calc(var(--cy) - 112 * var(--u)); height: calc(224 * var(--u)); grid-template-rows: calc(32 * var(--u)) calc(152 * var(--u)); }
+.standings { display: grid; grid-template-rows: repeat(4, calc(38 * var(--u))); }
 .standing {
-  display: grid; grid-template-columns: 52px 1fr 64px 76px; align-content: center; align-items: baseline; column-gap: 12px; padding: 0 8px;
+  display: grid; grid-template-columns: calc(52 * var(--u)) 1fr calc(64 * var(--u)) calc(76 * var(--u)); align-content: center; align-items: baseline; column-gap: calc(12 * var(--u)); padding: 0 calc(8 * var(--u));
   border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums;
   font-size: var(--type-small-size); font-weight: var(--type-small-weight);
 }
@@ -791,25 +872,25 @@ button.center-meta:hover .left { color: var(--text); }
 .standing .num { text-align: right; font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); }
 .standing .change { text-align: right; font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 .standing.me { background: var(--live-bg); border-radius: 6px; }
-.popout.scoreboard { padding: 12px 16px 14px; }
+.popout.scoreboard { padding: calc(12 * var(--u)) calc(16 * var(--u)) calc(14 * var(--u)); }
 .popout.scoreboard .scoreboard-table td { color: var(--text-secondary); vertical-align: top; }
 .popout.scoreboard .scoreboard-table td.pos { color: var(--good); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 .popout.scoreboard .scoreboard-table td.neg { color: var(--bad); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 /* ---------- the review summary, after NAGA's game report ---------- */
-.settle.report { top: 128px; height: 304px; grid-template-rows: 32px 60px 160px; }
-.report-rates { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.report-rates > div { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; }
+.settle.report { top: calc(var(--cy) - 152 * var(--u)); height: calc(304 * var(--u)); grid-template-rows: calc(32 * var(--u)) calc(60 * var(--u)) calc(160 * var(--u)); }
+.report-rates { display: grid; grid-template-columns: 1fr 1fr; gap: calc(12 * var(--u)); }
+.report-rates > div { display: flex; align-items: center; justify-content: space-between; padding: calc(8 * var(--u)) calc(12 * var(--u)); border: 1px solid var(--border); border-radius: 8px; }
 .report-rates .lab { color: var(--text-secondary); font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
 .report-rates .big { font-variant-numeric: tabular-nums; font-size: var(--glyph-figure-size); font-weight: var(--glyph-figure-weight); }
 .report-rates .big.neg { color: var(--bad); }
-.report-stats { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
-.report-stats .stat { display: flex; justify-content: space-between; align-items: center; height: 32px; border-bottom: 1px solid var(--border); color: var(--text-secondary); font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
+.report-stats { display: grid; grid-template-columns: 1fr 1fr; column-gap: calc(28 * var(--u)); }
+.report-stats .stat { display: flex; justify-content: space-between; align-items: center; height: calc(32 * var(--u)); border-bottom: 1px solid var(--border); color: var(--text-secondary); font-size: var(--type-small-size); font-weight: var(--type-small-weight); }
 .report-stats .stat .num { color: var(--text); font-variant-numeric: tabular-nums; font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
-.report-stats .stat-name { display: inline-flex; align-items: center; gap: 6px; }
+.report-stats .stat-name { display: inline-flex; align-items: center; gap: calc(6 * var(--u)); }
 /* The loss's help: the room's "?" at the row's own size, its tip rising to the right of it, a head line over the places. */
 /* The glyph's ink sits half a pixel right and high in its em box, and the circle a pixel under the label's ink: the
    padding and the bottom margin set both on centre. */
-.stat-help { width: 14px; height: 14px; margin: 0 0 2px; padding: 1px 0.5px 0 0; line-height: 1; font-size: var(--type-label-size); font-weight: var(--type-label-weight); }
+.stat-help { width: calc(14 * var(--u)); height: calc(14 * var(--u)); margin: 0 0 calc(2 * var(--u)); padding: 1px 0.5px 0 0; line-height: 1; font-size: var(--type-label-size); font-weight: var(--type-label-weight); }
 .stat-help .nav-help-tip { left: 0; right: auto; }
 /* The definition over the places, in its language's own two lines. */
 .stat-help .tip-intro { grid-column: 1 / -1; margin-bottom: 6px; white-space: pre-line; }
@@ -845,37 +926,33 @@ button.center-meta:hover .left { color: var(--text); }
 .policy-only .side-col .dcard { border-top-color: transparent; }
 .policy-only .side-col .dcard:empty { display: none; }
 .policy-only .dcard:empty + .side-foot { border-top: 0; }
-/* The table keeps its desktop dimensions. Editor and waiting panels occupy the second row.
-   During play the two analysis panels span the space left by the fixed card and navigation. */
+/* A phone's room, 640 by 1154 whatever the page: the table, then 399 px of two columns on one grid of 64 px lines. On the
+   left the attack panel's head and two rows over the defence panel's; on the right the decision card, two lines, over the
+   four lines of keys, which stand where the editor's lines do. One box with one shadow: where two parts meet there is one
+   rule, the upper part's foot against the lower's edge, and between the columns the right one's left edge. */
 .portrait .rr-room.review {
-  /* The rule between the columns is the right one's edge, so the right column is that 1px wider and both hold the same. */
+  --line: 64px; --side-btn: 54px; gap: 0;
+  /* The right column is the rule's 1px wider, so both hold the same. */
   grid-template-columns: minmax(0, calc(50% - 0.5px)) minmax(0, calc(50% + 0.5px));
-  grid-template-rows: 688px minmax(0, 1fr);
+  grid-template-rows: 755px 128px 63px minmax(0, 1fr);
 }
-.portrait .rr-room.review > .game-table { grid-area: 1 / 1 / 2 / 3; }
-/* Under a portrait table nothing stands apart: the table on its two columns, the columns against each other, and a
-   column's two panels one on the other. Where two meet there is one rule: the table's lower edge, the right column's
-   left edge, the lower panel's upper edge. A rule casts nothing: the whole has one shadow, cast from behind every
-   panel by a box over all the room's tracks, so each panel names its place and nothing is laid out around the box. */
-.portrait .rr-room.review { gap: 0; }
-.portrait .rr-room.review::before { content: ''; grid-area: 1 / 1 / -1 / -1; border-radius: 10px; box-shadow: var(--shadow-panel); pointer-events: none; }
-.portrait .rr-room.review > .game-table, .portrait .rr-room.review > .side-panel, .edit-col,
-.portrait .playing .side-col > :first-child, .portrait .playing .controls > :first-child, .portrait .playing .side-foot { box-shadow: none; }
-.portrait .rr-room.review:not(.playing) > .side-panel:first-child, .edit-col:has(+ .edit-col) { grid-area: 2 / 1; }
-.portrait .rr-room.review:not(.playing) > .game-table ~ .side-panel, .edit-col + .edit-col { grid-area: 2 / 2; }
-.portrait .rr-room.review > .game-table { border-radius: 10px 10px 0 0; }
-.portrait .rr-room.review > .side-panel, .edit-col,
-.portrait .playing .side-col > :first-child, .portrait .playing .controls > :first-child, .portrait .playing .side-foot { border-top: 0; border-radius: 0; }
-.portrait .rr-room.review > .side-panel:first-child, .portrait .playing .controls > :first-child, .edit-col:has(+ .edit-col) { border-right: 0; }
-.portrait .playing .side-col > :first-child, .portrait .playing .controls > :first-child { border-bottom: 0; }
-.portrait .rr-room.review.playing > .defence, .portrait .playing .side-foot { border-top: 1px solid var(--border); }
-.portrait .rr-room.review > .side-panel:first-child, .edit-col:has(+ .edit-col) { border-bottom-left-radius: 10px; }
-.portrait .rr-room.review > .game-table ~ .side-panel, .portrait .playing .side-foot, .edit-col + .edit-col { border-bottom-right-radius: 10px; }
-.portrait .playing .side-col, .portrait .playing .controls { display: contents; }
-.portrait .playing > .defence { grid-area: 3 / 1 / 5 / 2; }
-.portrait .playing .side-col > :first-child { grid-area: 2 / 2 / 4 / 3; }
-.portrait .playing .controls > :first-child { grid-area: 2 / 1; }
-.portrait .playing .side-foot { grid-area: 4 / 2; }
+.portrait .rr-room.review::before {
+  content: ''; grid-area: 1 / 1 / -1 / -1; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-panel);
+  box-shadow: var(--shadow-panel); pointer-events: none;
+}
+.portrait .rr-room.review > .game-table { grid-area: 1 / 1 / 2 / 3; height: auto; border-radius: 10px 10px 0 0; box-shadow: none; }
+.portrait .rr-room.review > .side-panel { grid-area: 2 / 1 / -1 / 2; border: 0; border-radius: 0; box-shadow: none; background: none; }
+.portrait .rr-room.review > .game-table ~ .side-panel { grid-column: 2; border-left: 1px solid var(--border); }
+.portrait .playing :is(.side-col, .controls) { display: contents; }
+.portrait .playing .attack { grid-area: 2 / 1 / 4 / 2; }
+.portrait .rr-room.playing > .defence { grid-area: 4 / 1; border-top: 1px solid var(--border); }
+.portrait .playing .dcard { grid-area: 2 / 2; border-top: 0; border-left: 1px solid var(--border); }
+.portrait .playing .side-foot { grid-area: 3 / 2 / 5 / 3; padding: 4px 12px; border-left: 1px solid var(--border); }
+.portrait .playing .nav .action-btn { white-space: normal; word-break: keep-all; line-height: 1.15; }
+/* Half a card is too narrow for a name and its figure side by side at this size. */
+.portrait .dside { gap: 6px; padding-top: 7px; padding-bottom: 8px; }
+.portrait .dside-head { flex-direction: column; align-items: flex-start; gap: 2px; line-height: 19px; }
+.portrait .dside-head small { max-width: 100%; }
 /* Under the attack panel every gap is the 7 px a line leaves between its buttons: the decision card's box from the rules
    above and below it, and the buttons from their rule and the column's end. The buttons' four lines and the 7 px take
    188; the card has what is left. */
@@ -890,7 +967,9 @@ button.center-meta:hover .left { color: var(--text); }
 :is(.side-col, .editor) .nav .action-btn { height: var(--side-btn); }
 /* A button that opens a new tab (a branch, a game's log) says so by the mark after its name. */
 :is(.action-btn, .secondary-button):has(.new-tab-mark) { display: inline-flex; align-items: center; justify-content: center; gap: 3px; }
-.new-tab-mark { width: 10px; height: 10px; flex: none; color: var(--text-secondary); }
+.new-tab-mark { width: calc(10 * var(--u)); height: calc(10 * var(--u)); flex: none; color: var(--text-secondary); }
+.portrait .nav .action-btn:has(.new-tab-mark) { gap: 1px; }
+.portrait .nav .new-tab-mark { width: calc(9 * var(--u)); height: calc(9 * var(--u)); }
 /* A button held to act: its bar fills from the left at an even pace while held and runs back quickly when let go. */
 .hold-btn { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
 .hold-btn::before {
@@ -902,13 +981,20 @@ button.center-meta:hover .left { color: var(--text); }
 /* Two blocks side by side hold a three-tile meld at the table's size, with its verb. */
 .dcard.vs .dside { padding-left: 5px; padding-right: 5px; }
 .dcard .dact.call { gap: 4px; }
+/* A phone's card is 134 px a move, and holds a move's longest words in every language: its parts stand closer, and a
+   riichi's sideways tile and a call's are the size the table draws them, so what follows still fits beside them. */
+.portrait .dcard .dact { gap: 3px; }
+.portrait .dcard .dact .t.tb.side { --w: 39px; --h: 30px; }
+.portrait .dcard .dact-note { padding: 0 3px; }
+.portrait .dcard .dact.call .t.cm { --w: calc(22px * 10 / 9); --h: calc(29px * 10 / 9); }
+.portrait .dcard .dact.call .t.cm.side { --w: calc(29px * 10 / 9); --h: calc(22px * 10 / 9); }
 /* The switch is DouDizhu's Sort switch (HandSortToggle, shared in ui/chrome.css) without its label. */
 /* A switch in two lines, centred: its name (the label role, as the columns' names) above, the switch below
    (the markup keeps the input just before the switch). The pair is the switch's own width, so the switch stands in
    the same place in every language; a longer name reaches out on both sides. */
 .od-switch {
-  display: flex; flex-direction: column-reverse; align-items: center; gap: 4px; width: 28px; cursor: pointer;
-  font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: 11px;
+  display: flex; flex-direction: column-reverse; align-items: center; gap: calc(4 * var(--u)); width: calc(28 * var(--u)); cursor: pointer;
+  font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: calc(11 * var(--u));
  }
 .od-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .od-switch > span:last-child { white-space: nowrap; }
@@ -918,7 +1004,7 @@ button.center-meta:hover .left { color: var(--text); }
 /* The header switches line up with the side panels. Their tips open below the controls, inside the board. */
 .rr-room.review .header-right { align-self: stretch; align-items: flex-end; gap: 0; }
 /* 8–39, as in the side heads: it reaches 1px into the header's padding above and 2px below, so the header stays 45px */
-.header-right .od-switch { width: 44px; margin: -1px 0 -2px; color: var(--text-secondary); }
+.header-right .od-switch { width: calc(44 * var(--u)); margin: -1px 0 calc(-2 * var(--u)); color: var(--text-secondary); }
 .header-right:has(.tipped:hover) .tipped:not(:hover) .tip-line { display: none; }
 .header-right .tip-line {
   inset: calc(100% + 8px) 8px auto auto; transform: none; max-width: 280px;
@@ -936,7 +1022,11 @@ button.center-meta:hover .left { color: var(--text); }
 .side-body.od::before { content: ''; position: absolute; left: 0; right: 0; top: calc(var(--line) - 1px); height: 1px; background: var(--border); }
 .od-table { width: calc(100% + 12px); margin: 0 -6px; border-collapse: collapse; table-layout: fixed; }
 .od-table col.tile { width: 77px; }
-.od-table th { height: var(--row); padding: 0 8px 7px 0; vertical-align: bottom; font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: 16px; color: var(--text-secondary); text-align: center; white-space: nowrap; }
+/* a phone's head column holds a called meld, its tiles the call buttons' size as on the card */
+.portrait .od-table col.tile { width: 85px; }
+.portrait .od-table .mini .t.cm { --w: calc(22px * 10 / 9); --h: calc(29px * 10 / 9); }
+.portrait .od-table .mini .t.cm.side { --w: calc(29px * 10 / 9); --h: calc(22px * 10 / 9); }
+.od-table th { height: var(--row); padding: 0 8px 7px 0; vertical-align: bottom; font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: calc(16 * var(--u)); color: var(--text-secondary); text-align: center; white-space: nowrap; }
 .od-table th.head { padding: 0 0 7px 6px; }
 .od-table tbody tr { height: var(--row); }
 .od-table td { padding: 0 8px 0 0; }
@@ -944,22 +1034,22 @@ button.center-meta:hover .left { color: var(--text); }
 .od-table tbody td { border-bottom: 1px solid var(--border); }
 .od-table tbody td:not(.head) { padding-bottom: 3px; vertical-align: bottom; }
 .od-table td.head { padding: 0 0 0 6px; }
-/* The attack panel mirrors the defence panel: its heads sit on the outer edge. */
-.attack .od-table th.head { padding: 0 6px 7px 0; }
-.attack .od-table td.head { padding: 0 6px 0 0; }
-.attack .od-table td.head > .t, .attack .od-switch { margin-left: auto; }
-.attack .od-head { justify-content: flex-end; }
-.attack .od-table tr > :first-child { padding-left: 6px; }
+/* On the desktop the attack panel mirrors the defence panel: its heads sit on the outer edge. */
+.mirrored .od-table th.head { padding: 0 6px 7px 0; }
+.mirrored .od-table td.head { padding: 0 6px 0 0; }
+.mirrored .od-table td.head > .t, .mirrored .od-switch { margin-left: auto; }
+.mirrored .od-head { justify-content: flex-end; }
+.mirrored .od-table tr > :first-child { padding-left: 6px; }
 .od-table td .t { display: block; }
 .od-table { flex: none; }
 .od-table .mini .meld { display: flex; }
 .rr-room.review { position: relative; }
 .od-call .odds { width: 100%; padding: 0; font-family: inherit; }
-.od-head { display: flex; align-items: center; gap: 4px; font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); line-height: 18px; color: var(--text); }
+.od-head { display: flex; align-items: center; gap: calc(4 * var(--u)); font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); line-height: calc(18 * var(--u)); color: var(--text); }
 .od-head .mini, .dact-tiles .mini { display: flex; align-items: flex-end; }
 .od-head .mini .t + .t, .dact-tiles .mini .t + .t { margin-left: -1px; }
 /* A meld in a row: Miai's own tile, smaller, and smaller still for a kan's four, as MiniMeld does. */
-.defence .od-table tr > :last-child { padding-right: 6px; }
+.side-panel:not(.mirrored) .od-table tr > :last-child { padding-right: 6px; }
 .od-table tr.row { cursor: default; outline: none; }
 /* A row under the pointer, or the row of the tile under it: grey between two heavy rules, nothing that takes up room. */
 .od-table tr.row.on { background: var(--bg-page); box-shadow: inset 0 2px 0 var(--text-secondary), inset 0 -2px 0 var(--text-secondary); }
@@ -974,19 +1064,23 @@ button.center-meta:hover .left { color: var(--text); }
 /* Every zoom is the size of the review's buttons: their four lines, their width. */
 .od-zoom { position: absolute; z-index: 20; box-sizing: border-box; width: 254px; height: calc(4 * var(--line)); padding: 8px 12px 8px; border-radius: 10px; background: var(--bg-panel); box-shadow: var(--shadow-lift); pointer-events: none; visibility: hidden; transition: visibility 0s linear 80ms; }
 .od-zoom.open { visibility: visible; transition: none; }
+/* On a phone each keeps its place over the right column, the win chances above the deal-ins, clear of every row. */
+.portrait .od-zoom { left: 328px; width: 304px; height: 193px; }
+.portrait .od-zoom.good { top: 759px; }
+.portrait .od-zoom.bad { top: 956px; }
 /* Cover the controls before fading the numbers in, so their labels never show through. */
 .od-zoom-content { display: flex; flex-direction: column; height: 100%; opacity: 0; transition: opacity 80ms ease-out; }
 .od-zoom.open .od-zoom-content { opacity: 1; transition-duration: 100ms; }
-.od-zoom-head { display: flex; align-items: center; gap: 6px; font-size: var(--type-small-size); font-weight: var(--type-small-weight); flex: none; line-height: 24px; color: var(--text-secondary); white-space: nowrap; }
+.od-zoom-head { display: flex; align-items: center; gap: calc(6 * var(--u)); font-size: var(--type-small-size); font-weight: var(--type-small-weight); flex: none; line-height: calc(24 * var(--u)); color: var(--text-secondary); white-space: nowrap; }
 .od-zoom-head b { margin-left: auto; font-size: var(--type-strong-size); font-weight: var(--type-strong-weight); color: var(--text); font-variant-numeric: tabular-nums; }
 .od-zoom-bars, .od-zoom-tags { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 3px; }
 /* A full bar and its figure fill the room the zoom's head leaves, whatever that is; the bars share one foot. */
-.od-zoom-bars { --bar-label: 17px; flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); margin-top: 4px; border-bottom: 1px solid var(--border); }
+.od-zoom-bars { --bar-label: calc(17 * var(--u)); flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); margin-top: calc(4 * var(--u)); border-bottom: 1px solid var(--border); }
 .od-zoom-bars div { display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; min-width: 0; }
 .od-zoom-bars i { flex: none; }
-.od-zoom-bars span { flex: none; margin-bottom: 2px; font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: 15px; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
-.od-zoom-tags { margin-top: 3px; }
-.od-zoom-tags span { font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: 14px; text-align: center; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.od-zoom-bars span { flex: none; margin-bottom: calc(2 * var(--u)); font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: calc(15 * var(--u)); text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
+.od-zoom-tags { margin-top: calc(3 * var(--u)); }
+.od-zoom-tags span { font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: calc(14 * var(--u)); text-align: center; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .od-zoom-tags span.big { color: var(--text); font-size: var(--type-label-size); font-weight: var(--type-label-weight); }
 @media (prefers-reduced-motion: reduce) { .od-zoom, .od-zoom-content { transition: none; } }
 .choice { padding: 0; border: 0; background: none; cursor: default; font: inherit; }
@@ -999,7 +1093,7 @@ button.center-meta:hover .left { color: var(--text); }
 /* Miai's odds at the top edge of what the pointer lifted and, in a box of its own above them, what the move gives up. */
 .od-tip { position: absolute; z-index: 2; left: 50%; bottom: calc(100% + 2px); display: flex; flex-direction: column; gap: 3px; transform: translateX(-50%); visibility: hidden; pointer-events: none; }
 /* Both boxes are one width, a loss's (▲1.7), so a pair stands even. */
-.od-p { width: 40px; text-align: center; border-radius: 4px; background: var(--bg-panel); font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: 16px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.od-p { width: calc(40 * var(--u)); text-align: center; border-radius: 4px; background: var(--bg-panel); font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: calc(16 * var(--u)); color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* Over a hand tile the boxes are the tile's own width, edge to edge with it. */
 .choice .od-tip { bottom: calc(100% + 10px); left: 0; right: 0; transform: none; }
 .choice .od-p { width: auto; }
@@ -1012,65 +1106,41 @@ button.center-meta:hover .left { color: var(--text); }
 .page-home .card-panel { position: relative; }
 
 /* ---------- the editor: the review room's grid, the palette on the left, the edit on the right ---------- */
-/* The palette as the defence table stands: a head the game pane header's height naming the columns, then fourteen
-   rows a line each, unruled, the tiles on the first ten in four columns. */
-.rr-room.editor .palette { padding: 0; }
-/* One grid for the column: the palette's four tracks, which the seats' lines share, each button naming its seat. */
-.palette-head, .palette-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: 6px; padding: 0 12px; }
-.palette-head {
-  height: var(--line); align-items: end; padding-bottom: 7px; border-bottom: 1px solid var(--border);
-  font-size: var(--type-label-size); font-weight: var(--type-label-weight); color: var(--text-secondary);
-}
-.palette-row { height: var(--line); align-items: center; margin: 0 12px; padding: 0; }
-.palette-tiles {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: var(--line); column-gap: 6px; align-items: center;
-  margin: 0 12px;
-}
+/* The palette stands on the panel's fifteen lines: its name, ten lines of tiles in four columns, four of keys. */
+.rr-room.editor .palette { padding: 0 12px; }
+/* One grid for every line of keys and tiles: four tracks, a key its own cell. */
+.palette-row, .palette-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: var(--line); column-gap: 6px; align-items: center; }
 /* A palette tile takes its whole cell, a button's size: the tile, its count and the space around them all pick it. */
 .palette-cell { align-items: center; gap: 4px; justify-self: stretch; height: var(--side-btn); border-radius: 6px; }
 .palette-cell:hover:not(:disabled) { background: var(--bg-page); }
 .palette-cell small { font-size: var(--type-small-size); font-weight: var(--type-small-weight); color: var(--text-secondary); white-space: nowrap; }
 .palette-cell:disabled { cursor: default; opacity: var(--opacity-dim); }
-/* The palette's two keys, in its empty cells: as tall as a tile with its margin, the cell's width. */
-.palette-tiles .action-btn.palette-key { height: var(--side-btn); min-width: 0; padding: 0; }
-/* The shortcuts' mark at the head line's right end, as the column's name stands at its left; its tip opens below it,
-   the column's width, over the palette. */
-.side-panel.palette { overflow: visible; }
-.palette-row .palette-help { margin: auto; }
-.action-head .palette-help { grid-column: 4; justify-self: end; margin: auto 0; }
-.palette-help .nav-help-tip { left: auto; right: 0; top: calc(100% + 8px); bottom: auto; width: 252px; }
-.palette-help .nav-help-row span { white-space: normal; }
-/* The declarations on the palette's last four lines: the palette's four columns, each button its cell, as tall as the
-   review's controls and the live table's calls; a shape of a call is the tiles it takes, as a call button draws them. */
-.palette-row.action-row { column-gap: 6px; }
-.action-row .action-btn { height: var(--side-btn); min-width: 0; padding: 0 4px; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
-/* A seat's word and its declaration; where a language's words do not fit one line, two. */
-.seat-row .action-btn { padding: 0; white-space: normal; word-break: keep-all; line-height: 1.15; text-align: center; }
-.action-row .mini { display: flex; align-items: flex-end; }
-.action-row .mini .t + .t { margin-left: -1px; }
-/* The column's name on its head line, as the right column's block names itself. */
-.action-head .palette-title { grid-column: 1; height: auto; border: 0; white-space: nowrap; }
-/* A way of a call, drawn as the meld it makes, takes two of the palette's cells. */
-.action-row .action-btn.action-way { grid-column: span 2; }
-/* The head line: Back one where the suits' names stood, the head's height, its rule below. */
-.palette-row.action-head { height: var(--line); margin: 0 12px; }
-/* Four rules cross the side columns from edge to edge: under each column's head, and above the seats' lines, which
-   set the calls apart from the tiles on the left and the scores apart from the round on the right. They are drawn over
-   the lines' own height, so nothing moves. */
-.palette-row.action-head, .edit-panel .edit-title, .palette-actions, .edit-panel .edit-section { position: relative; }
-.palette-row.action-head::after, .edit-panel .edit-title::after, .palette-actions::before, .edit-panel .edit-section::before {
+/* A key's label too long for one line takes two, broken where its string marks. */
+.palette-row .action-btn {
+  height: var(--side-btn); min-width: 0; padding: 0; white-space: normal; word-break: keep-all; line-height: 1.15; text-align: center;
+}
+/* The ways of a call, each drawn as the meld it makes, two columns to a way. */
+.palette-row.way-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.palette-row .action-way { display: flex; align-items: center; justify-content: center; }
+.action-way .mini { display: flex; align-items: flex-end; }
+.action-way .mini .t + .t { margin-left: -1px; }
+/* The shortcuts' mark, in the cell the review room keeps its own in; its tip opens above it, the column's width. */
+.edit-help .nav-help-tip { left: auto; right: 0; width: 252px; }
+.edit-help .nav-help-row span { white-space: normal; }
+/* Four rules cross the side columns from edge to edge: under each column's name, over the palette's keys and over the
+   scores. They are drawn over the lines' own height, so nothing moves. */
+.edit-title, .palette-keys, .edit-panel .edit-section { position: relative; }
+.edit-title::after, .palette-keys::before, .edit-panel .edit-section::before {
   content: ''; position: absolute; left: -12px; right: -12px; height: 1px; background: var(--border); pointer-events: none;
 }
-.palette-row.action-head::after, .edit-panel .edit-title::after { bottom: 0; }
-.palette-actions::before { top: 0; left: 0; right: 0; }
+.edit-title::after { bottom: 0; }
 /* The editor's columns keep the 11 px their lines leave at their blocks' edges: on the left 3 under the head, 3 on each
-   side of the rule over the seats' lines (level with the right column's over its controls) and 2 under them; on the
-   right 3 under the head, 3 on each side of the rule over the scores, as on the left, and 3 over the status, the rest as
-   the review's right column keeps it. */
-.editor .palette-tiles { margin-top: 3px; }
-.editor .palette-actions { padding-top: 6px; }
-.editor .palette-actions::before { top: 3px; }
-.editor .edit-panel .edit-title { margin-bottom: 3px; }
+   side of the rule over the keys (level with the right column's over its controls) and 2 under them; on the right 3
+   under the head, 3 on each side of the rule over the scores, as on the left, and 3 over the status, the rest as the
+   review's right column keeps it. */
+.edit-title { margin-bottom: 3px; }
+.palette-keys { padding-top: 6px; }
+.palette-keys::before { top: 3px; }
 .editor .edit-panel .edit-section { margin-top: 6px; }
 .editor .edit-panel .edit-section::before { top: -3px; }
 .action-who { font-size: var(--type-label-size); font-weight: var(--type-label-weight); color: var(--text-secondary); white-space: nowrap; }
@@ -1113,8 +1183,8 @@ button.center-meta:hover .left { color: var(--text); }
 .edit-score:focus-within { border-color: var(--done); }
 .edit-score span { font-size: var(--type-label-size); font-weight: var(--type-label-weight); color: var(--text-secondary); }
 .edit-value:focus-visible { outline: none; border-color: var(--done); }
-/* A track's button wraps where a language's words do not fit one line, at a phrase where the language marks none. */
-.nav.edit-controls > .action-btn { white-space: normal; line-height: 1.15; overflow-wrap: anywhere; }
+/* A track's button wraps where a language's words do not fit one line, at the end of a word its string marks. */
+.nav.edit-controls > .action-btn { white-space: normal; word-break: keep-all; line-height: 1.15; overflow-wrap: anywhere; }
 .edit-status { align-items: center; }
 /* Analyse while its analysis runs: the plain button Edit is sweeps over it from the left at an even pace, its label
    turning with it, so the answer comes as the sweep ends. */
@@ -1133,22 +1203,49 @@ button.center-meta:hover .left { color: var(--text); }
 .edit-conflict { margin: 0; color: var(--bad); font-size: var(--type-small-strong-size); font-weight: var(--type-small-strong-weight); }
 
 /* ---------- the portrait editor: the review room's places ---------- */
-/* Under a portrait table two panels stand side by side, each a column wide and ruled in three. A line at the top:
-   the status on the left, the switch between the tabs filling the right. Then the open tab, a half in each: the
-   palette's ten lines, six and four, or the round's fields beside its scores. Last, on the left the palette's two
-   lines of declarations (the eight a moment allows) and on the right the controls' four, which no tab moves. */
-.edit-col { grid-row: 2; display: flex; flex-direction: column; min-width: 0; }
-.edit-strip { flex: none; height: var(--line); display: flex; flex-direction: column; justify-content: center; padding: 0 12px; border-bottom: 1px solid var(--border); }
-.edit-strip > .player-switch { display: grid; }
-.edit-strip > p { line-height: 14px; }
-.edit-half { flex: 1; min-height: 0; display: grid; align-content: start; padding: 3px 12px; }
-.edit-half > .palette-tiles { margin: 0; }
-.edit-calls { flex: none; padding: 3.5px 0; border-top: 1px solid var(--border); }
-.editor .edit-calls > .palette-actions { padding-top: 0; }
-.edit-calls > .palette-actions::before { content: none; }
-/* A way of a call among three to a line: a third of the line each. */
-.palette-row.way-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.way-row .action-btn.action-way { grid-column: auto; padding: 0; }
+.edit-lines {
+  grid-area: 2 / 1 / -1 / 3; position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: var(--line);
+  padding: 5px 0; background: var(--bg-panel); border: 1px solid var(--border); border-top: 0; border-radius: 0 0 10px 10px;
+}
+/* The rule between the columns stands on the screen's middle; the one across parts the open tab's keys from the
+   lines above them, or the scores from the round's fields. */
+.edit-lines::before, .edit-lines::after { content: ''; position: absolute; background: var(--border); pointer-events: none; }
+.edit-lines::before { left: calc(50% - 0.5px); top: 0; bottom: 0; width: 1px; }
+.edit-lines::after { right: 0; height: 1px; }
+.edit-lines.position::after { left: 50%; top: calc(5px + 3 * var(--line)); }
+.edit-lines.round::after { left: 0; top: calc(5px + 4 * var(--line)); }
+.edit-lines > .palette-row, .edit-lines > .side-foot, .edit-lines > .palette-actions, .edit-tabs { grid-column: 2; padding: 0 12px; }
+.edit-tabs { grid-row: 1; display: grid; align-items: center; }
+.edit-tabs > .player-switch { display: grid; }
+.edit-tabs .player-switch > button { height: 40px; padding: 0; }
+.edit-lines > .palette-row { grid-row: 2; }
+.edit-lines > .side-foot { grid-row: 3; border: 0; }
+.edit-lines > .side-foot .nav { grid-template-rows: var(--line); }
+.edit-lines > .palette-actions { grid-row: 4 / 7; }
+/* The menu of models lies over the three lines under its key, a tab's keys or scores. */
+.edit-lines .model-popover { background: var(--bg-panel); }
+.palette-pad { grid-area: 1 / 1 / 7 / 2; }
+.edit-fields { grid-area: 1 / 1 / 5 / 2; padding: 0 12px; }
+.edit-scores { grid-area: 5 / 1 / 7 / 3; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.edit-scores > .edit-line { padding: 0 12px; }
+.edit-lines .edit-step svg { width: 14px; height: 11px; }
+.edit-lines .t.cm { --w: 27px; --h: 35px; }
+.edit-lines .t.cm.side { --w: 36px; --h: 27px; }
+/* The pad's tiles are the hand's, each overlapping the last by its edge, the two squares apart by a key's gap. */
+.palette-pad { padding-left: 12px; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.pad-row { display: grid; grid-template-columns: repeat(7, 41px); height: var(--line); align-items: center; }
+.pad-tile { position: relative; height: var(--line); display: flex; align-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.pad-tile:nth-child(n + 4) { left: 6.5px; }
+.pad-tile[aria-disabled] { cursor: default; }
+.pad-tile.held { z-index: 3; }
+.pad-tile.held > .t { transform: translateY(-8px); }
+/* What a finger holds, drawn twice its size above the finger, within the page's edges. */
+.held-tile { position: absolute; z-index: 3; left: 21px; bottom: calc(100% + 4px); transform: translateX(-50%); pointer-events: none; }
+.t.held { --w: 84px; --h: 112px; border-radius: 4px; box-shadow: var(--shadow-panel); }
+.t.ghost img { opacity: var(--opacity-dim); }
+/* The status between the rivers and the hand, where a live game's calls stand. */
+.table-status { position: absolute; left: 53px; right: 53px; top: 541px; height: 64px; display: grid; place-content: center; text-align: center; pointer-events: none; }
+.table-status > p { line-height: 1.08; }
 
 /* The title of a block on a card (Play's Tenhou private room block, each part of the desktop's settings), over fields
    and rows in body. */
