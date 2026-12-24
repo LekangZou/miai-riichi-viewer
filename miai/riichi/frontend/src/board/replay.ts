@@ -73,21 +73,30 @@ export interface Meld {
   added?: string;
 }
 
-/** A hand line's width in px with its melds, its drawn tile's slot counted always
- *  so the line never changes with a draw: table tiles overlap by 1px, a sideways one is 9px wider. */
-export function handWidth(melds: Meld[], { apart, gap }: { apart: number; gap: number }): number {
+/** How a seat's tiles stand in a row: from one tile to the next, before the drawn tile, and beside each meld. */
+interface Row { pitch: number; drawn: number; meld: number }
+
+/** A seat's line at a table: its row, its usual length and the long one. */
+export interface SeatLine extends Row { usual: number; long: number }
+
+/** The desktop's lines: 498 long, room for three open kans and the hand they leave; 540, room for four open kans. */
+export const DESKTOP_LINE: SeatLine = { pitch: 26, drawn: 6, meld: 6, usual: 498, long: 540 };
+/** The portrait table's, its tiles larger (styles.css: `.portrait .opp-line`). */
+export const PORTRAIT_LINE: SeatLine = { pitch: 29, drawn: 5, meld: 3, usual: 553, long: 581 };
+
+/** How wide a seat's concealed tiles, its drawn tile and its melds stand in one row. The drawn tile's place is always
+ *  counted, so the line never changes with a draw: tiles overlap by 1px, a sideways one is 9px wider. */
+export function handWidth(melds: Meld[], { pitch, drawn, meld }: Row): number {
   const concealed = 13 - 3 * melds.length;
-  const groups = melds.map(m => 26 * m.tiles.length + 1 + (m.side === null ? 0 : 9));
-  const laid = groups.reduce((width, group) => width + group, 0);
-  return 26 * concealed + 1 + apart + 27 + (groups.length > 0 ? apart + laid + gap * (groups.length - 1) : 0);
+  const laid = melds.reduce((width, m) => width + meld + pitch * m.tiles.length + 1 + (m.side === null ? 0 : 9), 0);
+  return pitch * concealed + 1 + drawn + pitch + 1 + laid;
 }
 
-/** Another seat's line on the table is 498 long, room for three open kans and the hand they leave. A line that needs
- *  more (four melds with open kans among them) is 540, room for four open kans: its concealed tiles
- *  start this much earlier, and its melds stay where they lie. Two lengths only, so the hand moves at most once and
- *  never by less. */
-export function lineShift(melds: Meld[]): number {
-  return handWidth(melds, { apart: 6, gap: 6 }) > 498 ? 42 : 0;
+/** How much earlier than usual a seat's concealed tiles start on its line: nothing where the usual length holds them, else
+ *  up to the long one, its melds staying where they lie. Two lengths only, so the hand moves at most once and never by
+ *  less. */
+export function lineShift(melds: Meld[], line: SeatLine): number {
+  return handWidth(melds, line) > line.usual ? line.long - line.usual : 0;
 }
 
 export interface TableState {

@@ -25,8 +25,9 @@ import { optionKey } from '../review/analysis';
 import { clickedGap, discardSlots, handLine, hoveredSlots, slotsForMove } from './handInteraction';
 import type { ClickedDiscard, ReviewHover } from './handInteraction';
 import { percent } from './percent';
-import { calledIndex, lineShift, openingSeat, tablePlace } from './replay';
-import { ACROSS, seatsOf, windOf } from './seats';
+import { HeldTile, byKeyboard, useHeld } from './heldTile';
+import { DESKTOP_LINE, PORTRAIT_LINE, calledIndex, lineShift, openingSeat, tablePlace } from './replay';
+import { seatsOf, windOf } from './seats';
 import type { Meld, TableState, Word } from './replay';
 import { followingDiscards, lossText, worthAgainst } from '../review/review';
 import type { MjaiEvent, ReviewDecision, ReviewOption } from '../review/review';
@@ -47,9 +48,12 @@ function OddsTip(props: { option: ReviewOption; pick: ReviewOption }): JSX.Eleme
   );
 }
 
-/** Where a call, riichi or win is announced: over the caller's river, by seat relative to the viewer. */
-const SPOT: [number, number][] = [[316, 417], [453, 280], [316, 143], [179, 280]];
+/** Where a call, riichi or win is announced: over the caller's river, by seat relative to the viewer, as steps from the
+ *  table's centre (styles.css: `.callout`). */
+const SPOT: [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
 const CALL_SLOTS = 10;
+/** How far off a tile of the hand or a call's button a finger still holds it. */
+const REACH = { x: 12, y: 24 };
 
 export type CallKey = 'chi' | 'pon' | 'kan' | 'kita' | 'riichi' | 'ron' | 'tsumo' | 'kyuushu' | 'skip';
 /** The call block's priority order: each way to chi, each way to pon, kan, kita, riichi, ron or tsumo, skip. */
@@ -70,6 +74,8 @@ export interface LivePlay {
 }
 
 export interface BoardProps {
+  /** The table of a phone held upright (styles.css: `.portrait .board`), its hand and calls picked by a press held. */
+  portrait: boolean;
   state: TableState;
   viewer: number;
   names: string[];
@@ -317,6 +323,16 @@ export function Board(props: BoardProps): JSX.Element {
   const hoveredMove = hovered === null || hovered.slot !== undefined ? undefined
     : hovered.event ?? decision?.options.find(o => optionKey(o.event) === hovered.key)?.event;
   const liftedByCall = hoveredMove !== undefined && hoveredMove.type !== 'dahai';
+  // A live hand's tile picked: the riichi declared with it, or its discard.
+  const play = (i: number) => {
+    const { option, name, drawn } = slots[i];
+    if (option === undefined) return;
+    clicked.current = { index: drawn ? null : i, pai: name, at: st.at };
+    if (arming) live?.onRiichi(option); else live?.onPick(option);
+  };
+  const holds = props.portrait && live !== undefined;
+  const { held, handlers } = useHeld({ of: live?.options, reach: REACH, pick: key => play(Number(key)) });
+  const line = props.portrait ? PORTRAIT_LINE : DESKTOP_LINE;
   const callers = st.kind === 'declare' ? st.declared : st.actor === null ? [] : [st.actor];
   const edit = props.edit;
   const doraRow = [0, 1, 2, 3, 4].map(i => {
@@ -353,7 +369,7 @@ export function Board(props: BoardProps): JSX.Element {
           if (open !== null && open.index !== null) concealed.splice(open.index, 0, null);
           const shown = props.open || st.faceUp[s];
           return (
-            <div className="seat-group" style={{ transform: `rotate(${ROTATION[rel]}deg)` }} key={s}>
+            <div className={`seat-group place-${rel}`} style={{ transform: `rotate(${ROTATION[rel]}deg)` }} key={s}>
               <div className="river">
                 {rows.map((row, r) => (
                   <div className="river-row" key={r}>
@@ -377,8 +393,8 @@ export function Board(props: BoardProps): JSX.Element {
                 ))}
               </div>
               {rel !== 0 && (
-                <div className="opp-line" style={{ top: rel === ACROSS ? 519 : 558 }}>
-                  <span className="conc" style={{ left: -lineShift(st.melds[s]) }}>
+                <div className="opp-line">
+                  <span className="conc" style={{ left: -lineShift(st.melds[s], line) }}>
                     {concealed.map((name, i) => (name === null
                       ? <span key={i} className="t tb gap" aria-hidden="true" />
                       : <Tile key={i} name={shown ? name : undefined} size="tb" />))}
@@ -419,15 +435,15 @@ export function Board(props: BoardProps): JSX.Element {
       </div>
       {/* A hand's end is told by its settlement panel instead. */}
       {st.word !== null && st.kind !== 'end' && callers.map(caller => (
-        <div className="callout" key={caller} style={{ left: SPOT[relOf(caller)][0], top: SPOT[relOf(caller)][1] }}>
+        <div className="callout" key={caller} style={{ '--dx': SPOT[relOf(caller)][0], '--dy': SPOT[relOf(caller)][1] } as React.CSSProperties}>
           {word(t, st.word as Word)}
         </div>
       ))}
       <div className="board board-overlay">
-        <div className={['self', props.live || declaring ? 'live' : ''].join(' ')} ref={hand}>
+        <div className={['self', props.live || declaring ? 'live' : ''].join(' ')} ref={hand} {...(holds ? handlers : {})}>
           {slots.map((slot, i) => {
             const nth = slots.slice(0, i).filter(other => other.name === slot.name && other.drawn === slot.drawn && !other.gap).length;
-            const cls = ['choice', slot.drawn ? 'drawn' : '', slot.pick ? 'pick' : '', slot.played ? 'played' : '', slot.off ? 'off' : '', lifted.includes(i) ? 'on' : ''].join(' ');
+            const cls = ['choice', slot.drawn ? 'drawn' : '', slot.pick ? 'pick' : '', slot.played ? 'played' : '', slot.off ? 'off' : '', lifted.includes(i) || held === String(i) ? 'on' : ''].join(' ');
             const matches = (o: ReviewOption) => o.event.type === 'dahai' && o.event.pai === slot.name && Boolean(o.event.tsumogiri) === slot.drawn;
             const discard = taken.includes(i) ? undefined : shown.find(matches);
             // Each discard has one representative. The drawn tile has its own copy index.
@@ -441,16 +457,14 @@ export function Board(props: BoardProps): JSX.Element {
                 cls={[slot.pick ? 'pick' : '', slot.drawn && props.believed?.drawn ? 'believed' : '',
                   place.cls].join(' ').trim()} />;
             const option = slot.option;
-            const content = <>{discard !== undefined && !liftedByCall && <OddsTip option={discard} pick={shown[0]} />}{face}</>;
+            const hold = holds && !slot.gap ? (slot.off ? '' : String(i)) : undefined;
+            const content = <>{held === String(i) && <HeldTile name={slot.name} />}{discard !== undefined && !liftedByCall && <OddsTip option={discard} pick={shown[0]} />}{face}</>;
             const enter = () => props.onHover?.({ key: slot.name, slot: i });
             const leave = () => props.onHover?.(null);
             return option !== undefined && props.live
-              ? <button type="button" className={cls} key={i} data-discard={option}
-                  onClick={() => {
-                    clicked.current = { index: slot.drawn ? null : i, pai: slot.name, at: st.at };
-                    if (arming) live?.onRiichi(option); else live?.onPick(option);
-                  }}>{content}</button>
-              : <button type="button" className={cls} key={i} aria-disabled={live !== undefined || undefined} onMouseEnter={enter} onMouseLeave={leave} onFocus={enter} onBlur={leave}
+              ? <button type="button" className={cls} key={i} data-discard={option} data-hold={hold}
+                  onClick={holds ? byKeyboard(() => play(i)) : () => play(i)}>{content}</button>
+              : <button type="button" className={cls} key={i} data-hold={hold} aria-disabled={live !== undefined || undefined} onMouseEnter={enter} onMouseLeave={leave} onFocus={enter} onBlur={leave}
                   onMouseDown={edit ? keepFocus : undefined}
                   onClick={edit && !slot.gap ? () => edit.onHand(slot.name, slot.drawn, nth) : props.onHover && enter}
                   onContextMenu={edit && !slot.gap ? e => { e.preventDefault(); edit.onHandDelete(slot.name, slot.drawn, nth); } : undefined}>{content}</button>;
@@ -458,7 +472,7 @@ export function Board(props: BoardProps): JSX.Element {
         </div>
         <Melds melds={st.melds[viewer]} className="self-melds melds" seat={viewer} edit={edit} />
       </div>
-      {live && <LiveCalls state={st} options={live.options} onPick={live.onPick} ownTurn={ownTurn} level={live.level}
+      {live && <LiveCalls portrait={props.portrait} state={st} options={live.options} onPick={live.onPick} ownTurn={ownTurn} level={live.level}
         arming={arming} onArm={live.onArm} />}
       {calls.length > 0 && (
         <div className="board board-overlay">
@@ -500,7 +514,7 @@ export function Board(props: BoardProps): JSX.Element {
  *  a kind with several ways opens them in the same block, each drawn as the meld it makes, with Cancel in
  *  Skip's place. On the viewer's own turn Skip only puts the block away: a discard plays on. */
 function LiveCalls(props: {
-  state: TableState;
+  portrait: boolean; state: TableState;
   options: MjaiEvent[]; onPick: (index: number) => void; ownTurn: boolean; level?: CallKey;
   /** Choosing a riichi's discard: the block holds only Cancel, in Skip's place. */
   arming: boolean; onArm: (on: boolean) => void;
@@ -524,7 +538,7 @@ function LiveCalls(props: {
     return key === null ? [] : [{ key, event, index }];
   });
   if (ways.length === 0 || away) return null;
-  const items: { key: string; label: React.ReactNode; primary: boolean; onClick: () => void }[] = [];
+  const items: TableButton[] = [];
   if (props.arming) {
     items.push({ key: 'cancel', label: t.cancel, primary: false, onClick: () => props.onArm(false) });
   } else if (kind !== null) {
@@ -540,7 +554,7 @@ function LiveCalls(props: {
       const of = ways.filter(w => w.key === key);
       if (of.length === 0) continue;
       items.push({
-        key, label: t[key], primary: key === 'ron' || key === 'tsumo',
+        key, ref: key === 'riichi' ? riichi : undefined, label: t[key], primary: key === 'ron' || key === 'tsumo',
         onClick: () => {
           if (key === 'riichi') props.onArm(true);
           else if (of.length > 1) setKind(key);
@@ -550,17 +564,34 @@ function LiveCalls(props: {
     }
     if (props.ownTurn) items.push({ key: 'skip', label: t.skip, primary: false, onClick: () => setAway(true) });
   }
+  return <TableButtons portrait={props.portrait} of={props.options} buttons={items} />;
+}
+
+export interface TableButton {
+  key: string; label: React.ReactNode; primary: boolean; onClick: () => void; disabled?: boolean; ref?: React.Ref<HTMLButtonElement>;
+}
+
+/** A live table's buttons: the calls, and a hand's or the game's end's. They fill the call block from its lower right. On a
+ *  phone a press holds one, twice its size over the finger. `of` is what they answer (`useHeld`). */
+export function TableButtons(props: { portrait: boolean; of: unknown; buttons: TableButton[]; note?: React.ReactNode }): JSX.Element {
+  const buttons = props.buttons.slice(-CALL_SLOTS);
+  const { held, handlers } = useHeld({ of: props.of, reach: REACH, pick: key => buttons.find(button => button.key === key)?.onClick() });
   return (
     <div className="board board-overlay">
-      <div className="calls live">
-        {Array.from({ length: Math.max(0, CALL_SLOTS - items.length) }, (_, i) => <span key={`empty-${i}`} />)}
-        {items.slice(-CALL_SLOTS).map(item => (
-          <button type="button" key={item.key} ref={item.key === 'riichi' ? riichi : undefined}
-            className={`action-btn${item.primary ? ' action-btn-primary' : ''}`} onClick={item.onClick}>
-            {item.label}
-          </button>
-        ))}
+      <div className="calls live" {...(props.portrait ? handlers : {})}>
+        {Array.from({ length: CALL_SLOTS - buttons.length }, (_, i) => <span key={`empty-${i}`} />)}
+        {buttons.map(({ key, label, primary, disabled, onClick, ref }) => {
+          const look = `action-btn${primary ? ' action-btn-primary' : ''}`;
+          return (
+            <button type="button" key={key} ref={ref} className={look} disabled={disabled} data-hold={props.portrait ? (disabled ? '' : key) : undefined}
+              onClick={props.portrait ? byKeyboard(onClick) : onClick}>
+              {label}
+              {held === key && <span className={`held-key ${look}`} aria-hidden="true">{label}</span>}
+            </button>
+          );
+        })}
       </div>
+      {props.note}
     </div>
   );
 }

@@ -18,7 +18,6 @@ import React from 'react';
 import { CloseButton, GamePaneHeader, PanelBoundary, StepIcon, useStrings } from '@miai/ui';
 import type { CanvasLayout } from '@miai/ui';
 import type { ReviewHover } from '../board/handInteraction';
-import { portraitReviewTracks, roomRows } from './roomLayout';
 import { ReviewReport } from './Report';
 import { AttackPanel, DecisionBoard, DecisionZoom, DefencePanel, MiaiCard, useDecisionView } from './DecisionView';
 import { decisionAt, readReview } from './reviewStep';
@@ -340,7 +339,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
     </>
   );
 
-  const counts = roomRows(props.layout);
+  const { portrait } = props.layout;
   // A press belongs to the panel where it started. The table and branch controls keep their own gestures.
   const hiddenPanel = (target: EventTarget) => {
     if (!(target instanceof Element)) return null;
@@ -353,13 +352,13 @@ export function RoomView(props: RoomViewProps): JSX.Element {
   const total = review.summary;
   const gamePoints = gameChange(review.events, hands, viewer);
   return (
-    <div className={`rr-room review playing${policy ? ' policy-only' : ''}`} style={props.layout.portrait ? { gridTemplateRows: portraitReviewTracks(props.layout.height) } : undefined}
+    <div className={`rr-room review playing${policy ? ' policy-only' : ''}`}
       onMouseDown={e => {
         const panel = hiddenPanel(e.target);
         if (e.button === 2 && panel) setPeeking(panel);
       }}
       onContextMenu={e => { if (hiddenPanel(e.target)) e.preventDefault(); }}>
-      {!policy && <DefencePanel count={counts.defence} at={at} ui={ui} />}
+      {!policy && <DefencePanel portrait={portrait} at={at} ui={ui} />}
 
       <div className="game-table">
         <GamePaneHeader
@@ -393,7 +392,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
         <div className="table-area" ref={table}>
           {/* A board that fails to draw a step leaves the note in its place; the panels, the steps and the report run on. */}
           <PanelBoundary name="board" shows={idx}>
-            <DecisionBoard at={at} ui={ui} names={review.names} models={oddsAt(displayed, at.decision?.at ?? null)} open={open || peeking === 'hands'} onRound={toggleHands} onTurns={toggleTurns}
+            <DecisionBoard portrait={portrait} at={at} ui={ui} names={review.names} models={oddsAt(displayed, at.decision?.at ?? null)} open={open || peeking === 'hands'} onRound={toggleHands} onTurns={toggleTurns}
               onRiverJump={event => go(stepAt[event])} />
           </PanelBoundary>
           {st.kind === 'end' && st.word !== 'draw' && <PanelBoundary name="win panel" shows={idx}><WinPanel review={review} state={st} viewer={viewer} /></PanelBoundary>}
@@ -464,7 +463,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
       </div>
 
       <div className="side-col">
-        {!policy && <PanelBoundary name="attack panel" shows={idx}><AttackPanel count={counts.attack} at={at} ui={ui} /></PanelBoundary>}
+        {!policy && <PanelBoundary name="attack panel" shows={idx}><AttackPanel portrait={portrait} at={at} ui={ui} /></PanelBoundary>}
         <div className="side-panel controls">
           <PanelBoundary name="Miai card" shows={idx}>
             {decisionCovered && peeking !== 'decision'
@@ -509,7 +508,7 @@ export function RoomView(props: RoomViewProps): JSX.Element {
           </div>
         </div>
       </div>
-      <DecisionZoom ui={ui} />
+      <DecisionZoom ui={ui} portrait={portrait} />
     </div>
   );
 }

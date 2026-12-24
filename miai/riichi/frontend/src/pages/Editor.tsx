@@ -23,7 +23,7 @@ import type { Choice } from '../editor/EditorPalette';
 import React from 'react';
 import { CanvasFrame, ErrorBubble, GamePaneHeader, useErrorText, usePlayerErrorText, useStrings } from '@miai/ui';
 import type { CanvasLayout, PlayerErrorCode } from '@miai/ui';
-import { EDITOR_PORTRAIT, portraitEditorTracks, portraitReviewTracks, roomRows } from '../review/roomLayout';
+import { REVIEW_PORTRAIT } from '../review/roomLayout';
 import { AttackPanel, DecisionBoard, DecisionZoom, DefencePanel, MiaiCard, useDecisionView } from '../review/DecisionView';
 import { getReview } from '../api';
 import { useEditorCheck } from '../editor/editorCheck';
@@ -157,7 +157,7 @@ function OpenedPosition(props: {
   }, []);
   if (position === null) {
     return (
-      <CanvasFrame portrait={EDITOR_PORTRAIT}>
+      <CanvasFrame portrait={REVIEW_PORTRAIT}>
         <div className="rr-room review editor">
           <aside className="side-panel" />
           <div className="game-table">
@@ -170,7 +170,7 @@ function OpenedPosition(props: {
     );
   }
   return (
-    <CanvasFrame portrait={EDITOR_PORTRAIT}>
+    <CanvasFrame portrait={REVIEW_PORTRAIT}>
       {layout => <Editor layout={layout} tab="position" initial={position} navigate={props.navigate} analysed={null} declaring={false} onPosition={props.onPosition} />}
     </CanvasFrame>
   );
@@ -446,7 +446,6 @@ export function Editor(props: { layout: CanvasLayout; tab: Tab; initial: Positio
   const policy = analysed !== null && policyOnly(analysed.review);
   const shownNames = seatsOf(rules.players).map(relName);
   const { portrait } = props.layout;
-  const rows = roomRows(props.layout);
   // A portrait editor's keys stand close on every side, so a failed request says so in the status's own place there.
   if (portrait && !analysing && requestError !== null) status = { text: requestError, bad: true };
   const statusLine = status !== null && <p className={status.bad ? 'edit-conflict' : 'edit-hint'}>{status.text}</p>;
@@ -462,8 +461,8 @@ export function Editor(props: { layout: CanvasLayout; tab: Tab; initial: Positio
       <div className="table-area" ref={tableArea} onClick={ev => {
         if (!analysing && !(ev.target as Element).closest('button')) frame(null);
       }}>
-        {analysed !== null ? <DecisionBoard at={analysed} ui={ui} names={shownNames} models={oddsAt(models, analysed.decision?.at ?? null)} open={false} />
-          : <Board sorted={false} state={st} viewer={viewer} names={shownNames} decision={null} models={[]} open={false} hover={ui.hover} onHover={ui.setHover} edit={boardEdit} />}
+        {analysed !== null ? <DecisionBoard portrait={portrait} at={analysed} ui={ui} names={shownNames} models={oddsAt(models, analysed.decision?.at ?? null)} open={false} />
+          : <Board portrait={portrait} sorted={false} state={st} viewer={viewer} names={shownNames} decision={null} models={[]} open={false} hover={ui.hover} onHover={ui.setHover} edit={boardEdit} />}
         {portrait && !analysing && <div className="table-status" role="status">{statusLine}</div>}
       </div>
     </div>
@@ -482,18 +481,18 @@ export function Editor(props: { layout: CanvasLayout; tab: Tab; initial: Positio
   // The analysis stands as a review's decision does, in the review room's own places.
   if (analysed !== null) {
     return (
-      <div className={`rr-room review editor playing${policy ? ' policy-only' : ''}`} style={portrait ? { gridTemplateRows: portraitReviewTracks(props.layout.height) } : undefined}>
-        {!policy && <DefencePanel count={rows.defence} at={analysed} ui={ui} />}
+      <div className={`rr-room review editor playing${policy ? ' policy-only' : ''}`}>
+        {!policy && <DefencePanel portrait={portrait} at={analysed} ui={ui} />}
         {table}
         <div className="side-col">
-          {!policy && <AttackPanel count={rows.attack} at={analysed} ui={ui} />}
+          {!policy && <AttackPanel portrait={portrait} at={analysed} ui={ui} />}
           <div className="side-panel controls">
             {models !== null ? <MiaiCard name={models.current.name} at={analysed} ui={ui} />
               : <div className="dcard edit-status" role="status">{statusLine}</div>}
             {foot}
           </div>
         </div>
-        <DecisionZoom ui={ui} />
+        <DecisionZoom ui={ui} portrait={portrait} />
       </div>
     );
   }
@@ -521,7 +520,7 @@ export function Editor(props: { layout: CanvasLayout; tab: Tab; initial: Positio
   // columns. The right one's first three are the tabs', the edits' and the game's; the open tab has the rest.
   if (portrait) {
     return (
-      <div className="rr-room review editor" style={{ gridTemplateRows: portraitEditorTracks }}>
+      <div className="rr-room review editor">
         {table}
         <div className={`edit-lines ${tab}`}>
           {tab === 'position' ? <PalettePad {...palette} onHeld={setHeld} />
@@ -535,7 +534,7 @@ export function Editor(props: { layout: CanvasLayout; tab: Tab; initial: Positio
           {tab === 'position' ? <PaletteActions {...palette} />
             : <div className="edit-scores" role="group" aria-label={t.editScores} onFocusCapture={leaveHand}>{scores}</div>}
         </div>
-        <DecisionZoom ui={ui} />
+        <DecisionZoom ui={ui} portrait={portrait} />
       </div>
     );
   }
@@ -554,7 +553,7 @@ export function Editor(props: { layout: CanvasLayout; tab: Tab; initial: Positio
           {foot}
         </div>
       </div>
-      <DecisionZoom ui={ui} />
+      <DecisionZoom ui={ui} portrait={portrait} />
     </div>
   );
 }

@@ -17,41 +17,58 @@
 import React from 'react';
 import { Tile } from './Tile';
 
-/** Tiles picked by touch: a press holds the tile under the finger, sliding holds the one it slides to, letting go picks
- *  it, and letting go off the tiles picks nothing. `held` is the tile now under the finger; every tile element names
- *  itself in `data-pai`, and one that cannot be picked leaves it out. */
-export function useHeldTile(pick: (pai: string) => void, onHeld: (pai: string | null) => void) {
-  const [press, setPress] = React.useState<{ id: number; pai: string | null } | null>(null);
-  const under = (e: React.PointerEvent<HTMLElement>) => {
-    const tile = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-pai]');
-    return tile && e.currentTarget.contains(tile) ? tile.dataset.pai! : null;
+interface Press<T> { id: number; key: string | null; of: T }
+
+/** Pieces picked by touch: a press holds the piece under the finger, sliding holds the one it slides to, letting go picks
+ *  it, and letting go off them picks nothing. A piece names itself in `data-hold`, empty where it cannot be picked; the
+ *  finger is on it up to `reach` px outside its box. `held` is the piece now under the finger, and `onHeld` hears of each.
+ *  A press belongs to what the pieces stood for as it began, `of`: where that has changed, it holds and picks nothing. */
+export function useHeld<T>(props: { of: T; reach: { x: number; y: number }; pick: (key: string) => void; onHeld?: (key: string | null) => void }) {
+  const [press, setPress] = React.useState<Press<T> | null>(null);
+  const under = (e: React.PointerEvent<HTMLElement>): string | null => {
+    const box = e.currentTarget;
+    const scale = box.getBoundingClientRect().width / box.offsetWidth;
+    let nearest: string | null = null;
+    let least = Infinity;
+    for (const piece of box.querySelectorAll<HTMLElement>('[data-hold]')) {
+      const rect = piece.getBoundingClientRect();
+      const x = Math.max(rect.left - e.clientX, e.clientX - rect.right, 0) / scale;
+      const y = Math.max(rect.top - e.clientY, e.clientY - rect.bottom, 0) / scale;
+      if (x > props.reach.x || y > props.reach.y || x + y >= least) continue;
+      least = x + y;
+      nearest = piece.dataset.hold!;
+    }
+    return nearest || null;
   };
-  const hold = (next: { id: number; pai: string | null } | null) => { setPress(next); onHeld(next?.pai ?? null); };
+  const hold = (next: Press<T> | null) => { setPress(next); props.onHeld?.(next?.key ?? null); };
   return {
-    held: press?.pai ?? null,
+    held: press !== null && press.of === props.of ? press.key : null,
     handlers: {
       onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
-        const pai = under(e);
-        if (pai === null || press !== null || e.button !== 0) return;
+        const key = under(e);
+        if (key === null || press !== null || e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        hold({ id: e.pointerId, pai });
+        hold({ id: e.pointerId, key, of: props.of });
       },
       onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
         if (press?.id !== e.pointerId) return;
-        const pai = under(e);
-        if (pai !== press.pai) hold({ id: e.pointerId, pai });
+        const key = under(e);
+        if (key !== press.key) hold({ ...press, key });
       },
       onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
         if (press?.id !== e.pointerId) return;
-        const pai = under(e);
+        const key = under(e);
         hold(null);
-        if (pai !== null) pick(pai);
+        if (key !== null && press.of === props.of) props.pick(key);
       },
       onPointerCancel: (e: React.PointerEvent<HTMLElement>) => { if (press?.id === e.pointerId) hold(null); },
-      onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+      onContextMenu: (e: React.MouseEvent) => { e.preventDefault(); e.stopPropagation(); },
     },
   };
 }
+
+/** A held piece's own click: a finger's follows its press, which has picked already; a keyboard's has none before it. */
+export const byKeyboard = (run: () => void) => (e: React.MouseEvent) => { if (e.detail === 0) run(); };
 
 /** The tile under the finger, twice the hand's, over the place it stands at. */
 export function HeldTile(props: { name: string }): JSX.Element {

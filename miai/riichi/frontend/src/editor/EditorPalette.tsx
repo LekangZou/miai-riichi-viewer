@@ -18,7 +18,7 @@ import React from 'react';
 import { useStrings } from '@miai/ui';
 import { strings } from '../i18n';
 import { MiniMeld } from '../board/Board';
-import { HeldTile, useHeldTile } from '../board/heldTile';
+import { HeldTile, byKeyboard, useHeld } from '../board/heldTile';
 import { Tile } from '../board/Tile';
 import { kindOf } from '../board/tiles';
 import { placeOf } from '../board/seats';
@@ -136,12 +136,12 @@ export function PaletteTiles(props: PaletteProps): JSX.Element {
   );
 }
 
-/** The portrait editor's tiles, as large as the hand's: held, slid over and let go (`useHeldTile`). */
+/** The portrait editor's tiles, as large as the hand's: held, slid over and let go (`useHeld`). */
 export function PalettePad(props: PaletteProps & { onHeld: (pai: string | null) => void }): JSX.Element {
   const t = useStrings(strings);
   const picks = usePicks(props);
   const pick = (pai: string) => props.pickAll([pai], false);
-  const { held, handlers } = useHeldTile(pick, props.onHeld);
+  const { held, handlers } = useHeld({ of: null, reach: { x: 0, y: 0 }, pick, onHeld: props.onHeld });
   return (
     <div className="palette-pad" role="group" aria-label={t.editPalette} {...handlers}>
       {PAD_ROWS.map((row, i) => (
@@ -149,10 +149,9 @@ export function PalettePad(props: PaletteProps & { onHeld: (pai: string | null) 
           {row.map(pai => {
             if (!picks.exists(pai)) return <span className="pad-tile" key={pai} aria-hidden="true" />;
             const off = !picks.primary(pai);
-            // A finger's click follows its press, which has picked already; a keyboard's has none before it.
             return (
-              <button type="button" key={pai} className={`pad-tile${held === pai ? ' held' : ''}`} data-pai={off ? undefined : pai} aria-disabled={off || undefined}
-                onMouseDown={e => e.preventDefault()} onClick={e => { if (e.detail === 0 && !off) pick(pai); }}>
+              <button type="button" key={pai} className={`pad-tile${held === pai ? ' held' : ''}`} data-hold={off ? '' : pai} aria-disabled={off || undefined}
+                onMouseDown={e => e.preventDefault()} onClick={byKeyboard(() => { if (!off) pick(pai); })}>
                 <Tile name={pai} size="hd" cls={off ? 'dim' : ''} />
                 {held === pai && <HeldTile name={pai} />}
               </button>

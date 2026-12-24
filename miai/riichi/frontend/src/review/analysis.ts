@@ -96,6 +96,11 @@ function rankedPanel(ranked: AnalysisRow[], count: number, side: 'attack' | 'def
   return [...visible, ...ranked.filter(row => !visible.includes(row))];
 }
 
+/** Miai's choice, the played move, then by Miai's odds: a phone's few rows, the same moves in both panels. */
+export function choiceFirst(rows: readonly AnalysisRow[]): AnalysisRow[] {
+  return [...rows].sort((a, b) => Number(b.pick) - Number(a.pick) || Number(b.played) - Number(a.played) || b.p - a.p);
+}
+
 export function shownRows(rows: AnalysisRow[], count: number, hoverKey: string | undefined): AnalysisRow[] {
   const visible = rows.slice(0, count);
   const pointed = rows.findIndex(row => row.key === hoverKey);
