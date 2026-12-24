@@ -179,7 +179,8 @@ test('a packaged service exit shows the entire error without the server and copi
     await popup.click('#copy');
     await popup.locator('#copy').filter({ hasText: 'コピーしました' }).waitFor();
     assert.equal(await viewer.evaluate(({ clipboard }) => clipboard.readText()), text);
-    await popup.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+    // Closing the window ends the app, which may go before it answers this call: its exit code is the answer.
+    void popup.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))).catch(() => {});
     assert.equal((await finished)[0], 1);
   } finally {
     if (child.exitCode === null) child.kill('SIGKILL');
@@ -200,7 +201,7 @@ test('a packaged launch failure before port assignment can still open its error 
     await popup.waitForFunction(() => document.querySelector('textarea').value.includes('ENOENT'));
     assert.equal(await popup.evaluate(() => typeof window.miaiDesktop), 'undefined');
     assert.equal(await popup.locator('button').count(), 2);
-    await popup.evaluate(() => document.querySelector('#close').click());
+    void popup.evaluate(() => document.querySelector('#close').click()).catch(() => {});
     assert.equal((await finished)[0], 1);
   } finally {
     if (child.exitCode === null) child.kill('SIGKILL');
