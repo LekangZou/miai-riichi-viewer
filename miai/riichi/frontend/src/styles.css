@@ -1022,6 +1022,10 @@ button.center-meta:hover .left { color: var(--text); }
 .side-body.od::before { content: ''; position: absolute; left: 0; right: 0; top: calc(var(--line) - 1px); height: 1px; background: var(--border); }
 .od-table { width: calc(100% + 12px); margin: 0 -6px; border-collapse: collapse; table-layout: fixed; }
 .od-table col.tile { width: 77px; }
+/* a phone's head column holds a called meld, its tiles the call buttons' size as on the card */
+.portrait .od-table col.tile { width: 85px; }
+.portrait .od-table .mini .t.cm { --w: calc(22px * 10 / 9); --h: calc(29px * 10 / 9); }
+.portrait .od-table .mini .t.cm.side { --w: calc(29px * 10 / 9); --h: calc(22px * 10 / 9); }
 .od-table th { height: var(--row); padding: 0 8px 7px 0; vertical-align: bottom; font-size: var(--type-label-size); font-weight: var(--type-label-weight); line-height: calc(16 * var(--u)); color: var(--text-secondary); text-align: center; white-space: nowrap; }
 .od-table th.head { padding: 0 0 7px 6px; }
 .od-table tbody tr { height: var(--row); }
