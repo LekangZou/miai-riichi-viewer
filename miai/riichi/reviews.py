@@ -55,10 +55,6 @@ def read_game(log_json: dict) -> TenhouGame:
         if ((any(key in rule for key in red_fields) and not any(rule.get(key) for key in red_fields))
                 or (not any(key in rule for key in red_fields) and isinstance(disp, str) and disp and "赤" not in disp)):
             raise PlayerError("log_no_red_fives", "Only games with red fives can be reviewed.")
-    hands = log_json.get("log")
-    if isinstance(hands, list) and any(isinstance(hand, list) and len(hand) > 1 and isinstance(hand[1], list)
-            and any(type(score) is int and score < 0 for score in hand[1]) for hand in hands):
-        raise PlayerError("log_negative_scores", "Games continuing below zero points cannot be reviewed.")
     try:
         game = read_tenhou6(log_json)
     except UnsupportedTenhouLog as error:

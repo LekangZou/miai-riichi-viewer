@@ -24,6 +24,7 @@ from fastapi.testclient import TestClient
 
 from miai.riichi.action_examples import sanma_record
 from miai.riichi.review_requests import recorded_fields
+from miai.riichi.reviews import read_game
 from miai.riichi.server.review_logs import install_review_logs
 from riichi_runtime.game.tenhou6 import read_tenhou6
 
@@ -71,3 +72,14 @@ def test_recorded_fields_keep_the_payment_and_unknown_ending_on_partial_import()
     assert recorded_fields(source) == source
     hand.pop()
     assert recorded_fields(source) == source
+
+
+def test_a_game_that_plays_on_below_zero_is_read_with_its_scores() -> None:
+    source = sanma_record()
+    hand = deepcopy(source["log"][0])
+    hand[1][:3] = [-1500, 70500, 36000]
+    source["log"].append(hand)
+    before = deepcopy(source)
+    game = read_game(source)
+    assert source == before and not game.issues
+    assert [event["scores"] for event in game.events if event["type"] == "start_kyoku"][1] == [-1500, 70500, 36000]
