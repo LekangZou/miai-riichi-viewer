@@ -19,7 +19,7 @@ import { useErrorText, usePlayerErrorText, useStrings } from '@miai/ui';
 import type { PlayerErrorCode } from '@miai/ui';
 import { askEdits, reviewOffers, type Offer } from '../comparisons';
 import { getReview } from '../api';
-import { useRequestCheck } from '../requestCheck';
+import type { RequestCheck } from '../requestCheck';
 import { strings } from '../i18n';
 import type { EditConflict, Review } from '../review/review';
 import type { MainReview } from '../review/models';
@@ -84,11 +84,10 @@ function useEditorSelection(players: 3 | 4): EditorSelection {
 }
 
 /** Submit the position for analysis, poll its review and show the answer for the matching record and settings. */
-export function useEditorAnalysis(p: Position, initial: Review | null) {
+export function useEditorAnalysis(p: Position, check: RequestCheck, initial: Review | null) {
   const t = useStrings(strings);
   const errorText = useErrorText();
   const playerErrorText = usePlayerErrorText();
-  const check = useRequestCheck();
   const selection = useEditorSelection(playersOf(p.events));
   const [submission, setSubmission] = React.useState<Submission | null>(null);
   const generation = React.useRef(0);
@@ -176,5 +175,5 @@ export function useEditorAnalysis(p: Position, initial: Review | null) {
     clearSubmission();
     setShowing(false);
   }
-  return { key, selection, busy, waiting, submission, analysis, showing, leave, submit, check, request };
+  return { key, selection, busy, waiting, submission, analysis, showing, leave, submit, request };
 }

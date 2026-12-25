@@ -959,9 +959,8 @@ button.center-meta:hover .left { color: var(--text); }
 .side-col .dcard { flex: 1; height: auto; padding: 7px 12px; }
 :is(.side-col, .editor) .side-foot { flex: none; padding: 3.5px 12px; }
 :is(.side-col, .editor) .nav { flex: none; grid-template-rows: repeat(4, var(--line)); row-gap: 0; align-items: center; }
-/* The controls' check and a branch's error open over the decision card, above the buttons that asked. */
+/* A branch's error opens over the decision card, above the buttons that asked. */
 :is(.side-col, .editor) .side-foot { position: relative; }
-:is(.side-col, .editor) .side-foot .request-check { top: auto; bottom: calc(100% + 6px); }
 .header-original { color: inherit; }
 /* As tall as the live table's call buttons; a line leaves them about the 6px apart the grid's columns are. */
 :is(.side-col, .editor) .nav .action-btn { height: var(--side-btn); }
@@ -1172,16 +1171,20 @@ button.center-meta:hover .left { color: var(--text); }
 }
 .edit-value::-webkit-inner-spin-button, .edit-value::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 /* A score as the table writes it: the hundreds typed, then its two noughts, smaller and in the secondary ink, on the
-   number's own line. The typed digits are as wide as they are, so the whole score sits in the middle of its box. */
+   number's own line. The digits are written once unseen under the field and give it their width, so the whole score sits
+   in the middle of its box. Not `ch`: Safari takes that from the first face listed, which has no digits. */
 .edit-score { display: flex; flex-wrap: wrap; align-content: center; align-items: baseline; justify-content: center; cursor: text; }
+.edit-digits { display: inline-grid; }
+.edit-digits > * { grid-area: 1 / 1; }
+.edit-digits > span { visibility: hidden; }
 .edit-score input {
-  min-width: 1ch; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: right;
+  width: 0; min-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: right;
   appearance: textfield; -moz-appearance: textfield;
 }
 .edit-score input::-webkit-inner-spin-button, .edit-score input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .edit-score input:focus-visible { outline: none; }
 .edit-score:focus-within { border-color: var(--done); }
-.edit-score span { font-size: var(--type-label-size); font-weight: var(--type-label-weight); color: var(--text-secondary); }
+.edit-score small { font-size: var(--type-label-size); font-weight: var(--type-label-weight); color: var(--text-secondary); }
 .edit-value:focus-visible { outline: none; border-color: var(--done); }
 /* A track's button wraps where a language's words do not fit one line, at the end of a word its string marks. */
 .nav.edit-controls > .action-btn { white-space: normal; word-break: keep-all; line-height: 1.15; overflow-wrap: anywhere; }
