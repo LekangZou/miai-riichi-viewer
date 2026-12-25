@@ -121,8 +121,11 @@ def test_a_riichi_from_below_its_stake_is_judged_where_the_log_declares_it(point
         assert all(item.reason is None for item in reviewed(declaration(points, declared = True), seat))
 
 
-def test_a_riichi_with_its_stake_in_hand_reads_the_table_as_it_stands() -> None:
+@pytest.mark.parametrize("points", [-1500, 900, 1000])
+def test_a_declared_riichi_leaves_the_recorded_table_as_the_model_reads_it(points: int) -> None:
     library = FixedReviewModel(4).library
-    riichi, silent = (prepare_review(read_game(declaration(1000, declared = declared)), 0, library = library, bot = "B").hands[0]
+    riichi, silent = (prepare_review(read_game(declaration(points, declared = declared)), 0, library = library, bot = "B").hands[0]
                       for declared in (True, False))
-    assert (riichi.cells[:9] == silent.cells[:9]).all()
+    declared = riichi.decisions[1].step
+    assert (riichi.cells[:declared + 1] == silent.cells[:declared + 1]).all()
+    assert (riichi.masks[declared] != silent.masks[declared]).any() == (points < 1000)

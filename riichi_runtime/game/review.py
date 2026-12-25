@@ -231,22 +231,22 @@ class _HandReader:
             self.lost = self.lost or "outside_our_rules"
             self._unavailable(at)
 
-    def _stake_lent(self, start, at):
-        """The draw as the seat would see it holding exactly the riichi stake, or None unless the log declares riichi
-        there from less. Rooms without busting allow that; only this draw offers it, and the table keeps its scores."""
+    def _declarable(self, start, at, frame):
+        """The draw with riichi among its choices where the log declares it from under the stake, as rooms without
+        busting allow. The choices are those of the seat holding the stake; what the model reads stays as recorded."""
         answer = _answer_at(self.events, at, self.seat)
         scores = self.events[start]["scores"]
         if answer is None or self.events[answer]["type"] != "reach" or scores[self.seat] >= RIICHI_STAKE:
-            return None
-        lent = [RIICHI_STAKE if seat == self.seat else score for seat, score in enumerate(scores)]
+            return frame
+        staked = [RIICHI_STAKE if seat == self.seat else score for seat, score in enumerate(scores)]
         projector = self.open_projector()
         try:
-            frame = projector.apply(private(dict(self.events[start], scores = lent), self.seat))
+            choices = projector.apply(private(dict(self.events[start], scores = staked), self.seat))
             for event in self.events[start + 1:at + 1]:
-                frame = projector.apply(private(event, self.seat))
+                choices = projector.apply(private(event, self.seat))
         finally:
             projector.close()
-        return frame
+        return replace(frame, mask = choices.mask, actions = choices.actions)
 
     def _feed(self, start, at):
         event = self.events[at]
@@ -268,7 +268,7 @@ class _HandReader:
         except RuntimeError as error:
             raise ReviewError(str(error), reason = "hand_not_rebuilt") from error
         if own and kind == "tsumo":
-            frame = self._stake_lent(start, at) or frame
+            frame = self._declarable(start, at, frame)
         if own and kind == "reach":
             self._declaration(at)
         if frame is None:
