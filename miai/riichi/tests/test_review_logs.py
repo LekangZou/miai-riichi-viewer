@@ -19,6 +19,7 @@
 from copy import deepcopy
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -26,6 +27,8 @@ from miai.riichi.action_examples import sanma_record
 from miai.riichi.review_requests import recorded_fields
 from miai.riichi.reviews import read_game
 from miai.riichi.server.review_logs import install_review_logs
+from miai.riichi.tests.outcomes import FixedReviewModel
+from riichi_runtime.game.review import prepare_review, review_prepared
 from riichi_runtime.game.tenhou6 import read_tenhou6
 
 
@@ -83,3 +86,43 @@ def test_a_game_that_plays_on_below_zero_is_read_with_its_scores() -> None:
     game = read_game(source)
     assert source == before and not game.issues
     assert [event["scores"] for event in game.events if event["type"] == "start_kyoku"][1] == [-1500, 70500, 36000]
+
+
+def declaration(points: int, *, declared: bool) -> dict:
+    """Seat zero is ready on its first draw and still ready on its second, where it may declare."""
+    deals = [[12, 13, 22, 23, 24, 35, 36, 37, 26, 27, 28, 38, 38], [21, 21, 23, 24, 25, 33, 34, 29, 29, 42, 42, 46, 46],
+             [31, 32, 33, 34, 18, 18, 37, 17, 39, 43, 43, 47, 47], [11, 16, 13, 24, 25, 26, 37, 38, 39, 44, 44, 45, 46]]
+    draws = [[41, 45, 46], [32, 16], [44, 19], [31, 17]]
+    discards = [[60, "r60" if declared else 60, 60], [60, 60], [60, 60], [60, 60]]
+    hand = [[0, 0, 0], [points, 40000 - points, 30000, 30000], [47], []]
+    for seat in range(4):
+        hand += [deals[seat], draws[seat], discards[seat]]
+    return dict(name = list("ABCD"), rule = dict(disp = "四南喰赤", aka = 1), log = [[*hand, ["流局", [0] * 4]]])
+
+
+@pytest.mark.parametrize("points", [-1500, 0, 900])
+def test_a_riichi_from_below_its_stake_is_judged_where_the_log_declares_it(points: int) -> None:
+    model = FixedReviewModel(4)
+
+    def reviewed(log: dict, seat: int) -> list:
+        prepared = prepare_review(read_game(log), seat, library = model.library, bot = "B")
+        assert not prepared.refusals
+        return review_prepared(prepared, model, map_hands = map).decisions
+
+    def offers(decisions: list) -> list[bool]:
+        return [any(option.event["type"] == "reach" for option in item.options) for item in decisions]
+
+    played = reviewed(declaration(points, declared = True), 0)
+    assert all(item.reason is None and item.played is not None for item in played)
+    assert offers(played) == [False, True, False, False]  # the draw before, the declaration, its discard, the draw after
+    assert played[1].options[played[1].played].event["type"] == "reach"
+    assert not any(offers(reviewed(declaration(points, declared = False), 0)))
+    for seat in (1, 2, 3):
+        assert all(item.reason is None for item in reviewed(declaration(points, declared = True), seat))
+
+
+def test_a_riichi_with_its_stake_in_hand_reads_the_table_as_it_stands() -> None:
+    library = FixedReviewModel(4).library
+    riichi, silent = (prepare_review(read_game(declaration(1000, declared = declared)), 0, library = library, bot = "B").hands[0]
+                      for declared in (True, False))
+    assert (riichi.cells[:9] == silent.cells[:9]).all()
