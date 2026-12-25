@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from .tenhou6 import TenhouGame
 
 _PRIORITY = {"hora": 3, "pon": 2, "daiminkan": 2, "chi": 1}
+RIICHI_STAKE = 1000
 _POLICY_LOGIT_ERROR = "The policy produced a non-finite legal logit."
 
 
@@ -183,8 +184,9 @@ def _inputs(rows):
 class _HandReader:
     """Prepare a private hand once. Markers never replace the preceding observation."""
 
-    def __init__(self, projector, events, issues, seat):
-        self.projector, self.events, self.issues, self.seat = projector, events, issues, seat
+    def __init__(self, open_projector, events, issues, seat):
+        self.open_projector, self.events, self.issues, self.seat = open_projector, events, issues, seat
+        self.projector = open_projector()
         self.rows, self.frames, self.decisions, self.ahead = [], [], [], []
         self.lost = None
 
@@ -229,7 +231,24 @@ class _HandReader:
             self.lost = self.lost or "outside_our_rules"
             self._unavailable(at)
 
-    def _feed(self, at):
+    def _declarable(self, start, at, frame):
+        """The draw with riichi among its choices where the log declares it from under the stake, as rooms without
+        busting allow. The choices are those of the seat holding the stake; what the model reads stays as recorded."""
+        answer = _answer_at(self.events, at, self.seat)
+        scores = self.events[start]["scores"]
+        if answer is None or self.events[answer]["type"] != "reach" or scores[self.seat] >= RIICHI_STAKE:
+            return frame
+        staked = [RIICHI_STAKE if seat == self.seat else score for seat, score in enumerate(scores)]
+        projector = self.open_projector()
+        try:
+            choices = projector.apply(private(dict(self.events[start], scores = staked), self.seat))
+            for event in self.events[start + 1:at + 1]:
+                choices = projector.apply(private(event, self.seat))
+        finally:
+            projector.close()
+        return replace(frame, mask = choices.mask, actions = choices.actions)
+
+    def _feed(self, start, at):
         event = self.events[at]
         kind = event["type"]
         own = event.get("actor") == self.seat
@@ -248,6 +267,8 @@ class _HandReader:
             frame = self.projector.apply(private(event, self.seat))
         except RuntimeError as error:
             raise ReviewError(str(error), reason = "hand_not_rebuilt") from error
+        if own and kind == "tsumo":
+            frame = self._declarable(start, at, frame)
         if own and kind == "reach":
             self._declaration(at)
         if frame is None:
@@ -261,7 +282,7 @@ class _HandReader:
     def read(self, start, stop, index):
         try:
             for at in range(start, stop):
-                self._feed(at)
+                self._feed(start, at)
         except ReviewError as error:
             return PreparedHand(start, stop, index, str(error), None, None, (), (), None, None)
         finally:
@@ -304,8 +325,8 @@ def prepare_review(game: TenhouGame, seat: int, *, library, bot: str) -> Prepare
     for start, stop in zip(starts, [*starts[1:], len(events)]):
         omitted = sum(issue.reason == "hand_not_rebuilt" and issue.start == issue.stop and issue.start <= start
                       for issue in game.issues)
-        projector = _projector(library, rules, seat, game.east, bot)
-        hand = _HandReader(projector, events, game.issues, seat).read(start, stop, len(hands) + omitted)
+        open_projector = partial(_projector, library, rules, seat, game.east, bot)
+        hand = _HandReader(open_projector, events, game.issues, seat).read(start, stop, len(hands) + omitted)
         hands.append(hand)
         if hand.problem is not None:
             issue = UnjudgedSpan(start, stop, "hand_not_rebuilt", hand.problem, hand.index)
