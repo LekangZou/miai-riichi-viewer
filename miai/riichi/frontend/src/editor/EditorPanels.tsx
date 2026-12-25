@@ -54,10 +54,13 @@ function ScoreField(props: { balance: () => void; label: string; value: number; 
   const hundreds = String(Math.round(props.value / 100));
   return (
     <label className="edit-value edit-score">
-      <input type="text" inputMode="numeric" value={hundreds} aria-label={props.label} style={{ width: `${hundreds.length}ch` }}
-        onClick={ev => { flushSync(props.balance); ev.currentTarget.select(); }}
-        onChange={ev => props.onChange((Number(ev.target.value.replace(/[^0-9-]/g, '')) | 0) * 100)} />
-      <span aria-hidden="true">00</span>
+      <span className="edit-digits">
+        <span aria-hidden="true">{hundreds}</span>
+        <input type="text" inputMode="numeric" value={hundreds} aria-label={props.label}
+          onClick={ev => { flushSync(props.balance); ev.currentTarget.select(); }}
+          onChange={ev => props.onChange((Number(ev.target.value.replace(/[^0-9-]/g, '')) | 0) * 100)} />
+      </span>
+      <small aria-hidden="true">00</small>
     </label>
   );
 }

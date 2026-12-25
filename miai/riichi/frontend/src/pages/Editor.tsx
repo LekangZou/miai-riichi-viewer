@@ -26,6 +26,8 @@ import type { CanvasLayout, PlayerErrorCode } from '@miai/ui';
 import { REVIEW_PORTRAIT } from '../review/roomLayout';
 import { AttackPanel, DecisionBoard, DecisionZoom, DefencePanel, MiaiCard, useDecisionView } from '../review/DecisionView';
 import { getReview } from '../api';
+import { useRequestCheck } from '../requestCheck';
+import type { RequestCheck } from '../requestCheck';
 import { useEditorCheck } from '../editor/editorCheck';
 import { Board } from '../board/Board';
 import type { BoardEdit } from '../board/Board';
@@ -136,6 +138,9 @@ function OpenedPosition(props: {
 }): JSX.Element {
   const t = useStrings(strings);
   const errorText = useErrorText();
+  // The page holds the host's check, as the review page does: the models are asked one after another while the editor
+  // turns into the analysis, and a check that left the page would refuse the one it was asked for.
+  const check = useRequestCheck();
   const [position, setPosition] = React.useState<Position | null>(null);
   const [failed, setFailed] = React.useState<string | null>(null);
   React.useEffect(() => {
@@ -170,9 +175,12 @@ function OpenedPosition(props: {
     );
   }
   return (
-    <CanvasFrame portrait={REVIEW_PORTRAIT}>
-      {layout => <Editor layout={layout} tab="position" initial={position} navigate={props.navigate} analysed={null} declaring={false} onPosition={props.onPosition} />}
-    </CanvasFrame>
+    <>
+      <CanvasFrame portrait={REVIEW_PORTRAIT}>
+        {layout => <Editor layout={layout} tab="position" initial={position} navigate={props.navigate} check={check} analysed={null} declaring={false} onPosition={props.onPosition} />}
+      </CanvasFrame>
+      <div className="review-check">{check.slot}</div>
+    </>
   );
 }
 
@@ -182,7 +190,7 @@ type Tab = 'position' | 'round';
 /** The editor on a position. `analysed` is an analysis already made for it, shown at once (the debug page's), and
  *  `declaring` its riichi already looked into; `onPosition` hears every position the editor stands on. A portrait
  *  `layout` opens `tab` first. */
-export function Editor(props: { layout: CanvasLayout; tab: Tab; initial: Position; navigate: (path: string) => void; analysed: Review | null;
+export function Editor(props: { layout: CanvasLayout; tab: Tab; initial: Position; navigate: (path: string) => void; check: RequestCheck; analysed: Review | null;
   declaring: boolean; onPosition: (p: Position) => void }): JSX.Element {
   const t = useStrings(strings);
   const errorText = useErrorText();
@@ -196,8 +204,8 @@ export function Editor(props: { layout: CanvasLayout; tab: Tab; initial: Positio
     return () => publish(null);
   }, [publish, p]);
   const view = viewOf(p);
-  const result = useEditorAnalysis(p, props.analysed);
-  const { key, busy, waiting, submission, analysis, showing, check } = result;
+  const result = useEditorAnalysis(p, props.check, props.analysed);
+  const { key, busy, waiting, submission, analysis, showing } = result;
   const submit = () => { setSelected(null); return result.submit(); };
   const remembered = React.useRef(new Map<number, ReturnType<typeof openingTurn>>());
   // The analysis on the table, as the review page shows a decision (`DecisionView`): its pointer, zoom, riichi looked
@@ -235,7 +243,7 @@ export function Editor(props: { layout: CanvasLayout; tab: Tab; initial: Positio
   // beside its own; a new position's analysis starts again from its main model.
   const current = analysis !== null && analysis.key === key ? analysis : null;
   const selectedModels = useModelReviews(current?.id ?? null, current?.main ?? { state: 'pending', progress: null },
-    { headers: check.headers, edit: result.request });
+    { headers: props.check.headers, edit: result.request });
   const { shown: models, preview } = useModelPreview(selectedModels);
   const shownReview = models?.current.review ?? null;
   const analysing = showing && selected === null && shownReview !== null;
@@ -469,7 +477,6 @@ export function Editor(props: { layout: CanvasLayout; tab: Tab; initial: Positio
   );
   const foot = (
     <div className="side-foot">
-      {check.slot}
       {requestError !== null && (!portrait || analysing) && <ErrorBubble text={requestError} above className="branch-error" />}
       <EditorControls p={p} models={analysed !== null ? selectedModels : null} onPreview={preview} analysable={analysable} filling={submission?.status === 'waiting' ? submission.fill : null} onGame={q => edit(q, null)}
         moves={portrait ? null : { turn: { back: going(-1), on: going(1) }, stops, frame, undo: undoAction, redo: redoAction }}
