@@ -45,6 +45,8 @@ if executable.name == 'python3':
 else:
     models = data / 'models'
 assert sys.argv[7:] == ['--models', str(models)]
+# Packages the player installed for their own Python must not shadow the bundled ones.
+assert sys.flags.no_user_site
 
 
 @asynccontextmanager

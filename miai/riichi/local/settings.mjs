@@ -112,7 +112,7 @@ export function serveSettings(data, models, python, program, ready) {
   async function library(args, paths) {
     const result = promisify(execFile)(python, ['-m', 'miai.riichi.local.library', ...args], {
       cwd: checkout, windowsHide: true, maxBuffer: Infinity,
-      env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
+      env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONNOUSERSITE: '1' },
     });
     result.child.stdin.end(JSON.stringify(paths));
     return JSON.parse((await result).stdout);
@@ -164,7 +164,7 @@ export function serveSettings(data, models, python, program, ready) {
     try {
       const result = promisify(execFile)(python, ['-m', 'miai.riichi.local.bot_connection'], {
         cwd: checkout, windowsHide: true, signal: control.signal,
-        env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
+        env: { ...process.env, PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONNOUSERSITE: '1' },
       });
       result.child.stdin.on('error', stop);
       result.child.stdin.end(JSON.stringify({ players, address }));
