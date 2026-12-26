@@ -41,6 +41,6 @@ def classify(kind: Kind, source: str | None) -> str:
         if source == MAJSOUL:
             return "fetch_majsoul"
         if source == RIICHI_CITY:
-            return "fetch_riichi_city"
+            return "fetch"
         raise ValueError(f"Unknown Riichi fetch source: {source!r}")
     raise ValueError("Capacity probes are not jobs.")

@@ -43,5 +43,5 @@ def test_only_what_the_client_copies_is_an_id(text, link):
 
 
 def test_a_riichi_city_game_is_read_and_reviewed_like_any_import():
-    assert classify(Kind.FETCH, RIICHI_CITY) == "fetch_riichi_city"
+    assert classify(Kind.FETCH, RIICHI_CITY) == "fetch"
     assert classify(Kind.PREPARE, RIICHI_CITY) == classify(Kind.REVIEW, RIICHI_CITY) == "review"
