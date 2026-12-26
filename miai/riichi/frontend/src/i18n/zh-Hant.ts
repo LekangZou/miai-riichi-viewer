@@ -39,7 +39,7 @@ export const zhHant: RiichiStrings = {
   tenhouReviewHint: 'Miai 牌譜分析，天鳳、一番街牌譜',
   majsoulLogOnly: '這裡無法讀取雀魂連結。請貼上天鳳格式的牌譜。',
   gameLog: '牌譜',
-  readLink: '讀取連結',
+  readLink: '讀取牌譜',
   readingLink: '讀取中…',
   notALog: '牌譜讀不了：請貼上完整的天鳳格式牌譜。',
   notALink: '無法識別這份牌譜。',

@@ -41,7 +41,7 @@ export const ja: ChromeStrings = {
   errorHandNotFound: 'この配りのリプレイは見つかりません。',
   errorLinkUnrecognized: '牌譜ではありません。',
   errorLogNotFound: 'このリンクの牌譜は見つかりません。',
-  errorLogFetchFailed: 'この牌譜を読み込めませんでした~ tenhou.net/6 形式の牌譜をお使いください~',
+  errorLogFetchFailed: 'この牌譜を読み込めませんでした~ tenhou.net/6 形式をお使いください~',
   errorLogFetchBusy: 'いま読み込み中のリンクが多すぎます~ 数秒後にもう一度お試しいただくか、tenhou.net/6 形式の牌譜をお使いください~',
   errorLogFetchQuota: '雀魂の牌譜の読み込み回数が一時的に上限に達しました~ 天鳳のリンクか tenhou.net/6 形式の牌譜をお使いください~',
   errorLogUnreadable: 'この牌譜は記録の形式に誤りがあるようです qwq 読み込めませんでした',

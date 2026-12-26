@@ -42,7 +42,7 @@ export const en = {
   tenhouReviewHint: 'Miai reviews; Tenhou or Riichi City logs',
   majsoulLogOnly: 'Majsoul links are unavailable here. Paste the log in Tenhou format.',
   gameLog: 'Game log',
-  readLink: 'Read the link',
+  readLink: 'Read the log',
   readingLink: 'Reading…',
   notALog: "This log does not read: paste it whole, in Tenhou's format.",
   notALink: 'Not a game log.',

@@ -232,21 +232,49 @@ class _HandReader:
             self._unavailable(at)
 
     def _declarable(self, start, at, frame):
-        """The draw with riichi among its choices where the log declares it from under the stake, as rooms without
-        busting allow. The choices are those of the seat holding the stake; what the model reads stays as recorded."""
+        """The draw with riichi among its choices where the log declares it and only our table's limits rule it out:
+        some rooms take a riichi from under the stake, or with fewer live tiles than a turn needs. The riichis are
+        those of the same hand at the start of a deal; the other choices and what the model reads stay as recorded."""
         answer = _answer_at(self.events, at, self.seat)
-        scores = self.events[start]["scores"]
-        if answer is None or self.events[answer]["type"] != "reach" or scores[self.seat] >= RIICHI_STAKE:
+        if (answer is None or self.events[answer]["type"] != "reach"
+                or any(event["type"] == "reach_dahai" for _, event in frame.actions)):
             return frame
-        staked = [RIICHI_STAKE if seat == self.seat else score for seat, score in enumerate(scores)]
         projector = self.open_projector()
         try:
-            choices = projector.apply(private(dict(self.events[start], scores = staked), self.seat))
-            for event in self.events[start + 1:at + 1]:
-                choices = projector.apply(private(event, self.seat))
+            for event in self._redealt(start, at):
+                opened = projector.apply(private(event, self.seat))
         finally:
             projector.close()
-        return replace(frame, mask = choices.mask, actions = choices.actions)
+        riichis = tuple(row for row in opened.actions if row[1]["type"] == "reach_dahai")
+        mask = frame.mask.copy()
+        mask[[index for index, _ in riichis]] = 1
+        return replace(frame, mask = mask, actions = tuple(sorted((*frame.actions, *riichis), key = lambda row: row[0])))
+
+    def _redealt(self, start, at):
+        """The seat's closed hand at its draw ``at``, dealt to it as the dealer. Its concealed kans come first, each
+        completed by one draw, and the recorded draw comes last."""
+        opening, held, kans, markers = self.events[start], list(self.events[start]["tehais"][self.seat]), [], []
+        for event in self.events[start + 1:at]:
+            if event["type"] == "dora":
+                markers.append(event)
+            if event.get("actor") != self.seat:
+                continue
+            if event["type"] == "tsumo":
+                held.append(event["pai"])
+            elif event["type"] in ("dahai", "kita"):
+                held.remove(event["pai"])
+            elif event["type"] == "ankan":
+                kans.append(event)
+                for tile in event["consumed"]:
+                    held.remove(tile)
+        hands = [["?"] * 13 for _ in opening["tehais"]]
+        hands[self.seat] = held + [tile for kan in kans for tile in kan["consumed"][:3]]
+        yield dict(opening, oya = self.seat, kyoku = self.seat + 1, tehais = hands,
+                   scores = [max(score, RIICHI_STAKE) for score in opening["scores"]])
+        for kan, marker in zip(kans, markers):
+            yield dict(type = "tsumo", actor = self.seat, pai = kan["consumed"][3])
+            yield from (kan, marker)
+        yield self.events[at]
 
     def _feed(self, start, at):
         event = self.events[at]

@@ -16,6 +16,7 @@
 # Reserved.
 """An imported settlement can be displayed without computing its score."""
 
+from collections import Counter
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -129,3 +130,42 @@ def test_a_declared_riichi_leaves_the_recorded_table_as_the_model_reads_it(point
     declared = riichi.decisions[1].step
     assert (riichi.cells[:declared + 1] == silent.cells[:declared + 1]).all()
     assert (riichi.masks[declared] != silent.masks[declared]).any() == (points < 1000)
+
+
+def late_declaration(left: int) -> tuple[dict, int]:
+    """The seat whose draw leaves ``left`` live tiles declares riichi there. Every hand is ready after one concealed kan
+    or none, and everyone discards the drawn tile."""
+    deals = [[11, 11, 11, 12, 13, 14, 17, 18, 19, 22, 23, 41, 41], [31, 32, 33, 34, 53, 36, 37, 38, 39, 26, 27, 42, 42],
+             [12, 13, 14, 15, 16, 17, 31, 32, 33, 22, 23, 43, 43], [17, 18, 19, 34, 35, 36, 37, 38, 39, 26, 27, 44, 44]]
+    tiles = [*range(11, 20), *range(21, 30), *range(31, 40), *range(41, 48)]
+    wall = Counter({tile: 4 for tile in tiles}) + Counter({51: 1, 52: 1, 53: 1}) - Counter({15: 1, 25: 1, 35: 1})
+    wall -= Counter([tile for deal in deals for tile in deal] + [11, 45, 46])
+    # The winning tiles stay at the end of the wall, past the declaration.
+    rest = sorted(wall.elements(), key = lambda tile: (tile in (21, 24, 25, 28, 52), tile * 7 % 48))
+    draws, discards = [[11], [], [], []], [["111111a11"], [], [], []]
+    for turn in range(70 - 1 - left):
+        draws[turn % 4].append(rest[turn])
+        discards[turn % 4].append(60)
+    seat = (70 - 2 - left) % 4
+    discards[seat][-1] = "r60"
+    hand = [[0, 0, 0], [25000] * 4, [45, 46], []]
+    for each in range(4):
+        hand += [deals[each], draws[each], discards[each]]
+    return dict(name = list("ABCD"), rule = dict(disp = "四南喰赤", aka = 1), log = [[*hand, ["流局", [0] * 4]]]), seat
+
+
+@pytest.mark.parametrize("left", [4, 3, 2, 1])
+def test_a_riichi_without_another_turn_is_judged_where_the_log_declares_it(left: int) -> None:
+    model = FixedReviewModel(4)
+    log, declarer = late_declaration(left)
+    game = read_game(log)
+    for seat in range(4):
+        prepared = prepare_review(game, seat, library = model.library, bot = "B")
+        assert not prepared.refusals
+        decisions = review_prepared(prepared, model, map_hands = map).decisions
+        declared = [item for item in decisions if any(option.event["type"] == "reach" for option in item.options)
+                    and game.events[item.at + 1]["type"] == "reach"]
+        assert len(declared) == (seat == declarer)
+        for item in declared:
+            assert item.options[item.played].event["type"] == "reach"
+            assert any(option.event["type"] == "dahai" for option in item.options)
