@@ -80,7 +80,7 @@ def test_untrusted_record_is_not_kept(monkeypatch, payload):
     assert error.value.code == "log_fetch_failed"
 
 
-@pytest.mark.parametrize("status, code", [(404, "log_not_found"), (503, "log_fetch_failed"), (200, "log_too_long")])
+@pytest.mark.parametrize("status, code", [(422, "log_not_found"), (503, "log_fetch_failed"), (200, "log_too_long")])
 def test_converter_errors(monkeypatch, status, code):
     client = httpx.AsyncClient
     transport = httpx.MockTransport(lambda _: httpx.Response(status, content = b"oversize"))

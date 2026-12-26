@@ -45,7 +45,8 @@ async def fetch(game: str) -> bytearray:
     data = bytearray()
     async with asyncio.timeout(45), httpx.AsyncClient(timeout = 30) as client:
         async with client.stream("POST", CONVERTER, json = {"log_id": game}) as response:
-            if response.status_code == 404:
+            # The ID is well formed here, so the converter refuses it only when it has no such game.
+            if response.status_code == 422:
                 raise PlayerError("log_not_found", "Riichi City record not found.")
             response.raise_for_status()
             async for chunk in response.aiter_bytes():
