@@ -32,7 +32,7 @@ export class ViewerExit extends Error {
 export function startViewer(python, data, models, port, log) {
   const child = spawn(python, ['-m', 'miai.riichi.local.desktop', '--data', data, '--port', port, '--models', models], {
     cwd: checkout, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-    env: { ...process.env, PYTHONFAULTHANDLER: '1', PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1' },
+    env: { ...process.env, PYTHONFAULTHANDLER: '1', PYTHONUTF8: '1', PYTHONDONTWRITEBYTECODE: '1', PYTHONNOUSERSITE: '1' },
   });
   let phase = 'startup';
   let endpoint = 'unbound';
