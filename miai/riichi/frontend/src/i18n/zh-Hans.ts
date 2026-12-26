@@ -39,7 +39,7 @@ export const zhHans: RiichiStrings = {
   tenhouReviewHint: 'Miai 复盘，天凤、一番街牌谱',
   majsoulLogOnly: '这里无法读取雀魂链接。请粘贴天凤格式的牌谱。',
   gameLog: '牌谱',
-  readLink: '读取链接',
+  readLink: '读取牌谱',
   readingLink: '读取中…',
   notALog: '牌谱读不了：请粘贴完整的天凤格式牌谱。',
   notALink: '无法识别这份牌谱。',
