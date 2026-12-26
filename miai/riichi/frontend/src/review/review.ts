@@ -218,7 +218,7 @@ const TENHOU_LOG_ID = /^\d{10}gm-[0-9a-f]{4}-[0-9a-f]{4,5}-[0-9a-f]{8}$/;
 // The start of one, as it is typed: a scheme, a game site's address without one, or a log id.
 const ADDRESS_STARTS = ['https://', 'http://', 'tenhou.net/', 'www.tenhou.net/', 'game.maj-soul.com/', 'game.maj-soul.net/',
   'game.mahjongsoul.com/', 'mahjongsoul.game.yo-star.com/', 'riichi.miai.moe/'];
-const LOG_ID_START = /^(?:\d{1,10}(?:g(?:m(?:-[0-9a-f-]*)?)?)?|[a-z0-9]{1,20}|[a-z0-9]{20}@)$/;
+const LOG_ID_START = /^(?:\d{1,10}(?:g(?:m(?:-[0-9a-f-]*)?)?)?|(?=[a-z]*\d)[a-z0-9]{1,20}|[a-z0-9]{20}@)$/;
 
 // A review of this site's, alone or among other words, with or without https:// and its step (`?at=`).
 const OWN_REVIEW = /(?:https?:\/\/|(?<![\w./]))riichi\.miai\.moe\/r\/([0-9a-f]{20})\/?(\?[^\s#"'<>]*)?(?=$|[\s#"'<>])/;
