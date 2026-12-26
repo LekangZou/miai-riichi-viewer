@@ -45,7 +45,7 @@ export const en = {
   readLink: 'Read the link',
   readingLink: 'Reading…',
   notALog: "This log does not read: paste it whole, in Tenhou's format.",
-  notALink: 'Not a game link: paste one that starts with https://.',
+  notALink: 'Not a game link or log ID.',
 
   player: 'Player',
   modeHuman: '(Experimental) Avoid last',

@@ -42,7 +42,7 @@ export const zhHant: RiichiStrings = {
   readLink: '讀取連結',
   readingLink: '讀取中…',
   notALog: '牌譜讀不了：請貼上完整的天鳳格式牌譜。',
-  notALink: '不是牌譜連結：請貼上以 https:// 開頭的連結。',
+  notALink: '不是牌譜連結或牌譜 ID。',
 
   player: '玩家',
   modeHuman: '（實驗性）末位迴避',

@@ -42,7 +42,7 @@ export const ja: RiichiStrings = {
   readLink: '読み込む',
   readingLink: '読み込み中…',
   notALog: '牌譜を読み込めません：天鳳形式の牌譜を全文貼り付けてください。',
-  notALink: '牌譜リンクではありません：https:// で始まるリンクを貼り付けてください。',
+  notALink: '牌譜のリンクでも ID でもありません。',
 
   player: 'プレイヤー',
   modeHuman: '（試験版）ラス回避',
