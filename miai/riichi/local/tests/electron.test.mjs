@@ -145,7 +145,15 @@ test('a Mahjong Soul link fills the local form and only selects a seat the link 
     await input.fill(JSON.stringify({ ...log, log: [deal(3), damaged] }));
     await panel.locator('button[title="West"]').waitFor();
     assert.equal(await panel.locator('.choices-tag').count(), 3);
-    assert.deepEqual(readFileSync(join(data, 'links'), 'utf8').trim().split('\n'), [link + '_a1', link, link, link]);
+    // A Riichi City log id reads on its paste too. Its exporter names an empty fourth seat in a three-player game.
+    const city = 'a123456789b123456789@2';
+    writeFileSync(answer, JSON.stringify({ log: { name: ['A', 'B', 'C', ''], ratingc: 'PF3', log: [deal(3)] }, seat: 2 }));
+    await input.fill('');
+    await viewer.evaluate(({ clipboard }, text) => clipboard.writeText(text), city);
+    await page.keyboard.press('Control+v');
+    await panel.locator('button[title="C"][aria-pressed=true]').waitFor();
+    assert.equal(await panel.locator('.choices-tag').count(), 3);
+    assert.deepEqual(readFileSync(join(data, 'links'), 'utf8').trim().split('\n'), [link + '_a1', link, link, link, city]);
   } finally {
     await viewer.close();
   }

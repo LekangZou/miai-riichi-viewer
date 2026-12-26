@@ -2,6 +2,10 @@
 title: Changelog
 ---
 
+## 2026-12-25 — Riichi City
+
+- Paste the log ID that Riichi City copies to review the game. The seat it was shared from is chosen for you.
+
 ## 2026-12-24 — On a phone
 
 - Live tables now fill a phone held upright, and tiles and buttons are larger there on the table, in reviews and in the editor.

@@ -49,7 +49,7 @@ from pydantic import TypeAdapter
 
 from miai.server.file_io import sync_directory
 from miai.riichi.review_store import file_lock
-from miai.riichi.review_requests import MAJSOUL, TENHOU, LogOrigins, game_id
+from miai.riichi.review_requests import MAJSOUL, RIICHI_CITY, TENHOU, LogOrigins, game_id
 from miai.riichi.wire import ReadLink
 from miai.server.database import Database
 
@@ -59,7 +59,7 @@ RECORDS = {TENHOU: "mjlog"}
 VIEWER = "https://tenhou.net/6/#json="
 # A kept game's title names where it was played: a live table here, or the site a link's game was read from.
 TABLE_TITLE = "Miai Live Table"
-SITE_TITLES = {MAJSOUL: "雀魂", TENHOU: "天鳳"}
+SITE_TITLES = {MAJSOUL: "雀魂", RIICHI_CITY: "一番街", TENHOU: "天鳳"}
 # Where a kept game is served, as a table's title names it: the game's id follows.
 LOG_ADDRESS = "riichi.miai.moe/log/"
 
@@ -148,7 +148,7 @@ class GameSources:
             # Archive sites persist independently of which formats a host currently fetches.
             connection.executescript("""
                 CREATE TABLE IF NOT EXISTS game_sources (
-                    site TEXT NOT NULL CHECK (site IN ('majsoul', 'tenhou')),
+                    site TEXT NOT NULL CHECK (site IN ('majsoul', 'riichi_city', 'tenhou')),
                     game TEXT NOT NULL,
                     kept_at REAL NOT NULL,
                     PRIMARY KEY (site, game)

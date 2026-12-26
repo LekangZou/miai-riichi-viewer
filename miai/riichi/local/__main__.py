@@ -38,10 +38,10 @@ from miai.riichi.local.analysis import (DesktopAdmission, DesktopBackend, Deskto
 from miai.riichi.local.bot_connection import Connections
 from miai.riichi.broker_game import RIICHI
 from miai.riichi.game_logs import GameLogs, GameSources
-from miai.riichi.local.majsoul import PendingReads, install_delivery
 from miai.riichi.local.opponents import Bindings, DesktopTables, TableOpponents
 from miai.riichi.local.packages import installed
 from miai.riichi.local.records import LocalSender, logging_to
+from miai.riichi.local.site_links import PendingReads, install_delivery
 from miai.riichi.pool_descriptor import load_models, publish_models
 from miai.riichi.review_store import review_stores
 from miai.riichi.seat_queries import SeatQueries

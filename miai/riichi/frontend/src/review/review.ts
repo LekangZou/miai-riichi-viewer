@@ -210,13 +210,15 @@ function oneLog(text: string): TenhouLog | null {
 }
 
 // What the server reads as a game link (`link_in`, `parse_link` in miai/riichi/server): a web address, alone or among
-// a client's share words (a game site's address may come without https://), or a bare Tenhou log id.
+// a client's share words (a game site's address may come without https://), a bare Tenhou log id, or a Riichi City log id
+// with the seat its client adds.
 const WEB_ADDRESS = /(?:https?:\/\/|(?<![\w./]))(?:(?:www\.)?tenhou\.net|(?<majsoul>game\.maj-soul\.(?:com|net)|game\.mahjongsoul\.com|mahjongsoul\.game\.yo-star\.com))\/[^\s"'<>]|https?:\/\/[^\s"'<>]/i;
+const CITY_LOG_ID = /^[a-z0-9]{20}(?:@[0-3])?$/;
 const TENHOU_LOG_ID = /^\d{10}gm-[0-9a-f]{4}-[0-9a-f]{4,5}-[0-9a-f]{8}$/;
 // The start of one, as it is typed: a scheme, a game site's address without one, or a log id.
 const ADDRESS_STARTS = ['https://', 'http://', 'tenhou.net/', 'www.tenhou.net/', 'game.maj-soul.com/', 'game.maj-soul.net/',
   'game.mahjongsoul.com/', 'mahjongsoul.game.yo-star.com/', 'riichi.miai.moe/'];
-const LOG_ID_START = /^\d{1,10}(?:g(?:m(?:-[0-9a-f-]*)?)?)?$/;
+const LOG_ID_START = /^(?:\d{1,10}(?:g(?:m(?:-[0-9a-f-]*)?)?)?|(?=[a-z]*\d)[a-z0-9]{1,20}|[a-z0-9]{20}@)$/;
 
 // A review of this site's, alone or among other words, with or without https:// and its step (`?at=`).
 const OWN_REVIEW = /(?:https?:\/\/|(?<![\w./]))riichi\.miai\.moe\/r\/([0-9a-f]{20})\/?(\?[^\s#"'<>]*)?(?=$|[\s#"'<>])/;
@@ -238,7 +240,7 @@ export function pastedKind(text: string): PastedKind {
   if (pastedReview(trimmed) !== null) return 'review';
   const address = WEB_ADDRESS.exec(trimmed);
   if (address?.groups?.majsoul) return 'majsoul';
-  return address !== null || TENHOU_LOG_ID.test(trimmed) ? 'link' : 'neither';
+  return address !== null || TENHOU_LOG_ID.test(trimmed) || CITY_LOG_ID.test(trimmed) ? 'link' : 'neither';
 }
 
 export function canReadLink(kind: PastedKind, services: HumanCheck | null): boolean {

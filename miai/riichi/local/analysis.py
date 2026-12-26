@@ -27,7 +27,6 @@ from pathlib import Path
 import sqlite3
 import time
 from typing import Callable, Literal
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request, Response
 from pydantic import BaseModel
@@ -38,14 +37,14 @@ from miai.riichi.analysis_routes import checked, read_tenhou, submit_edit_review
 from miai.riichi.backend import Backend
 from miai.riichi.broker_reviews import BrokerReviews
 from miai.riichi.game_book import ROOM_PLAYERS
-from miai.riichi.local import majsoul
+from miai.riichi.local import site_links
 from miai.riichi.local.bot_connection import BotError, Connections
 from miai.riichi.local.bots import BotSession
 from miai.riichi.local.opponents import Bindings, LocalBot, Opponent, remote_projection_bot, selected_opponent
 from miai.riichi.local.policy import review_policy
 from miai.riichi.messages import REVIEW_MODES, BotMode, EditReview, ReviewRun
 from miai.riichi.modes import BOT_IDS, bot_for, catalog_revision
-from miai.riichi.review_requests import MAJSOUL, MAJSOUL_HOSTS, refused, review_players
+from miai.riichi.review_requests import refused, review_players
 from miai.riichi.server.room_routes import check_table_capacity, submit_table
 from miai.riichi.table_commands import TableGateway
 from miai.riichi.wire import EditRequest, OpenedTable, ReviewProgress, ReviewRequest, TableRequest
@@ -57,13 +56,14 @@ from miai.server.errors import PlayerError
 from miai.server.protocol import PageRouter
 
 
-async def read_desktop_link(request: Request, text: str, *, pending: majsoul.PendingReads) -> Response:
-    """Read Mahjong Soul links through the site. Keep the game and any subsequent review local."""
-    if urlsplit(text).hostname not in MAJSOUL_HOSTS:
+async def read_desktop_link(request: Request, text: str, *, pending: site_links.PendingReads) -> Response:
+    """Read Mahjong Soul and Riichi City games through the site. Keep the game and any subsequent review local."""
+    link = site_links.parse_link(text)
+    if link is None:
         return await read_tenhou(request, text)
     state = request.app.state.gateway
-    state.request_facts(request).setdefault('refs', {})['site'] = MAJSOUL
-    reading = asyncio.create_task(majsoul.read_link(text, pending = pending, logs = state.logs, origins = state.origins))
+    state.request_facts(request).setdefault('refs', {})['site'] = link.source
+    reading = asyncio.create_task(site_links.read_link(link, pending = pending, logs = state.logs, origins = state.origins))
 
     # FastAPI has consumed the link body. Stop waiting for a challenge or a result when its window goes away.
     async def disconnected() -> None:

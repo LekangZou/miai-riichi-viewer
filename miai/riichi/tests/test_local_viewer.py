@@ -39,9 +39,9 @@ from miai.riichi.tests.test_local_bots import HELLO, PROFILE, choice_engine, lis
 from miai.riichi.tests.table_fakes import fixed_branch_deal
 from miai.requests.middleware import RequestLogMiddleware
 from miai.riichi.local.records import LocalSender
-from miai.riichi.local import __main__ as viewer, majsoul, packages
+from miai.riichi.local import __main__ as viewer, packages, site_links
 from miai.riichi.local.library import entry as library_entry
-from miai.riichi.review_requests import MAJSOUL, game_id
+from miai.riichi.review_requests import MAJSOUL, RIICHI_CITY, game_id
 from miai.riichi.local.desktop import bound_socket, desktop_server
 from miai.riichi.tables import TableService
 from riichi_runtime.seats.decision import SeatConflict, StaleRequest, UnknownSeat
@@ -688,8 +688,8 @@ def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submis
     challenge.Challenge.from_dict.side_effect = [
         SimpleNamespace(parameters = SimpleNamespace(data = dict(receipt = token), expires_at = 500)) for token in ('first', 'second')]
     challenge.Payload.return_value.to_base64.return_value = 'test-proof'
-    monkeypatch.setattr(majsoul, 'altcha', challenge)
-    monkeypatch.setattr(majsoul, 'time', SimpleNamespace(monotonic = Mock(side_effect = [10., 41.])))
+    monkeypatch.setattr(site_links, 'altcha', challenge)
+    monkeypatch.setattr(site_links, 'time', SimpleNamespace(monotonic = Mock(side_effect = [10., 41.])))
 
     def site(request):
         body = json.loads(request.content) if request.method == 'POST' else {}
@@ -704,7 +704,7 @@ def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submis
             raise httpx.ReadTimeout('offline')
         return httpx.Response(200, json = dict(log = log, seat = 0 if request.headers['x-miai-receipt'] == 'first' else None))
 
-    monkeypatch.setattr(majsoul.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
+    monkeypatch.setattr(site_links.httpx, 'AsyncClient', partial(httpx.AsyncClient, transport = httpx.MockTransport(site)))
     with local_page() as page:
         assert page.post('/api/logs', json = dict(link = pasted)).status_code == 503
     with local_page() as page:
@@ -712,8 +712,8 @@ def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submis
         for url, seat in ((link, None), (share + '&more=x#ignored', 0)):
             answer = page.post('/api/logs', json = dict(link = url))
             assert answer.json() == dict(log = log, seat = seat)
-            delivery = answer.headers[majsoul.DELIVERY]
-            assert page.post('/desktop/received', headers = {majsoul.DELIVERY: delivery}).status_code == 204
+            delivery = answer.headers[site_links.DELIVERY]
+            assert page.post('/desktop/received', headers = {site_links.DELIVERY: delivery}).status_code == 204
         assert page.app.state.gateway.origins.of(log) == MAJSOUL
     assert [call[1] for call in calls if call[1] is not None] == [share, share, link, link]
     assert [call[2] for call in calls if call[0] == '/api/commands'] == ['first', 'first', 'second', 'first']
@@ -723,10 +723,10 @@ def test_reopening_the_viewer_resumes_only_the_same_share_without_another_submis
 def test_mahjong_soul_links_share_a_local_game_but_keep_their_own_seat(local_page, tmp_path, monkeypatch):
     log = json.loads(SAMPLES[0].read_text())
     answers = [dict(log = log, seat = seat) for seat in (0, None)]
-    saved_read = majsoul.PendingRead('saved', 500)
+    saved_read = site_links.PendingRead('saved', 500)
     read = AsyncMock(side_effect = [PlayerError('log_fetch_busy', 'Try again.'),
                                     *((saved_read, httpx.Response(200, json = answer)) for answer in answers)])
-    monkeypatch.setattr(majsoul, 'begin', read)
+    monkeypatch.setattr(site_links, 'begin', read)
     link = 'https://game.maj-soul.com/1/?paipu=fixture'
     games = tmp_path / 'library' / 'games'
     with local_page() as page:
@@ -752,9 +752,29 @@ def test_mahjong_soul_links_share_a_local_game_but_keep_their_own_seat(local_pag
     assert not list((tmp_path / 'library' / 'reviews').glob('*.json.gz'))
 
 
+@pytest.mark.parametrize('players', [3, 4])
+def test_riichi_city_ids_take_the_same_path_and_open_a_review(local_page, monkeypatch, players):
+    game = 'a123456789b123456789'
+    log = json.loads(SAMPLES[players - 3].read_bytes())
+    # The converter names an empty fourth seat in a three-player game.
+    log.update(ref = game, ratingc = f'PF{players}', rule = dict(disp = f'{players}-Player South', aka = 1),
+               name = [*log['name'][:players], ''][:4], log = log['log'][:1])
+    read = AsyncMock(return_value = (site_links.PendingRead('saved', 500),
+                                     httpx.Response(200, json = dict(log = log, seat = 2))))
+    monkeypatch.setattr(site_links, 'begin', read)
+    with local_page() as page:
+        answer = page.post('/api/logs', json = dict(link = f' {game}@2 '))
+        assert answer.json() == dict(log = log, seat = 2)
+        assert read.await_args.args[2] == game + '@2'
+        assert page.app.state.gateway.origins.of(log) == RIICHI_CITY
+        _, review = finished_review(page, page.post('/api/reviews', json = dict(**answer.json(), mode = 'balanced')))
+        assert review['seat'] == 2 and review['decisions']
+        assert len(review['names']) == players and not review['east']
+
+
 def test_tenhou_links_still_read_the_local_cache_without_the_site(local_page, monkeypatch):
     read = AsyncMock()
-    monkeypatch.setattr(majsoul, 'read_link', read)
+    monkeypatch.setattr(site_links, 'read_link', read)
     log_id = '2026010112gm-0001-0000-00000001'
     fetched = []
 
