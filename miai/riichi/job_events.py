@@ -16,7 +16,7 @@
 # Reserved.
 """Riichi's job classes, shared by its publishers and execution handlers."""
 
-from miai.riichi.review_requests import EDITED, MAJSOUL, PASTED, TABLE, TENHOU
+from miai.riichi.review_requests import EDITED, IMPORT_SOURCES, MAJSOUL, TABLE, TENHOU
 from miai.riichi.messages import Kind
 
 
@@ -32,7 +32,7 @@ def classify(kind: Kind, source: str | None) -> str:
     if kind in (Kind.REVIEW, Kind.PREPARE):
         if source == TABLE:
             return "table_review"
-        if source in (PASTED, TENHOU, MAJSOUL):
+        if source in IMPORT_SOURCES:
             return "review"
         raise ValueError(f"Unknown Riichi review source: {source!r}")
     if kind == Kind.FETCH:

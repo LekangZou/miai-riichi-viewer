@@ -212,6 +212,8 @@ function oneLog(text: string): TenhouLog | null {
 // What the server reads as a game link (`link_in`, `parse_link` in miai/riichi/server): a web address, alone or among
 // a client's share words (a game site's address may come without https://), or a bare Tenhou log id.
 const WEB_ADDRESS = /(?:https?:\/\/|(?<![\w./]))(?:(?:www\.)?tenhou\.net|(?<majsoul>game\.maj-soul\.(?:com|net)|game\.mahjongsoul\.com|mahjongsoul\.game\.yo-star\.com))\/[^\s"'<>]|https?:\/\/[^\s"'<>]/i;
+const CITY_ID = /^[a-z0-9]{20}(?:@[0-3])?$/i;
+const CITY_LINK = /^https?:\/\/(?:www\.)?(?:mahjong-jp|riichicity)\.com[/?]/i;
 const TENHOU_LOG_ID = /^\d{10}gm-[0-9a-f]{4}-[0-9a-f]{4,5}-[0-9a-f]{8}$/;
 // The start of one, as it is typed: a scheme, a game site's address without one, or a log id.
 const ADDRESS_STARTS = ['https://', 'http://', 'tenhou.net/', 'www.tenhou.net/', 'game.maj-soul.com/', 'game.maj-soul.net/',
@@ -230,27 +232,29 @@ export function pastedReview(text: string): string | null {
 }
 
 /** What pasted text is: a log read here, a link for the server to read, one of this site's reviews, or neither. */
-export type PastedKind = 'log' | 'link' | 'majsoul' | 'review' | 'neither';
+export type PastedKind = 'log' | 'link' | 'city' | 'majsoul' | 'review' | 'neither';
 
-export function pastedKind(text: string): PastedKind {
+export function pastedKind(text: string, local = false): PastedKind {
   const trimmed = text.trim();
   if (pastedLog(trimmed) !== null) return 'log';
   if (pastedReview(trimmed) !== null) return 'review';
   const address = WEB_ADDRESS.exec(trimmed);
+  if (local && (CITY_ID.test(trimmed) || (address && CITY_LINK.test(trimmed.slice(address.index))))) return 'city';
   if (address?.groups?.majsoul) return 'majsoul';
   return address !== null || TENHOU_LOG_ID.test(trimmed) ? 'link' : 'neither';
 }
 
 export function canReadLink(kind: PastedKind, services: HumanCheck | null): boolean {
-  return kind === 'link' || (kind === 'majsoul' && services?.majsoul_links === true);
+  return kind === 'city' || kind === 'link' || (kind === 'majsoul' && services?.majsoul_links === true);
 }
 
 /** Whether text that is neither a log nor a link may still become one as it is typed: a log not closed with `}` yet,
  *  or the start of a web address or log id. */
-export function stillTyped(text: string): boolean {
+export function stillTyped(text: string, local = false): boolean {
   const trimmed = text.trim();
   if (trimmed === '') return true;
   if (trimmed.startsWith('{')) return !trimmed.endsWith('}');
+  if (local && /^[a-z0-9]{1,20}@?$/i.test(trimmed)) return true;
   return ADDRESS_STARTS.some(start => start.startsWith(trimmed)) || LOG_ID_START.test(trimmed);
 }
 

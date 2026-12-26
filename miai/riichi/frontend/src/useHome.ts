@@ -20,6 +20,7 @@ import type { RequestHeaders } from '@miai/ui';
 import { askReview, createRoom, tableRequest } from './api';
 import type { GameLength } from './api';
 import { playMemory } from './board/playMemory';
+import { desktop } from './desktop';
 import { strings } from './i18n';
 import { rowKey, rowsFor, standardRows } from './modelList';
 import type { ModelRow } from './modelList';
@@ -93,8 +94,9 @@ export function useHome({ tab, navigate }: HomeProps, useCheck: UseRequestCheck,
   const record = useRecordInput(tab, check, services, onPlayers, openReview);
   const { log, seat, kind, text, left, setBusy, setError } = record;
   const majsoulDisabled = services?.majsoul_links === false;
-  const unread = kind === 'neither' && text.trim() !== '' && (left || !stillTyped(text))
-    ? (text.trim().startsWith('{') ? t.notALog : t.notALink)
+  const cityId = desktop && /^[a-z0-9]{16,24}(?:@[^\s]*)?$/i.test(text.trim());
+  const unread = kind === 'neither' && text.trim() !== '' && (left || !stillTyped(text, !!desktop))
+    ? (text.trim().startsWith('{') ? t.notALog : cityId ? t.cityInvalid : t.notALink)
     : null;
   const logSeats = logPlayers(log) ?? players;
   const analysisRows = models.rows(logSeats);
