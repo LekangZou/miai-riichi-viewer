@@ -14,7 +14,9 @@
 # The Initial Developer of the Original Code is nanomena.
 # All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
 # Reserved.
-"""Read a Mahjong Soul link on request. Only the game and the selected seat come back to the local form."""
+"""Read a Mahjong Soul link or a Riichi City log id through the site on request.
+
+Only the game and the selected seat come back to the local form."""
 
 from __future__ import annotations
 
@@ -32,7 +34,8 @@ from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter, ValidationError
 
 from miai.riichi.game_logs import GameLogs, READ_LINK
-from miai.riichi.review_requests import MAJSOUL, MAJSOUL_SHARE_HOST, LogOrigins, majsoul_paipu
+from miai.riichi.review_requests import MAJSOUL, MAJSOUL_HOSTS, MAJSOUL_SHARE_HOST, RIICHI_CITY, LogOrigins, majsoul_paipu
+from miai.riichi.riichi_city import parse_link as parse_city
 from miai.server.broker.commands import RECEIPT_CHECKED_AT, Receipt, digest
 from miai.server.database import Database
 from miai.server.errors import AnalysisRefusal, PlayerError
@@ -252,10 +255,27 @@ async def begin(client: httpx.AsyncClient, pending: PendingReads, link: str,
         return read, await finish_on_cancel(asyncio.create_task(submit()))
 
 
-async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins: LogOrigins) -> JSONResponse:
+@dataclass(frozen = True)
+class SiteLink:
+    source: str
+    text: str  # one spelling for each game and viewing seat
+
+
+def parse_link(text: str) -> SiteLink | None:
+    """The link the site reads for this app: None for a Tenhou link, which the app reads itself."""
+    city = parse_city(text)
+    if city is not None:
+        return SiteLink(RIICHI_CITY, city.share)
+    url = urlsplit(text)
+    if url.hostname not in MAJSOUL_HOSTS:
+        return None
     # Each regional client shares the same opaque paipu, including the viewing seat.
-    query = urlencode({"paipu": majsoul_paipu(urlsplit(link))})
-    link = f"https://{MAJSOUL_SHARE_HOST}/1/?{query}"
+    query = urlencode({"paipu": majsoul_paipu(url)})
+    return SiteLink(MAJSOUL, f"https://{MAJSOUL_SHARE_HOST}/1/?{query}")
+
+
+async def read_link(asked: SiteLink, *, pending: PendingReads, logs: GameLogs, origins: LogOrigins) -> JSONResponse:
+    link = asked.text
     key = digest(link)
     try:
         async with httpx.AsyncClient(base_url = ORIGIN) as client:
@@ -272,7 +292,7 @@ async def read_link(link: str, *, pending: PendingReads, logs: GameLogs, origins
     except (httpx.HTTPError, KeyError, AttributeError, TypeError, ValueError) as error:
         raise PlayerError("log_fetch_failed", "Could not read the game record.") from error
 
-    await run_threaded(logs.keep_link, answer, MAJSOUL, origins)
+    await run_threaded(logs.keep_link, answer, asked.source, origins)
     # A disconnected transport can silently drop even a successful ASGI send.
     # Keep the original site token private and retain it until the window takes the result.
     return JSONResponse(answer, headers = {DELIVERY: f"{key.hex()}.{digest(read.receipt).hex()}"})

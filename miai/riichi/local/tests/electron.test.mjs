@@ -92,46 +92,6 @@ function deal(players) {
   return [[0, 0, 0], scores, [], [], ...seats, ['流局']];
 }
 
-test('Riichi City waits for an explicit read and selects the shared seat', { timeout: 30000 }, async t => {
-  const data = mkdtempSync(join(tmpdir(), 'viewer-city-'));
-  t.after(() => rmSync(data, { recursive: true }));
-  const id = 'a123456789b123456789@2';
-  const log = { name: ['East', 'South', 'West', 'North'], log: [deal(4)] };
-  writeFileSync(join(data, 'link-answer.json'), JSON.stringify({ log, seat: 2 }));
-  const viewer = await _electron.launch({
-    executablePath: process.env.ELECTRON, cwd: checkout, chromiumSandbox: true,
-    args: ['miai/riichi/local/main.mjs', `--python=${fixture}`, `--data=${data}`, '--port=0'],
-  });
-  try {
-    const page = await viewer.firstWindow();
-    const panel = page.locator('section:not([hidden])');
-    const input = panel.locator('textarea');
-    const reader = panel.locator('.log-actions button');
-    await panel.locator('.model-pair').first().waitFor();
-    await input.evaluate((field, text) => {
-      field.dispatchEvent(new Event('paste', { bubbles: true }));
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, text);
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    }, id);
-    await panel.getByText(/rc\.honk\.li/).waitFor();
-    assert.ok(await reader.isEnabled());
-    assert.ok(!existsSync(join(data, 'links')));
-    await reader.click();
-    await panel.locator('button[title="West"][aria-pressed=true]').waitFor();
-    assert.equal(readFileSync(join(data, 'links'), 'utf8').trim(), id);
-    const sanma = { name: ['A', 'B', 'C', ''], ratingc: 'PF3', log: [deal(3)] };
-    writeFileSync(join(data, 'link-answer.json'), JSON.stringify({ log: sanma, seat: 2 }));
-    await input.fill(`https://www.mahjong-jp.com/replay/${id}`);
-    assert.ok(await reader.isEnabled());
-    assert.equal(await panel.locator('.choices button[aria-pressed=true]').count(), 0);
-    await reader.click();
-    await panel.locator('button[title="C"][aria-pressed=true]').waitFor();
-    assert.equal(await panel.locator('.choices-tag').count(), 3);
-  } finally {
-    await viewer.close();
-  }
-});
-
 test('a Mahjong Soul link fills the local form and only selects a seat the link names', { timeout: 30000 }, async t => {
   const data = mkdtempSync(join(tmpdir(), 'viewer-logs-'));
   t.after(() => rmSync(data, { recursive: true }));
@@ -185,7 +145,15 @@ test('a Mahjong Soul link fills the local form and only selects a seat the link 
     await input.fill(JSON.stringify({ ...log, log: [deal(3), damaged] }));
     await panel.locator('button[title="West"]').waitFor();
     assert.equal(await panel.locator('.choices-tag').count(), 3);
-    assert.deepEqual(readFileSync(join(data, 'links'), 'utf8').trim().split('\n'), [link + '_a1', link, link, link]);
+    // A Riichi City log id reads on its paste too. Its exporter names an empty fourth seat in a three-player game.
+    const city = 'a123456789b123456789@2';
+    writeFileSync(answer, JSON.stringify({ log: { name: ['A', 'B', 'C', ''], ratingc: 'PF3', log: [deal(3)] }, seat: 2 }));
+    await input.fill('');
+    await viewer.evaluate(({ clipboard }, text) => clipboard.writeText(text), city);
+    await page.keyboard.press('Control+v');
+    await panel.locator('button[title="C"][aria-pressed=true]').waitFor();
+    assert.equal(await panel.locator('.choices-tag').count(), 3);
+    assert.deepEqual(readFileSync(join(data, 'links'), 'utf8').trim().split('\n'), [link + '_a1', link, link, link, city]);
   } finally {
     await viewer.close();
   }

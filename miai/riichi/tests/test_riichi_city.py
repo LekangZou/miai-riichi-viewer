@@ -1,91 +1,47 @@
 # SPDX-License-Identifier: CPAL-1.0
-import asyncio
-from contextlib import closing
-import json
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
+#
+# The contents of this file are subject to the Common Public Attribution License Version
+# 1.0 (the “License”); you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at https://opensource.org/license/CPAL-1.0. The
+# License is based on the Mozilla Public License Version 1.1 but Sections 14 and 15 have
+# been added to cover use of software over a computer network and provide for limited
+# attribution for the Original Developer. In addition, Exhibit A has been modified to be
+# consistent with Exhibit B.
+# Software distributed under the License is distributed on an “AS IS” basis, WITHOUT
+# WARRANTY OF ANY KIND, either express or implied. See the License for the specific
+# language governing rights and limitations under the License.
+# The Original Code is Miai Riichi Viewer.
+# The Initial Developer of the Original Code is nanomena.
+# All portions of the code written by nanomena are Copyright (c) 2026 nanomena. All Rights
+# Reserved.
+"""Riichi City log ids, as the client copies them."""
 
-import httpx
 import pytest
 
-from miai.riichi.game_logs import GameLogs
 from miai.riichi.job_events import classify
-from miai.riichi.local import riichi_city
-from miai.riichi.local.analysis import read_desktop_link
 from miai.riichi.messages import Kind
-from miai.riichi.review_requests import RIICHI_CITY, LogOrigins, game_id, link_in
-from miai.riichi.worker.warmup import SAMPLES
-from miai.server.database import Database
-from miai.server.errors import PlayerError
+from miai.riichi.review_requests import RIICHI_CITY, link_in
+from miai.riichi.riichi_city import CityLink, parse_link
 
 GAME = "a123456789b123456789"
 
 
-def test_city_references():
-    assert riichi_city.parse(GAME) == (GAME, None)
-    assert riichi_city.parse(GAME + "@0") == (GAME, 0)
-    assert riichi_city.parse(link_in(f"牌谱 https://www.mahjong-jp.com/replay/{GAME}@3。")) == (GAME, 3)
-    assert riichi_city.parse(f"https://riichicity.com/loglibrary/detail/123?paipu={GAME}%402") == (GAME, 2)
-    assert riichi_city.parse(f"https://riichicity.com.example/replay/{GAME}") is None
-    assert riichi_city.parse("2026010112gm-0001-0000-00000001") is None
-    assert riichi_city.parse(GAME + "@4") is None
-    for part in (GAME + "@4", GAME + "&recordId=" + GAME, "bad"):
-        with pytest.raises(PlayerError, match = "Riichi City"):
-            riichi_city.parse("https://mahjong-jp.com/?paipu=" + part)
+@pytest.mark.parametrize("text, link", [
+    (GAME, CityLink(GAME, None)),
+    (GAME + "@0", CityLink(GAME, 0)),
+    (f" {GAME}@3\n", CityLink(GAME, 3)),
+    (GAME + "@4", None),
+    (GAME + "@", None),
+    (GAME + "0", None),
+    ("2026010112gm-0001-0000-00000001", None),
+    (f"https://riichi.miai.moe/r/{GAME}", None),
+])
+def test_only_what_the_client_copies_is_an_id(text, link):
+    assert parse_link(link_in(text)) == link
+    if link is not None:
+        assert link.share == text.strip()
 
 
-@pytest.mark.parametrize("padding", [[], [""]])
-def test_sanma_seats_and_original_record(padding):
-    log = json.loads(SAMPLES[0].read_bytes())
-    log.update(ref = GAME, ratingc = "PF3", rule = dict(disp = "3-Player South", aka = 1),
-               name = ["A", "B", "C", *padding])
-    data = json.dumps(log).encode()
-    for seat in (None, 0, 1, 2):
-        assert riichi_city.decode(data, GAME, seat) == dict(log = log, seat = seat)
-    with pytest.raises(PlayerError) as error:
-        riichi_city.decode(data, GAME, 3)
-    assert error.value.code == "link_unrecognized"
-
-
-def test_desktop_read_keeps_original_and_seat_local(monkeypatch, tmp_path):
-    log = dict(json.loads(SAMPLES[1].read_bytes()), ref = GAME, rule = dict(disp = "4-Player South", aka = 1))
-
-    def convert(request):
-        assert request.method == "POST" and str(request.url) == riichi_city.CONVERTER
-        assert json.loads(request.content) == {"log_id": GAME}
-        return httpx.Response(200, json = log)
-
-    client = httpx.AsyncClient
-    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport = httpx.MockTransport(convert), **kw))
-    logs = GameLogs(tmp_path / "games")
-    path = tmp_path / "viewer.sqlite"
-    with closing(Database(path)) as db:
-        state = SimpleNamespace(logs = logs, origins = LogOrigins(db), request_facts = lambda _: {})
-        request = SimpleNamespace(app = SimpleNamespace(state = SimpleNamespace(gateway = state)),
-                                  receive = asyncio.Event().wait)
-        result = asyncio.run(read_desktop_link(request, GAME + "@2", pending = None))
-        assert json.loads(result.body) == dict(log = log, seat = 2)
-    with closing(Database(path)) as db:
-        source = LogOrigins(db).of(log)
-        assert source == RIICHI_CITY
-        assert classify(Kind.PREPARE, source) == classify(Kind.REVIEW, source) == "review"
-        assert json.loads(logs.read(game_id(log))) == log
-
-
-@pytest.mark.parametrize("payload", [b"not JSON", b'{"ref":"wrong"}', b'{}'])
-def test_untrusted_record_is_not_kept(monkeypatch, payload):
-    monkeypatch.setattr(riichi_city, "fetch", AsyncMock(return_value = payload))
-    with pytest.raises(PlayerError) as error:
-        asyncio.run(riichi_city.read_link(GAME, None, logs = None, origins = None))
-    assert error.value.code == "log_fetch_failed"
-
-
-@pytest.mark.parametrize("status, code", [(422, "log_not_found"), (503, "log_fetch_failed"), (200, "log_too_long")])
-def test_converter_errors(monkeypatch, status, code):
-    client = httpx.AsyncClient
-    transport = httpx.MockTransport(lambda _: httpx.Response(status, content = b"oversize"))
-    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport = transport, **kw))
-    monkeypatch.setattr(riichi_city, "MAX_BYTES", 4)
-    with pytest.raises(PlayerError) as error:
-        asyncio.run(riichi_city.read_link(GAME, None, logs = None, origins = None))
-    assert error.value.code == code
+def test_a_riichi_city_game_is_read_and_reviewed_like_any_import():
+    assert classify(Kind.FETCH, RIICHI_CITY) == "fetch_riichi_city"
+    assert classify(Kind.PREPARE, RIICHI_CITY) == classify(Kind.REVIEW, RIICHI_CITY) == "review"

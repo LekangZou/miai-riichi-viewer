@@ -16,7 +16,7 @@
 # Reserved.
 """Riichi's job classes, shared by its publishers and execution handlers."""
 
-from miai.riichi.review_requests import EDITED, IMPORT_SOURCES, MAJSOUL, TABLE, TENHOU
+from miai.riichi.review_requests import EDITED, IMPORT_SOURCES, MAJSOUL, RIICHI_CITY, TABLE, TENHOU
 from miai.riichi.messages import Kind
 
 
@@ -40,5 +40,7 @@ def classify(kind: Kind, source: str | None) -> str:
             return "fetch_tenhou"
         if source == MAJSOUL:
             return "fetch_majsoul"
+        if source == RIICHI_CITY:
+            return "fetch_riichi_city"
         raise ValueError(f"Unknown Riichi fetch source: {source!r}")
     raise ValueError("Capacity probes are not jobs.")

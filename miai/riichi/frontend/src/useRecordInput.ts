@@ -16,7 +16,6 @@
 // Reserved.
 import React from 'react';
 import { useErrorText, useStrings } from '@miai/ui';
-import { desktop } from './desktop';
 import { readLink } from './api';
 import type { ReadLink } from './generated/contract';
 import { strings } from './i18n';
@@ -89,7 +88,7 @@ export function useRecordInput(initial: Tab, check: RequestCheck, services: Requ
   function onReadLink(value: string) {
     const review = pastedReview(value);
     return load(async signal => {
-      if (pastedKind(value, !!desktop) === 'majsoul') {
+      if (pastedKind(value) === 'majsoul') {
         const configured = services ?? await check.configuration();
         if (signal.aborted || !configured.majsoul_links) return;
       }
@@ -120,8 +119,7 @@ export function useRecordInput(initial: Tab, check: RequestCheck, services: Requ
       if (seat !== null && seat >= count) setSeat(null);
     }
     if (fromPaste && busy !== 'review') {
-      // Riichi City sends the ID to a third party only on an explicit read.
-      const source = pastedKind(value, !!desktop);
+      const source = pastedKind(value);
       if (source === 'review' || source === 'link' || source === 'majsoul') void onReadLink(value);
     }
   }
@@ -139,7 +137,7 @@ export function useRecordInput(initial: Tab, check: RequestCheck, services: Requ
     }, () => t.libraryLoadFailed);
   }
 
-  const kind = pastedKind(text, !!desktop);
+  const kind = pastedKind(text);
   const linkReady = canReadLink(kind, services) || (kind === 'majsoul' && services === null);
   const canRead = (kind === 'review' || linkReady) && linkLog === null && busy === null;
   return {
